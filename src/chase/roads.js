@@ -1,0 +1,77 @@
+// The road network the fleeing car drives on.
+import { closestOnSegment } from './collision.js';
+
+/**
+ * Takes `nodes` and `roads` from a map (see map/README.md) and adds a node at every bend, so each
+ * edge is one straight. Pedestrian streets are kept as surfaces but never linked into a route.
+ * One-way streets are open both ways: someone fleeing the police ignores the signs.
+ */
+export class RoadNetwork {
+  constructor({ nodes, roads }) {
+    this.nodes = new Map(nodes.map(({ x, z }, id) => [id, { id, x, z }]));
+    this.edges = [];
+    for (const { from, to, points, width, cars } of roads) {
+      let a = from;
+      points.slice(1).forEach(([x, z], i) => {
+        const last = i === points.length - 2;
+        const b = last ? to : this.nodes.size;
+        if (!last) this.nodes.set(b, { id: b, x, z });
+        this.edges.push({ a, b, width, forCars: cars !== 'none' });
+        a = b;
+      });
+    }
+    this.links = new Map([...this.nodes.keys()].map((id) => [id, []]));
+    for (const e of this.edges) {
+      if (!e.forCars) continue;
+      this.links.get(e.a).push(e.b);
+      this.links.get(e.b).push(e.a);
+    }
+    this.loops = this.#nodesOnLoops();
+  }
+
+  // Strips dead ends one node at a time. What is left can always be driven through.
+  #nodesOnLoops() {
+    const count = new Map([...this.links].map(([id, l]) => [id, l.length]));
+    const queue = [...count].filter(([, n]) => n <= 1).map(([id]) => id);
+    const removed = new Set(queue);
+    while (queue.length) {
+      for (const next of this.links.get(queue.pop())) {
+        if (removed.has(next)) continue;
+        count.set(next, count.get(next) - 1);
+        if (count.get(next) <= 1) {
+          removed.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    return new Set([...this.nodes.keys()].filter((id) => !removed.has(id)));
+  }
+
+  nearest(x, z) {
+    let best = null;
+    for (const edge of this.edges) {
+      const a = this.nodes.get(edge.a);
+      const b = this.nodes.get(edge.b);
+      const c = closestOnSegment(x, z, a.x, a.z, b.x, b.z);
+      if (!best || c.distance < best.distance) best = { ...c, edge };
+    }
+    return best;
+  }
+
+  contains(x, z, margin = 0) {
+    const hit = this.nearest(x, z);
+    return Boolean(hit) && hit.distance <= hit.edge.width / 2 + margin;
+  }
+
+  /** Follows a road from one node through bends to the next junction or dead end. */
+  followToJunction(from, to) {
+    const start = from;
+    let guard = this.nodes.size;
+    while (this.links.get(to).length === 2 && to !== start && guard--) {
+      const next = this.links.get(to).find((id) => id !== from);
+      if (next === undefined) break;
+      [from, to] = [to, next];
+    }
+    return to;
+  }
+}

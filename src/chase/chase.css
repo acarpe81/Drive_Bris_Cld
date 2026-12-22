@@ -1,0 +1,89 @@
+.chase-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #fff;
+  font: 600 16px/1.4 system-ui, sans-serif;
+  text-shadow: 0 1px 3px #000a;
+}
+
+.chase-status {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #10181ecc;
+  text-align: center;
+}
+
+.chase-hud[data-phase='caught'] .chase-status {
+  background: #1c6b3ae6;
+}
+
+.chase-hud[data-phase='escaped'] .chase-status {
+  background: #9a3412e6;
+}
+
+.chase-bars {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  display: flex;
+  gap: 24px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.chase-hud[data-phase='waiting'] .chase-bars {
+  display: none;
+}
+
+.chase-bars label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.chase-bars progress {
+  width: 130px;
+  height: 10px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  appearance: none;
+  background: #10181ecc;
+}
+
+.chase-bars progress::-webkit-progress-bar {
+  background: #10181ecc;
+}
+
+.chase-arrest::-webkit-progress-value {
+  background: #4f8cff;
+}
+
+.chase-arrest::-moz-progress-bar {
+  background: #4f8cff;
+}
+
+.chase-escape::-webkit-progress-value {
+  background: #f59e0b;
+}
+
+.chase-escape::-moz-progress-bar {
+  background: #f59e0b;
+}
+
+.chase-map {
+  position: absolute;
+  right: 20px;
+  bottom: 40px;
+  width: 180px;
+  height: 180px;
+  border: 3px solid #10181e;
+  border-radius: 50%;
+}
