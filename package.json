@@ -11,13 +11,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "map": "node map/fetch.mjs map/area.json map/harbourside.osm.json && node map/convert.mjs map/harbourside.osm.json map/area.json map/data/harbourside.json",
-    "map:sample": "node map/sample/make-sample.mjs && node map/convert.mjs map/sample/made-up-overpass.json map/sample/area.json map/data/sample.json --made-up"
+    "map": "node map/build.mjs",
+    "map:sample": "node map/sample/make-sample.mjs && node map/build.mjs --sample"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "osm-pbf-parser-node": "^1.1.4",
     "vite": "^8.4.5"
   }
 }

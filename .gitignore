@@ -1,4 +1,4 @@
 node_modules/
 dist/
 .DS_Store
-map/*.osm.json
+*.osm.pbf
