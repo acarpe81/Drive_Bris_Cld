@@ -5,6 +5,7 @@ import { Chase } from './chase/chase.js';
 import { createChaseView } from './chase/view.js';
 import { hasMap, loadMap } from './world/loadMap.js';
 import { createMapView, showAttribution } from './world/mapView.js';
+import { solidPlaces } from './world/solids.js';
 import { createTestTown } from './world/testTown.js';
 import { createVehicle, forwardSpeed, stepVehicle } from './vehicle/physics.js';
 import { createPoliceCar } from './vehicle/model.js';
@@ -20,6 +21,7 @@ const { renderer, scene, camera } = view;
 // A made-up town stands in if the real map file has not been built.
 const real = hasMap('harbourside');
 const map = real ? await loadMap('harbourside') : createTestTown();
+map.solids = solidPlaces(map);
 const chase = new Chase(map);
 const street = createMapView(
   renderer,
@@ -30,11 +32,13 @@ scene.add(street.group);
 view.hide.push(...street.flat);
 showAttribution(map);
 const chaseView = createChaseView({ chase, scene });
-// ?at=x,z,degrees starts somewhere else, for looking at one part of the map.
-const [atX, atZ, atDegrees] = new URLSearchParams(window.location.search).get('at')?.split(',').map(Number) ?? [];
-const start = Number.isFinite(atX + atZ)
-  ? { x: atX, z: atZ, heading: ((atDegrees || 0) * Math.PI) / 180 }
-  : chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
+// #at=x,z,degrees goes somewhere else, for looking at one part of the map.
+function askedPlace() {
+  const [x, z, degrees = 0] = window.location.hash.replace('#at=', '').split(',').map(Number);
+  return Number.isFinite(x + z + degrees) && window.location.hash ? { x, z, heading: (degrees * Math.PI) / 180 } : null;
+}
+const start = askedPlace() ??
+  chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
 const police = createPoliceCar();
 scene.add(police.object, police.spray);
@@ -88,6 +92,11 @@ const toggleSiren = () => setSiren(!sirenOn);
 const controls = createControls({ KeyE: toggleLights, KeyQ: toggleSiren, KeyR: reset, KeyN: () => chase.start(car), KeyF: toggleFrameRate });
 lightsButton.addEventListener('click', toggleLights);
 sirenButton.addEventListener('click', toggleSiren);
+
+window.addEventListener('hashchange', () => {
+  Object.assign(start, askedPlace());
+  reset();
+});
 
 reset();
 

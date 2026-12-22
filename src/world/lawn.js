@@ -33,7 +33,7 @@ function tuft() {
 /** `isLawn(x, z)` says whether grass grows at a point. */
 export function createLawn(isLawn) {
   const most = Math.ceil((Math.PI * REACH ** 2) / CELL ** 2) * TUFTS;
-  const material = new THREE.MeshStandardMaterial({ color: 0x5c6f30, vertexColors: true, roughness: 0.6, side: THREE.DoubleSide, envMapIntensity: 0.8 });
+  const material = new THREE.MeshStandardMaterial({ color: 0x5c6f30, vertexColors: true, roughness: 0.6, side: THREE.DoubleSide, envMapIntensity: 0.4 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.time = wetUniforms.time;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float time;').replace(

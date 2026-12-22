@@ -11,6 +11,7 @@ import { cutIntoTiles } from './tiles.js';
 
 const LAYER = 0.006; // height between ribbons
 const TILE = 260;
+const TOP_LEVEL = 5;
 
 /** A strip along each road, `extra` metres wider than it, with round joints. */
 function ribbons(roads, extra) {
@@ -163,6 +164,13 @@ export function createGround(renderer, map) {
       mesh.position.y = level * LAYER;
       mesh.receiveShadow = true;
       mesh.renderOrder = -level; // nearest layer first, so that hidden ones cost nothing
+      const behind = TOP_LEVEL - level;
+      // The layers are too close together for the depth buffer to tell apart far away.
+      mesh.onBeforeRender = () => {
+        material.polygonOffset = true;
+        material.polygonOffsetFactor = behind * 0.15;
+        material.polygonOffsetUnits = behind * 5;
+      };
       group.add(mesh);
     }
     level += 1;
@@ -171,7 +179,9 @@ export function createGround(renderer, map) {
 
   const { minX, minZ, maxX, maxZ } = map.bounds;
   const beyond = 600; // carries the ground on into the haze
-  const plane = new THREE.PlaneGeometry(maxX - minX + beyond * 2, maxZ - minZ + beyond * 2);
+  // Small squares: one huge triangle is not placed precisely enough to stay under the layers above.
+  const [across, down] = [maxX - minX + beyond * 2, maxZ - minZ + beyond * 2];
+  const plane = new THREE.PlaneGeometry(across, down, Math.ceil(across / 50), Math.ceil(down / 50));
   plane.rotateX(-Math.PI / 2).translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
   flat(
     plane.toNonIndexed(),
@@ -187,16 +197,16 @@ export function createGround(renderer, map) {
   const { grass = [], planting = [], pathAreas = [], paths = [] } = map.detail ?? {};
   if (grass.length) {
     const lawn = `float broad = fbm(vWorld.xz * 0.09, WIDE);
-      base *= 0.55 + 0.95 * broad;
+      base *= 0.8 + 1.1 * broad;
       base = mix(base, base * vec3(1.5, 1.2, 0.7), smoothstep(0.45, 0.7, fbm(vWorld.xz * 0.5 + 20.0, WIDE)));`;
     flat(ribbons(outlineOf(grass, 0.3), 0), wet(paving, { key: 'edging', mirror: false, colour: 'base *= 0.7;' }));
-    flat(shapeGeometry(grass), wet(bakeSurface(renderer, GRASS), { key: 'grass', mirror: false, colour: `${lawn} wetness = 0.25; rough = 0.7;` }));
+    flat(shapeGeometry(grass), wet(bakeSurface(renderer, GRASS), { key: 'grass', mirror: false, envMapIntensity: 0.18, colour: `${lawn} rough = 0.85;` }));
     const gravel = wet(bakeSurface(renderer, GRAVEL), { key: 'gravel', pars: defines(0.6, 0.35), colour: `base *= 0.7 + 0.6 * fbm(vWorld.xz * 0.4, WIDE); ${WET}` });
     // The paths, then the wider walks and squares they lead to.
     if (paths.length + pathAreas.length) flat(ribbons(paths, 0), gravel);
     if (pathAreas.length) flat(shapeGeometry(pathAreas), gravel);
     if (planting.length) {
-      flat(shapeGeometry(planting), wet(bakeSurface(renderer, GRASS), { key: 'bed', mirror: false, colour: 'base = mix(vec3(0.03, 0.021, 0.014), base, 0.35) * (0.5 + fbm(vWorld.xz * 2.0, WIDE));' }));
+      flat(shapeGeometry(planting), wet(bakeSurface(renderer, GRASS), { key: 'bed', mirror: false, envMapIntensity: 0.18, colour: 'base = mix(vec3(0.03, 0.021, 0.014), base, 0.35) * (0.5 + fbm(vWorld.xz * 2.0, WIDE));' }));
     }
   }
 

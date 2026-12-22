@@ -115,15 +115,15 @@ function leafPicture() {
   const ctx = canvas.getContext('2d');
   const next = sequence(77);
   ctx.translate(256, 256);
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 330; i++) {
     const angle = next(0, Math.PI * 2);
-    const out = Math.sqrt(next()) * 205;
-    const long = next(26, 44);
+    const out = Math.sqrt(next()) * 222;
+    const long = next(15, 29);
     ctx.save();
     ctx.translate(Math.cos(angle) * out, Math.sin(angle) * out);
     ctx.rotate(next(0, Math.PI * 2));
-    const light = 24 + 22 * (i / 150) + next(-5, 5);
-    ctx.fillStyle = `hsl(${next(62, 96)} ${next(32, 50)}% ${light}%)`;
+    const light = 24 + 22 * (i / 330) + next(-5, 5);
+    ctx.fillStyle = `hsl(${next(66, 98)} ${next(42, 62)}% ${light}%)`;
     // Five pointed lobes, like a plane or maple leaf.
     ctx.beginPath();
     for (let k = 0; k <= 10; k++) {
@@ -178,12 +178,12 @@ export function createTrees(places) {
       '#include <map_fragment>',
       `vec3 b = vBark * vec3(5.0, 2.6, 5.0);
        float plate = sin(b.x + 2.0 * sin(b.y)) * sin(b.z + 1.7 * sin(b.y * 1.3 + 2.0)) + 0.35 * sin(b.y * 6.0 + b.x * 3.0);
-       diffuseColor.rgb *= mix(0.55, 1.75, smoothstep(0.1, 0.45, plate));
+       diffuseColor.rgb *= mix(0.75, 1.3, smoothstep(-0.1, 0.6, plate));
        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.065, 0.03), 0.6 * smoothstep(1.4, 0.0, vBark.y));`,
     );
   };
   const foliage = sway(
-    new THREE.MeshStandardMaterial({ map: leafPicture(), vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.62, envMapIntensity: 0.75 }),
+    new THREE.MeshStandardMaterial({ map: leafPicture(), vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.75, envMapIntensity: 0.4 }),
   );
   const parts = [];
   for (let v = 0; v < VARIANTS; v++) {

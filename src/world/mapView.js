@@ -1,16 +1,20 @@
 // Draws a map in the format described in map/README.md.
 import * as THREE from 'three';
 import { createBuildings } from './buildings.js';
+import { shipsIn } from './dressing.js';
 import { createGround } from './ground.js';
+import { createLandmarks } from './landmarks.js';
 import { createLamps } from './lamps.js';
 import { createLawn } from './lawn.js';
 import { shapeFinder } from './plan.js';
 import { createProps } from './props.js';
+import { createSigns } from './signs.js';
 import { hideFarTiles } from './tiles.js';
 import { createTrees } from './trees.js';
 
 /** `isClear(x, z)` says whether something can stand at a point: not in a wall, a road or the water. */
 export function createMapView(renderer, map, isClear) {
+  for (const building of shipsIn(map)) building.ship = true;
   const group = new THREE.Group();
   const ground = createGround(renderer, map);
   const lamps = createLamps(map, isClear);
@@ -24,9 +28,10 @@ export function createMapView(renderer, map, isClear) {
     const lawn = createLawn((x, z) => inGrass(x, z) && !inPath(x, z) && !inBed(x, z) && !nearPath(x, z) && isClear(x, z));
     const trees = createTrees(treePlaces(map, isClear));
     const props = createProps(map, isClear);
-    group.add(lawn.object, trees.group, props.group);
+    const landmarks = createLandmarks(map);
+    group.add(lawn.object, trees.group, props.group, landmarks.group, createSigns(renderer, map));
     flat.push(lawn.object);
-    moving.push(lawn, trees, props);
+    moving.push(lawn, trees, props, landmarks);
   }
   return {
     group,

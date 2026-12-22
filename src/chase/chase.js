@@ -30,6 +30,10 @@ function wallsAround({ minX, minZ, maxX, maxZ }) {
   ];
 }
 
+const post = ({ x, z, radius }) => ({
+  outer: Array.from({ length: 6 }, (_, i) => [x + Math.cos((i * Math.PI) / 3) * radius, z + Math.sin((i * Math.PI) / 3) * radius]),
+});
+
 export class Chase {
   /** @param {object} map a map in the format described in map/README.md */
   constructor(map, { rules = {}, suspect = {}, random = Math.random } = {}) {
@@ -39,6 +43,8 @@ export class Chase {
     this.buildings = new Obstacles(map.buildings);
     // Roads are always open, which lets cars use bridges.
     this.water = new Obstacles(map.water, { passable: (x, z) => this.roads.contains(x, z, 1) });
+    // Things like tree trunks stop a car but do not hide it. `map.solids` is [{ x, z, radius }].
+    this.solids = new Obstacles((map.solids ?? []).filter(({ x, z }) => !this.roads.contains(x, z, 0.5)).map(post));
     this.limits = new Obstacles(wallsAround(map.bounds));
     this.suspect = new Suspect(this.roads, { spec: suspect, random });
     this.phase = 'waiting'; // waiting, chasing, caught or escaped
@@ -96,6 +102,7 @@ export class Chase {
     return Math.max(
       collideWithObstacles(car, this.buildings),
       collideWithObstacles(car, this.water),
+      collideWithObstacles(car, this.solids),
       collideWithObstacles(car, this.limits),
     );
   }
