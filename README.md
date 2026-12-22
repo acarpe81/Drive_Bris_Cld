@@ -35,6 +35,7 @@ Then open the address it prints, usually <http://localhost:5173>.
 | `src/scene.js` | Renderer, camera, sky and lights |
 | `src/vehicle/` | The car: driving physics, model, siren and lights |
 | `src/world/` | Roads, ground and map loading |
+| `map/` | OpenStreetMap converter, map files and a map view, see [map/README.md](map/README.md) |
 | `test/` | Tests, run with `npm test` |
 
 Use only original or freely licensed assets.

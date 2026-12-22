@@ -10,7 +10,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "map": "node map/fetch.mjs map/area.json map/harbourside.osm.json && node map/convert.mjs map/harbourside.osm.json map/area.json map/data/harbourside.json",
+    "map:sample": "node map/sample/make-sample.mjs && node map/convert.mjs map/sample/made-up-overpass.json map/sample/area.json map/data/sample.json --made-up"
   },
   "dependencies": {
     "three": "^0.188.0"

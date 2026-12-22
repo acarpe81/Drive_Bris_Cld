@@ -1,0 +1,39 @@
+{
+  "format": "drive-bristol-map",
+  "version": 1,
+  "area": {"id":"sample","name":"Made-up sample town"},
+  "madeUp": true,
+  "attribution": {"text":"Made-up sample, not a real place","url":null,"licence":null},
+  "dataTimestamp": null,
+  "origin": {"lat":0,"lon":0},
+  "bounds": {"minX":-333.96,"minZ":-221.15,"maxX":333.96,"maxZ":221.15},
+  "nodes": [
+    {"x":-333.96,"z":-66.34,"edge":true},
+    {"x":-166.98,"z":-66.34,"edge":false},
+    {"x":0,"z":-66.34,"edge":false},
+    {"x":166.98,"z":-66.34,"edge":false},
+    {"x":333.96,"z":-66.34,"edge":true},
+    {"x":-166.98,"z":-187.98,"edge":false},
+    {"x":0,"z":110.57,"edge":false},
+    {"x":166.98,"z":176.92,"edge":false},
+    {"x":166.98,"z":-187.98,"edge":false}
+  ],
+  "roads": [
+    {"id":0,"osm":"way/1","name":"Sample Road","ref":null,"class":"primary","width":6.4,"lanes":2,"speedMph":30,"oneway":false,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width"],"from":0,"to":1,"points":[[-333.96,-66.34],[-166.98,-66.34]]},
+    {"id":1,"osm":"way/1","name":"Sample Road","ref":null,"class":"primary","width":6.4,"lanes":2,"speedMph":30,"oneway":false,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width"],"from":1,"to":2,"points":[[-166.98,-66.34],[0,-66.34]]},
+    {"id":2,"osm":"way/1","name":"Sample Road","ref":null,"class":"primary","width":6.4,"lanes":2,"speedMph":30,"oneway":false,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width"],"from":2,"to":3,"points":[[0,-66.34],[166.98,-66.34]]},
+    {"id":3,"osm":"way/1","name":"Sample Road","ref":null,"class":"primary","width":6.4,"lanes":2,"speedMph":30,"oneway":false,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width"],"from":3,"to":4,"points":[[166.98,-66.34],[333.96,-66.34]]},
+    {"id":4,"osm":"way/2","name":"Example Street","ref":null,"class":"residential","width":5.5,"lanes":null,"speedMph":20,"oneway":true,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width","speedMph"],"from":1,"to":5,"points":[[-166.98,-66.34],[-166.98,-132.69],[-166.98,-187.98]]},
+    {"id":5,"osm":"way/3","name":"Test Bridge","ref":null,"class":"tertiary","width":7.5,"lanes":null,"speedMph":20,"oneway":false,"cars":"open","bridge":true,"tunnel":false,"layer":1,"guessed":["speedMph"],"from":2,"to":6,"points":[[0,-66.34],[0,110.57]]},
+    {"id":6,"osm":"way/4","name":"Placeholder Lane","ref":null,"class":"residential","width":5.5,"lanes":null,"speedMph":20,"oneway":true,"cars":"open","bridge":false,"tunnel":false,"layer":0,"guessed":["width","speedMph"],"from":7,"to":6,"points":[[166.98,176.92],[166.98,110.57],[0,110.57]]},
+    {"id":7,"osm":"way/5","name":"Pretend Parade","ref":null,"class":"pedestrian","width":5,"lanes":null,"speedMph":20,"oneway":false,"cars":"none","bridge":false,"tunnel":false,"layer":0,"guessed":["width","speedMph"],"from":3,"to":8,"points":[[166.98,-66.34],[166.98,-187.98]]}
+  ],
+  "water": [
+    {"osm":"relation/1","name":"Imaginary Harbour","outer":[[333.96,-22.11],[-333.96,-22.11],[-333.96,66.34],[333.96,66.34]],"holes":[[[-244.9,44.23],[-178.11,44.23],[-178.11,11.06],[-244.9,11.06]]]}
+  ],
+  "buildings": [
+    {"osm":"way/7","name":"Fake Hall","height":12,"guessed":[],"outer":[[-133.58,-88.46],[-44.53,-88.46],[-44.53,-132.69],[-133.58,-132.69]],"holes":[]},
+    {"osm":"way/8","name":null,"height":13,"guessed":["height"],"outer":[[33.4,-88.46],[100.19,-88.46],[100.19,-132.69],[33.4,-132.69]],"holes":[]},
+    {"osm":"way/9","name":null,"height":9,"guessed":["height"],"outer":[[-111.32,176.92],[-44.53,176.92],[-44.53,132.69],[-111.32,132.69]],"holes":[]}
+  ]
+}

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Map view</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.4 system-ui, sans-serif; color: #20303a; background: #e9e6df; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  #title, #credit { position: fixed; background: #fffd; padding: 6px 10px; border-radius: 4px; }
+  #title { top: 12px; left: 12px; }
+  #title strong { display: block; font-size: 16px; }
+  #title.made-up { background: #b3261e; color: #fff; }
+  #credit { right: 0; bottom: 0; border-radius: 4px 0 0; }
+</style>
+<canvas id="map"></canvas>
+<div id="title">Loading map…</div>
+<div id="credit"></div>
+<script type="module">
+  // Open through a web server, e.g. view.html?map=sample
+  const id = new URLSearchParams(location.search).get('map') ?? 'harbourside';
+  const canvas = document.getElementById('map');
+  const title = document.getElementById('title');
+  const ctx = canvas.getContext('2d');
+  let map;
+  let view;
+
+  function trace(points, close) {
+    points.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)));
+    if (close) ctx.closePath();
+  }
+
+  function fill(shapes, colour) {
+    ctx.fillStyle = colour;
+    for (const { outer, holes } of shapes) {
+      ctx.beginPath();
+      [outer, ...holes].forEach((ring) => trace(ring, true));
+      ctx.fill('evenodd');
+    }
+  }
+
+  function strokeRoads(roads, colour, extra) {
+    ctx.strokeStyle = colour;
+    for (const road of roads) {
+      ctx.lineWidth = road.width + extra;
+      ctx.beginPath();
+      trace(road.points);
+      ctx.stroke();
+    }
+  }
+
+  // Names each street along its longest piece, skipping names that would overlap.
+  function labels() {
+    const longest = new Map();
+    for (const road of map.roads) {
+      if (!road.name) continue;
+      road.points.slice(1).forEach((b, i) => {
+        const a = road.points[i];
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (length > (longest.get(road.name)?.length ?? 0)) longest.set(road.name, { a, b, length });
+      });
+    }
+    const placed = [];
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    const write = (text, x, y, angle, colour) => {
+      const half = ctx.measureText(text).width / 2;
+      const w = Math.abs(Math.cos(angle)) * half + 8;
+      const h = Math.abs(Math.sin(angle)) * half + 8;
+      if (placed.some((p) => Math.abs(p.x - x) < p.w + w && Math.abs(p.y - y) < p.h + h)) return;
+      placed.push({ x, y, w, h });
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.strokeStyle = '#fffc';
+      ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = colour;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+    const screen = ([x, z]) => [x * view.scale + view.x, z * view.scale + view.y];
+    for (const [name, { a, b, length }] of [...longest].sort((p, q) => q[1].length - p[1].length)) {
+      if (length * view.scale < 25) continue;
+      let angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (Math.abs(angle) > Math.PI / 2) angle -= Math.sign(angle) * Math.PI;
+      write(name, ...screen([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), angle, '#20303a');
+    }
+  }
+
+  function draw() {
+    const ratio = devicePixelRatio;
+    canvas.width = innerWidth * ratio;
+    canvas.height = innerHeight * ratio;
+    ctx.setTransform(ratio * view.scale, 0, 0, ratio * view.scale, ratio * view.x, ratio * view.y);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    const byLayer = [...map.roads].sort((a, b) => a.layer - b.layer);
+    const { minX, minZ, maxX, maxZ } = map.bounds;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(minX, minZ, maxX - minX, maxZ - minZ);
+    ctx.fillStyle = '#f5f3ee';
+    ctx.fill();
+    ctx.clip();
+    fill(map.water, '#8fbdd6');
+    fill(map.buildings, '#cfc6b8');
+    strokeRoads(byLayer, '#8b8f94', 1.5);
+    strokeRoads(byLayer.filter((r) => r.cars === 'none'), '#efe3cf', 0);
+    strokeRoads(byLayer.filter((r) => r.cars === 'restricted'), '#d9dce0', 0);
+    strokeRoads(byLayer.filter((r) => r.cars === 'open'), '#ffffff', 0);
+    ctx.restore();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    labels();
+  }
+
+  function fit() {
+    const { minX, minZ, maxX, maxZ } = map.bounds;
+    const scale = 0.96 * Math.min(innerWidth / (maxX - minX), innerHeight / (maxZ - minZ));
+    view = { scale, x: innerWidth / 2 - (scale * (minX + maxX)) / 2, y: innerHeight / 2 - (scale * (minZ + maxZ)) / 2 };
+    draw();
+  }
+
+  function showText() {
+    const heading = document.createElement('strong');
+    heading.textContent = map.area.name;
+    title.replaceChildren(heading, map.madeUp ? 'Made-up data. This is not Bristol.' : 'Drag to move, scroll to zoom');
+    title.classList.toggle('made-up', map.madeUp);
+    const { text, url } = map.attribution;
+    const credit = document.createElement(url ? 'a' : 'span');
+    credit.textContent = text;
+    if (url) credit.href = url;
+    document.getElementById('credit').replaceChildren(credit);
+    document.title = `${map.area.name} – map view`;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
+  canvas.addEventListener('pointermove', (e) => {
+    if (!view || !e.buttons) return;
+    view.x += e.movementX;
+    view.y += e.movementY;
+    draw();
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (!view) return;
+    const factor = Math.exp(-e.deltaY / 500);
+    view = { scale: view.scale * factor, x: e.clientX - (e.clientX - view.x) * factor, y: e.clientY - (e.clientY - view.y) * factor };
+    draw();
+  }, { passive: false });
+
+  try {
+    if (!/^[\w-]+$/.test(id)) throw new Error('unknown map');
+    const response = await fetch(`data/${id}.json`);
+    if (!response.ok) throw new Error(`data/${id}.json was not found`);
+    map = await response.json();
+    showText();
+    fit();
+    addEventListener('resize', fit);
+  } catch (error) {
+    title.textContent = `Could not load the map: ${error.message}`;
+  }
+</script>
+</html>
