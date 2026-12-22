@@ -5,10 +5,13 @@
 // and lines stop at junctions by themselves.
 import * as THREE from 'three';
 import { bakeSurface } from '../look/bake.js';
-import { ASPHALT, PAVING, SETTS } from '../look/surfaces.js';
+import { ASPHALT, GRASS, GRAVEL, PAVING, SETTS } from '../look/surfaces.js';
 import { worldMaterial } from '../look/worldMaterial.js';
+import { cutIntoTiles } from './tiles.js';
 
 const LAYER = 0.006; // height between ribbons
+const TILE = 260;
+const TOP_LEVEL = 5;
 
 /** A strip along each road, `extra` metres wider than it, with round joints. */
 function ribbons(roads, extra) {
@@ -95,7 +98,16 @@ function contactShade(buildings, reach) {
   return geometry;
 }
 
-const outlineOf = (shapes) => shapes.map(({ outer }) => ({ points: [...outer, outer[0]], width: 0.5 }));
+/** The painted lines down both sides of each car park bay. */
+const bayLines = (bays) =>
+  bays.flatMap(({ x, z, turn }) => {
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    return [-1.325, 1.325].map((a) => ({ points: [-2.4, 2.4].map((b) => [x + a * cos + b * sin, z - a * sin + b * cos]), width: 0.1 }));
+  });
+
+const outlineOf = (shapes, width) =>
+  shapes.flatMap(({ outer, holes = [] }) => [outer, ...holes].map((ring) => ({ points: [...ring, ring[0]], width })));
+const shapeGeometry = (shapes) => new THREE.ShapeGeometry(shapes.map(toShape)).toNonIndexed().rotateX(-Math.PI / 2);
 
 function toShape({ outer, holes = [] }) {
   const ring = (points) => points.map(([x, z]) => new THREE.Vector2(x, -z));
@@ -146,29 +158,40 @@ const TARMAC = /* glsl */ `
 
 const defines = (puddle, damp) => `const float PUDDLE = ${puddle.toFixed(3)}; const float DAMP = ${damp.toFixed(2)};`;
 
-export function createGround(renderer, map) {
+export function createGround(renderer, map, bays = []) {
   const group = new THREE.Group();
   const asphalt = bakeSurface(renderer, ASPHALT);
   const paving = bakeSurface(renderer, PAVING);
   const setts = bakeSurface(renderer, SETTS);
-  let level = -7;
+  let level = -14;
   const flat = (geometry, material) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.y = level * LAYER;
-    mesh.receiveShadow = true;
-    mesh.renderOrder = -level; // nearest layer first, so that hidden ones cost nothing
+    for (const tile of cutIntoTiles(geometry, TILE)) {
+      const mesh = new THREE.Mesh(tile, material);
+      mesh.userData.tile = true;
+      mesh.position.y = level * LAYER;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = -level; // nearest layer first, so that hidden ones cost nothing
+      const behind = TOP_LEVEL - level;
+      // The layers are too close together for the depth buffer to tell apart far away.
+      mesh.onBeforeRender = () => {
+        material.polygonOffset = true;
+        material.polygonOffsetFactor = behind * 0.15;
+        material.polygonOffsetUnits = behind * 5;
+      };
+      group.add(mesh);
+    }
     level += 1;
-    group.add(mesh);
-    return mesh;
   };
   const wet = (surface, options) => worldMaterial(surface, { uvs: 'vWorld.xz', mirror: true, side: THREE.DoubleSide, envMapIntensity: 0.55, ...options });
 
   const { minX, minZ, maxX, maxZ } = map.bounds;
   const beyond = 600; // carries the ground on into the haze
-  const plane = new THREE.PlaneGeometry(maxX - minX + beyond * 2, maxZ - minZ + beyond * 2);
+  // Small squares: one huge triangle is not placed precisely enough to stay under the layers above.
+  const [across, down] = [maxX - minX + beyond * 2, maxZ - minZ + beyond * 2];
+  const plane = new THREE.PlaneGeometry(across, down, Math.ceil(across / 50), Math.ceil(down / 50));
   plane.rotateX(-Math.PI / 2).translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
   flat(
-    plane,
+    plane.toNonIndexed(),
     wet(paving, {
       key: 'paving',
       pars: defines(0.605, 0.42),
@@ -178,9 +201,38 @@ export function createGround(renderer, map) {
     }),
   );
 
+  const { grass = [], planting = [], pathAreas = [], paths = [] } = map.detail ?? {};
+  if (grass.length) {
+    const lawn = `float broad = fbm(vWorld.xz * 0.09, WIDE);
+      base *= 0.8 + 1.1 * broad;
+      base = mix(base, base * vec3(1.5, 1.2, 0.7), smoothstep(0.45, 0.7, fbm(vWorld.xz * 0.5 + 20.0, WIDE)));`;
+    flat(ribbons(outlineOf(grass, 0.3), 0), wet(paving, { key: 'edging', mirror: false, colour: 'base *= 0.7;' }));
+    flat(shapeGeometry(grass), wet(bakeSurface(renderer, GRASS), { key: 'grass', mirror: false, envMapIntensity: 0.18, colour: `${lawn} rough = 0.85;` }));
+    const gravel = wet(bakeSurface(renderer, GRAVEL), { key: 'gravel', pars: defines(0.6, 0.35), colour: `base *= 0.7 + 0.6 * fbm(vWorld.xz * 0.4, WIDE); ${WET}` });
+    // The paths, then the wider walks and squares they lead to.
+    if (paths.length + pathAreas.length) flat(ribbons(paths, 0), gravel);
+    if (pathAreas.length) flat(shapeGeometry(pathAreas), gravel);
+    if (planting.length) {
+      flat(shapeGeometry(planting), wet(bakeSurface(renderer, GRASS), { key: 'bed', mirror: false, envMapIntensity: 0.18, colour: 'base = mix(vec3(0.03, 0.021, 0.014), base, 0.35) * (0.5 + fbm(vWorld.xz * 2.0, WIDE));' }));
+    }
+  }
+
+  const road = wet(asphalt, { key: 'road', pars: defines(0.552, 0.62), colour: TARMAC + WET });
+  const paint = (colour, wear) =>
+    wet(asphalt, {
+      key: `paint${colour}`,
+      pars: defines(0.6, 0.55),
+      colour: `float worn = smoothstep(${wear}, ${wear} + 0.16, fbm(vWorld.xz * 3.5, WIDE) * 0.65 + fbm(vWorld.xz * 19.0, WIDE) * 0.35);
+        ${TARMAC} base = mix(base, vec3(${colour}) * (0.55 + 0.4 * shade), worn); ${WET}`,
+    });
+  const white = paint('0.50, 0.50, 0.47', 0.37);
+  const { carParks = [] } = map.detail ?? {};
+  if (carParks.length) flat(shapeGeometry(carParks), road);
+  if (bays.length) flat(ribbons(bayLines(bays), 0), white);
+
   if (map.water.length) {
     flat(
-      new THREE.ShapeGeometry(map.water.map(toShape)).rotateX(-Math.PI / 2),
+      shapeGeometry(map.water),
       wet(paving, {
         key: 'water',
         colour: `base = vec3(0.012, 0.02, 0.018); rough = 0.07; shade = 1.0; wetness = 1.0;
@@ -191,7 +243,7 @@ export function createGround(renderer, map) {
       }),
     );
     // Worn stone along the quayside.
-    flat(ribbons(outlineOf(map.water), 0), wet(setts, { key: 'quay', pars: defines(0.62, 0.4), colour: `base *= 1.35; ${WET}` }));
+    flat(ribbons(outlineOf(map.water, 0.5), 0), wet(setts, { key: 'quay', pars: defines(0.62, 0.4), colour: `base *= 1.35; ${WET}` }));
   }
 
   const forCars = map.roads.filter((r) => r.cars !== 'none');
@@ -209,39 +261,32 @@ export function createGround(renderer, map) {
         base = vec3(0.21, 0.205, 0.195) * (0.45 + 0.9 * lump); bump *= 0.3; ${WET}`,
     }),
   );
-  const road = wet(asphalt, { key: 'road', pars: defines(0.552, 0.62), colour: TARMAC + WET });
   // The gutter holds water and dirt.
   flat(ribbons(streets, 0), wet(asphalt, { key: 'gutter', pars: defines(0.47, 0.75), colour: `${TARMAC} base *= 0.5; ${WET}` }));
   flat(ribbons(forCars, -0.14), road);
-  const paint = (colour, wear) =>
-    wet(asphalt, {
-      key: `paint${colour}`,
-      pars: defines(0.6, 0.55),
-      colour: `float worn = smoothstep(${wear}, ${wear} + 0.16, fbm(vWorld.xz * 3.5, WIDE) * 0.65 + fbm(vWorld.xz * 19.0, WIDE) * 0.35);
-        ${TARMAC} base = mix(base, vec3(${colour}) * (0.55 + 0.4 * shade), worn); ${WET}`,
-    });
   // Double yellow lines.
   const yellow = paint('0.50, 0.31, 0.035', 0.36);
   flat(ribbons(streets, -0.28), yellow);
   flat(ribbons(streets, -0.35), road);
   flat(ribbons(streets, -0.45), yellow);
   flat(ribbons(forCars, -0.52), road);
-  flat(ribbons(centreDashes(streets), 0), paint('0.50, 0.50, 0.47', 0.37));
+  flat(ribbons(centreDashes(streets), 0), white);
 
-  const shadeMesh = new THREE.Mesh(
-    contactShade(map.buildings, 1.7),
-    new THREE.ShaderMaterial({
-      vertexShader: `attribute float fade; varying float vFade;
-        void main() { vFade = fade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: 'varying float vFade; void main() { float f = clamp(vFade, 0.0, 1.0); gl_FragColor = vec4(vec3(1.0 - 0.68 * f * f), 1.0); }',
-      blending: THREE.MultiplyBlending,
-      premultipliedAlpha: true,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  shadeMesh.position.y = level * LAYER + 0.004;
-  group.add(shadeMesh);
+  const shadeMaterial = new THREE.ShaderMaterial({
+    vertexShader: `attribute float fade; varying float vFade;
+      void main() { vFade = fade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: 'varying float vFade; void main() { float f = clamp(vFade, 0.0, 1.0); gl_FragColor = vec4(vec3(1.0 - 0.68 * f * f), 1.0); }',
+    blending: THREE.MultiplyBlending,
+    premultipliedAlpha: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (const tile of cutIntoTiles(contactShade(map.buildings, 1.7), TILE)) {
+    const shadeMesh = new THREE.Mesh(tile, shadeMaterial);
+    shadeMesh.userData.tile = true;
+    shadeMesh.position.y = level * LAYER + 0.004;
+    group.add(shadeMesh);
+  }
   return group;
 }

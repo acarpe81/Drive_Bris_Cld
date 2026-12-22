@@ -170,6 +170,9 @@ const FACADE = /* glsl */ `
   }
 `;
 
+/** Height in metres of the painted church wall, which is stretched to fit each real one. */
+export const GOTHIC_WALL = 12;
+
 const wrapFacade = (wall, upper, ground) => {
   const make = (body, rows) => ({
     metres: [BAY * 2, STOREY * rows],
@@ -300,4 +303,101 @@ export const FACADES = [
       s.rough = 0.42;
       window_(s, d, max(1.0 - smoothstep(0.03, 0.036, -d), 1.0 - smoothstep(0.02, 0.026, abs(q.y - 2.15))), vec3(0.06));`,
   ),
+  // Church stone: buttresses between tall pointed windows.
+  (() => {
+    const wall = {
+      metres: [BAY * 2, GOTHIC_WALL],
+      pixels: [1024, 2048],
+      code: /* glsl */ `
+        ${FACADE}
+        void surface(vec2 p, out Surface s) {
+          p = mod(p, vec2(6.0, ${GOTHIC_WALL.toFixed(1)}));
+          ashlar(p, s, vec3(0.42, 0.36, 0.26));
+          float dirt = fbm(p * 4.0, vec2(24.0, 48.0));
+          vec2 q = vec2(mod(p.x, 3.0) - 1.5, p.y);
+          float buttress = max(1.18 - abs(q.x), q.y - 10.4);
+          cover(s, inside(buttress), vec3(0.36, 0.31, 0.225) * (0.55 + 0.7 * dirt), 0.09, 0.9);
+          s.shade *= 1.0 - 0.45 * smoothstep(0.22, 0.0, abs(abs(q.x) - 1.1)) * step(abs(q.x), 1.18) * step(q.y, 10.4);
+          // A pointed arch is where two circles overlap.
+          float point = max(length(vec2(abs(q.x) + 0.62, q.y - 7.2)) - 1.42, abs(q.x) - 0.8);
+          float d = q.y > 7.2 ? point : box(q, vec2(0.0, 4.9), vec2(0.8, 2.35));
+          cover(s, inside(d - 0.16) * step(2.3, q.y), vec3(0.40, 0.34, 0.24) * (0.8 + 0.4 * dirt), 0.05, 0.85);
+          float bars = max(1.0 - smoothstep(0.05, 0.056, -d), 1.0 - smoothstep(0.045, 0.05, abs(abs(q.x) - 0.27)) * step(q.y, 7.3));
+          bars = max(bars, 1.0 - smoothstep(0.03, 0.036, abs(mod(q.y, 1.5) - 0.75)));
+          bars = max(bars, 1.0 - smoothstep(0.04, 0.046, abs(length(q - vec2(0.0, 7.65)) - 0.27)));
+          window_(s, d, bars, vec3(0.30, 0.26, 0.19));
+          float band = min(abs(q.y - 1.9), min(abs(q.y - 9.6), abs(q.y - 11.2)));
+          cover(s, 1.0 - smoothstep(0.08, 0.1, band), vec3(0.34, 0.29, 0.21), 0.1, 0.9);
+          // A pierced parapet.
+          cover(s, step(11.3, q.y) * step(0.28, abs(fract(q.x / 0.75) - 0.5)), vec3(0.09, 0.08, 0.065), -0.05, 0.95);
+          s.colour *= 0.75 + 0.4 * dirt;
+        }`,
+    };
+    return { upper: wall, ground: wall };
+  })(),
+  // Black timber and white plaster.
+  wrapFacade(
+    'render_(p, s, vec3(0.50, 0.47, 0.39));',
+    /* glsl */ `
+      float beam = min(min(abs(q.y - 0.12), abs(q.y - 2.9)), min(abs(abs(q.x) - 1.42), abs(q.y - 0.95)));
+      beam = min(beam, abs(abs(q.x) - 0.82));
+      float brace = q.y < 0.95 ? abs(abs(q.x) - 0.75 * q.y - 0.05) : 9.0;
+      cover(s, 1.0 - smoothstep(0.085, 0.095, min(beam, brace)), vec3(0.020, 0.016, 0.013) * (0.7 + 0.8 * dirt), 0.03, 0.75);
+      float d = box(q, vec2(0.0, 1.9), vec2(0.7, 0.72));
+      float leads = max(grid(vec2(q.x + q.y, q.y - q.x), vec2(0.2), 0.006), 1.0 - smoothstep(0.05, 0.056, -d));
+      leads = max(leads, 1.0 - smoothstep(0.03, 0.036, abs(abs(q.x) - 0.23)));
+      window_(s, d, leads, vec3(0.025, 0.02, 0.017));`,
+    /* glsl */ `
+      cover(s, inside(box(q, vec2(0.0, 0.25), vec2(2.0, 0.28))), vec3(0.12, 0.11, 0.10) * (0.6 + 0.6 * dirt), 0.04, 0.9);
+      cover(s, inside(box(q, vec2(0.0, 2.85), vec2(2.0, 0.13))), vec3(0.022, 0.018, 0.015), 0.09, 0.7);
+      cover(s, 1.0 - smoothstep(0.1, 0.11, abs(abs(q.x) - 1.42)), vec3(0.022, 0.018, 0.015), 0.04, 0.7);
+      if (bay.x < 0.5) {
+        float d = box(q, vec2(0.0, 1.6), vec2(1.1, 0.75));
+        window_(s, d, max(grid(q, vec2(0.36, 0.38), 0.016), 1.0 - smoothstep(0.05, 0.056, -d)), vec3(0.03, 0.024, 0.02));
+      } else cover(s, inside(box(q, vec2(0.0, 1.15), vec2(0.6, 1.15))), vec3(0.05, 0.022, 0.012) * (0.6 + 0.7 * dirt), -0.03, 0.5);`,
+  ),
 ];
+
+export const GRASS = {
+  metres: [3, 3],
+  pixels: [1024, 1024],
+  code: /* glsl */ `
+    void surface(vec2 p, out Surface s) {
+      float broad = fbm(p * 1.3333333, vec2(4.0));
+      // Three layers of short blades, each leaning its own way.
+      float blades = 0.0, tone = 0.0;
+      for (int i = 0; i < 3; i++) {
+        // Whole numbers of cells in 3 m, so that the texture tiles.
+        vec2 per = i == 0 ? vec2(180.0, 42.0) : i == 1 ? vec2(162.0, 36.0) : vec2(120.0, 48.0);
+        vec2 q = (i == 1 ? p.yx : p) / 3.0 * per;
+        q.x += 2.0 * sin(q.y * 6.28318 / per.y * (5.0 + float(i)));
+        float b = pow(noise(q, per), 1.6);
+        if (b > blades) tone = hash(mod(floor(q), per) + float(i));
+        blades = max(blades, b);
+      }
+      vec3 green = mix(vec3(0.030, 0.050, 0.012), vec3(0.075, 0.105, 0.026), tone);
+      s.colour = mix(vec3(0.020, 0.024, 0.010), green, smoothstep(0.1, 0.75, blades)) * (0.65 + 0.7 * broad);
+      // Clover, fallen leaves and bare earth.
+      vec2 leaf = cells(p * 5.0, vec2(15.0));
+      s.colour = mix(s.colour, vec3(0.13, 0.065, 0.02) * (0.5 + leaf.y), step(leaf.x, 0.11) * step(0.72, leaf.y));
+      s.colour = mix(s.colour, vec3(0.055, 0.042, 0.028), smoothstep(0.62, 0.8, broad) * 0.7);
+      s.height = blades * 0.022;
+      s.rough = 0.82; s.shade = 0.5 + 0.5 * blades; s.glass = 0.0;
+    }`,
+};
+
+export const GRAVEL = {
+  metres: [2.4, 2.4],
+  pixels: [1024, 1024],
+  code: /* glsl */ `
+    void surface(vec2 p, out Surface s) {
+      vec2 stones = cells(p * 45.0, vec2(108.0));
+      vec2 grit = cells(p * 130.0, vec2(312.0));
+      float broad = fbm(p * 2.5, vec2(6.0));
+      float bump = 1.0 - smoothstep(0.1, 0.6, stones.x);
+      vec3 sand = vec3(0.17, 0.135, 0.092) * (0.6 + 0.75 * broad) * (0.8 + 0.4 * grit.y);
+      s.colour = mix(sand, mix(vec3(0.13, 0.115, 0.095), vec3(0.30, 0.26, 0.20), stones.y), bump * 0.45);
+      s.height = bump * 0.003 + (1.0 - grit.x) * 0.001;
+      s.rough = 0.92; s.shade = 0.75 + 0.25 * bump; s.glass = 0.0;
+    }`,
+};

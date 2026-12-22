@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test": "node --test",
     "map": "node map/build.mjs",
+    "map:detail": "node map/detail.mjs",
     "map:sample": "node map/sample/make-sample.mjs && node map/build.mjs --sample"
   },
   "dependencies": {

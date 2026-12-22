@@ -1,21 +1,15 @@
 // Turns building outlines into brick, stone, render, concrete and glass, with roofs and chimneys.
-// OpenStreetMap rarely says what a building is made of, so the material is picked by size and at
-// random (but always the same for the same building).
+// dressing.js decides which.
 import * as THREE from 'three';
 import { bakeSurface } from '../look/bake.js';
-import { BAY, FACADES, SLATE, STOREY } from '../look/surfaces.js';
+import { BAY, FACADES, GOTHIC_WALL, SLATE, STOREY } from '../look/surfaces.js';
 import { worldMaterial } from '../look/worldMaterial.js';
+import { CONCRETE, GLASS, GOTHIC, dress } from './dressing.js';
+import { random } from './plan.js';
+import { cutIntoTiles } from './tiles.js';
 
 const GROUND_FLOOR = 3.4;
-const [BRICK, STONE, RENDER, WAREHOUSE, CONCRETE, GLASS] = [0, 1, 2, 3, 4, 5];
-const RENDER_TINTS = [
-  [1, 0.98, 0.92], [0.95, 0.78, 0.5], [0.62, 0.75, 0.86], [0.9, 0.6, 0.52], [0.72, 0.8, 0.66], [0.85, 0.85, 0.88],
-];
-
-const random = (n) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
+const TILE = 170;
 
 const signedArea = (ring) =>
   ring.reduce((sum, [x, z], i) => {
@@ -36,14 +30,6 @@ function tidy(ring, hole) {
     const cross = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
     return Math.abs(cross) > 0.02 * Math.hypot(p[0] - a[0], p[1] - a[1]) * Math.hypot(b[0] - p[0], b[1] - p[1]);
   });
-}
-
-function pickStyle(area, height, seed) {
-  const r = random(seed + 0.5);
-  if (height > 19) return r < 0.5 ? GLASS : CONCRETE;
-  if (area > 900) return [WAREHOUSE, GLASS, CONCRETE, BRICK, WAREHOUSE][Math.floor(r * 5)];
-  if (area > 350) return [BRICK, WAREHOUSE, STONE, CONCRETE, STONE, BRICK][Math.floor(r * 6)];
-  return [BRICK, BRICK, BRICK, RENDER, RENDER, STONE, STONE, WAREHOUSE][Math.floor(r * 8)];
 }
 
 /** Collects quads and triangles for one mesh. `wall` is where a wall's top is and the building's seed. */
@@ -86,7 +72,7 @@ const slopeNormal = (a, b, c) => {
   return n;
 };
 
-function addWalls(ring, height, tint, seed, upper, ground) {
+function addWalls(ring, height, tint, seed, upper, ground, tall) {
   const floors = Math.max(0, Math.round((height - GROUND_FLOOR) / 3.1));
   const wall = [height, seed];
   const footing = 0.1; // below ground, so that no sky shows under distant walls
@@ -106,6 +92,11 @@ function addWalls(ring, height, tint, seed, upper, ground) {
         tint,
         wall,
       );
+    if (tall) {
+      // One row of tall windows fills the wall from bottom to top.
+      strip(upper, -footing, height, (-footing / height) * GOTHIC_WALL, GOTHIC_WALL * 0.998);
+      return;
+    }
     const split = floors ? Math.min(GROUND_FLOOR, height) : height;
     strip(ground, -footing, split, (-footing / split) * STOREY, STOREY * 0.995);
     if (floors) strip(upper, split, height, 0, floors * STOREY);
@@ -122,7 +113,7 @@ function addFlatRoof(rings, height, roofs) {
   }
 }
 
-function addPitchedRoof(ring, height, tint, seed, roofs, upper) {
+function addPitchedRoof(ring, height, tint, seed, roofs, upper, church) {
   const long = (i) => Math.hypot(ring[i][0] - ring[(i + 1) % 4][0], ring[i][1] - ring[(i + 1) % 4][1]);
   const start = long(0) + long(2) >= long(1) + long(3) ? 0 : 1;
   const [a, b, c, d] = [0, 1, 2, 3].map((i) => ring[(start + i) % 4]); // ab and cd run along the ridge
@@ -150,6 +141,7 @@ function addPitchedRoof(ring, height, tint, seed, roofs, upper) {
     // Plain wall only: a strip narrow enough to miss the windows.
     upper.triangle(points, normal.toArray(), [[-0.3, 0], [0.3, 0], [0, 1]], tint, [top + 1, seed]);
   }
+  if (church) return;
   // A chimney stack at one or both ends of the ridge.
   for (const [end, other, odds] of [[ridgeA, ridgeB, 0.8], [ridgeB, ridgeA, 0.35]]) {
     if (random(seed + end[0]) > odds) continue;
@@ -177,6 +169,27 @@ function addBox(pieces, [cx, cz], [ux, uz], [halfAlong, halfAcross], y0, y1, tin
   });
   const lid = ring.map(([x, z]) => [x, y1, z]).reverse();
   pieces.quad(lid, [0, 1, 0], [[-0.2, 0], [0.2, 0], [0.2, 0.5], [-0.2, 0.5]], tint, [y1 + 2, seed]);
+}
+
+/** Four slender stone points on the corners of a church tower. */
+function addPinnacles(ring, height, tint, seed, pieces) {
+  const cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
+  const cz = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+  for (const [x, z] of ring) {
+    const [px, pz] = [x + (cx - x) * 0.1, z + (cz - z) * 0.1];
+    addBox(pieces, [px, pz], [1, 0], [0.55, 0.55], height - 0.6, height + 2.4, tint, seed);
+    const top = [px, height + 6.4, pz];
+    const foot = [[-0.6, -0.6], [0.6, -0.6], [0.6, 0.6], [-0.6, 0.6]].map(([a, b]) => [px + a, height + 2.4, pz + b]);
+    foot.forEach((a, i) => {
+      const points = [foot[(i + 1) % 4], a, top];
+      const normal = slopeNormal(...points);
+      if (normal.y < 0) {
+        points.reverse();
+        normal.negate();
+      }
+      pieces.triangle(points, normal.toArray(), [[-0.2, 0], [0.2, 0], [0, 0.4]], tint, [height + 9, seed]);
+    });
+  }
 }
 
 const FACADE_COLOUR = /* glsl */ `
@@ -236,14 +249,23 @@ const FACADE_COLOUR = /* glsl */ `
   if (up < 0.5) wetness = 0.0;
 `;
 
-function facadeMaterial(surface, key, litShare) {
+// Churches are lit from the ground, and their coloured glass glows a little.
+const FLOODLIT = /* glsl */ `
+  glow = base * vec3(1.0, 0.66, 0.36) * 0.75 * exp(-max(up - 1.0, 0.0) * 0.07) * (1.0 - glass);
+  vec2 pane = floor(vec2(at.x + at.y * 0.7, at.x - at.y * 0.7) * 6.0);
+  vec3 stained = mix(vec3(0.75, 0.42, 0.16), 0.4 + 0.4 * cos(6.28 * (hash(pane) + vec3(0.0, 0.33, 0.67))), 0.45);
+  float lead = smoothstep(0.02, 0.07, min(fract((at.x + at.y * 0.7) * 6.0), fract((at.x - at.y * 0.7) * 6.0)));
+  glow += glass * stained * lead * 0.16 * (0.35 + hash(vec2(floor(at.x / 3.0), seed)));
+`;
+
+function facadeMaterial(surface, key, litShare, more = '') {
   return worldMaterial(surface, {
     key,
     uvs: 'vMetres',
     vertexPars: 'attribute vec2 metres; attribute vec3 tint; attribute vec2 wall; varying vec2 vMetres; varying vec3 vTint; flat varying vec2 vWall;',
     vertex: 'vMetres = metres; vTint = tint; vWall = wall;',
     pars: `varying vec2 vMetres; varying vec3 vTint; flat varying vec2 vWall; const float vLit = ${(1 - litShare).toFixed(2)};`,
-    colour: FACADE_COLOUR,
+    colour: FACADE_COLOUR + more,
     metalness: 0,
     envMapIntensity: 1,
   });
@@ -255,33 +277,32 @@ export function createBuildings(renderer, buildings) {
   const roofs = new Pieces();
 
   buildings.forEach((building, index) => {
-    const rings = [tidy(building.outer, false), ...(building.holes ?? []).map((hole) => tidy(hole, true))].filter((r) => r.length > 2);
-    if (!rings.length) return;
-    const seed = 1 + (index % 997);
-    const area = Math.abs(signedArea(rings[0]));
-    // Most heights are guesses, so vary them a little instead of drawing one flat skyline.
-    const guessed = building.guessed?.includes('height');
-    const height = Math.max(3.2, building.height + (guessed ? (random(seed + 9) - 0.5) * 2.4 : 0));
-    const style = pickStyle(area, height, seed);
-    const tone = 0.75 + 0.45 * random(seed + 2);
-    const tint =
-      style === RENDER ? RENDER_TINTS[Math.floor(random(seed + 4) * RENDER_TINTS.length)].map((c) => c * tone) : [tone, tone * (0.95 + 0.08 * random(seed + 6)), tone * 0.97];
-    const { upper, ground } = styles[style];
-    for (const ring of rings) addWalls(ring, height, tint, seed, upper, ground);
-    const pitched = rings.length === 1 && rings[0].length === 4 && area < 260 && area > 18 && style < CONCRETE;
-    if (pitched) addPitchedRoof(rings[0], height, tint, seed, roofs, upper);
-    else addFlatRoof(rings, height, roofs);
+    const area = Math.abs(signedArea(building.outer));
+    for (const { outer, holes, height, style, tint, seed, roof } of dress(building, index, area)) {
+      const rings = [tidy(outer, false), ...holes.map((hole) => tidy(hole, true))].filter((r) => r.length > 2);
+      if (!rings.length) continue;
+      const { upper, ground } = styles[style];
+      for (const ring of rings) addWalls(ring, height, tint, seed, upper, ground, style === GOTHIC);
+      const simple = rings.length === 1 && rings[0].length === 4;
+      const small = area < 260 && area > 18 && style !== CONCRETE && style !== GLASS && roof !== 'flat';
+      if (simple && roof !== 'parapet' && (small || roof === 'gabled')) addPitchedRoof(rings[0], height, tint, seed, roofs, upper, style === GOTHIC);
+      else addFlatRoof(rings, height, roofs);
+      if (roof === 'parapet' && height > 25) addPinnacles(rings[0], height, tint, seed, upper);
+    }
   });
 
   const add = (pieces, material) => {
     if (!pieces.position.length) return;
-    const mesh = new THREE.Mesh(pieces.geometry(), material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    for (const tile of cutIntoTiles(pieces.geometry(), TILE)) {
+      const mesh = new THREE.Mesh(tile, material);
+      mesh.userData.tile = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
   };
   styles.forEach(({ upper, ground }, i) => {
-    if (upper.position.length) add(upper, facadeMaterial(bakeSurface(renderer, FACADES[i].upper), `facade-${i}`, i === GLASS ? 0.3 : 0.2));
+    if (upper.position.length) add(upper, facadeMaterial(bakeSurface(renderer, FACADES[i].upper), `facade-${i}`, i === GLASS ? 0.3 : 0.2, i === GOTHIC ? FLOODLIT : ''));
     if (ground.position.length) add(ground, facadeMaterial(bakeSurface(renderer, FACADES[i].ground), 'facade-ground', 0.4));
   });
   add(

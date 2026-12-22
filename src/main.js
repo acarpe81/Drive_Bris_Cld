@@ -5,7 +5,11 @@ import { Chase } from './chase/chase.js';
 import { createChaseView } from './chase/view.js';
 import { hasMap, loadMap } from './world/loadMap.js';
 import { createMapView, showAttribution } from './world/mapView.js';
+import { carParkBays, parkedCars, solidPlaces } from './world/solids.js';
+import { createStreetName } from './world/streetName.js';
 import { createTestTown } from './world/testTown.js';
+import { Traffic } from './traffic/traffic.js';
+import { createTrafficView } from './traffic/view.js';
 import { createVehicle, forwardSpeed, stepVehicle } from './vehicle/physics.js';
 import { createPoliceCar } from './vehicle/model.js';
 import { beaconPattern } from './vehicle/beacons.js';
@@ -21,16 +25,26 @@ const { renderer, scene, camera } = view;
 const real = hasMap('harbourside');
 const map = real ? await loadMap('harbourside') : createTestTown();
 const chase = new Chase(map);
-const street = createMapView(
-  renderer,
-  map,
-  (x, z) => !chase.buildings.pushCircle(x, z, 0.3) && !chase.water.pushCircle(x, z, 0.3) && !chase.roads.contains(x, z, 0.4),
-);
+const isClear = (x, z) => !chase.buildings.pushCircle(x, z, 0.3) && !chase.water.pushCircle(x, z, 0.3) && !chase.roads.contains(x, z, 0.4);
+const bays = carParkBays(map, isClear);
+const parked = parkedCars(bays);
+chase.addSolids([...solidPlaces(map), ...parked.map(({ x, z, turn }) => ({ x, z, turn, half: [0.9, 2.1] }))]);
+const street = createMapView(renderer, map, isClear, bays);
 scene.add(street.group);
 view.hide.push(...street.flat);
 showAttribution(map);
+const traffic = new Traffic(map, { clearView: (...line) => !chase.buildings.blocksLine(...line) });
+const trafficView = createTrafficView(traffic, parked);
+scene.add(trafficView.group);
+view.hide.push(trafficView.flat);
 const chaseView = createChaseView({ chase, scene });
-const start = chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
+// #at=x,z,degrees goes somewhere else, for looking at one part of the map.
+function askedPlace() {
+  const [x, z, degrees = 0] = window.location.hash.replace('#at=', '').split(',').map(Number);
+  return Number.isFinite(x + z + degrees) && window.location.hash ? { x, z, heading: (degrees * Math.PI) / 180 } : null;
+}
+const start = askedPlace() ??
+  chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
 const police = createPoliceCar();
 scene.add(police.object, police.spray);
@@ -40,6 +54,7 @@ const chaseCamera = createChaseCamera(camera, {
   blocked: (...line) => chase.buildings.blocksLine(...line),
 });
 const siren = createSiren();
+const showStreetName = createStreetName(map, document.getElementById('place'));
 const speedText = document.getElementById('speed');
 const lightsButton = document.getElementById('lights');
 const sirenButton = document.getElementById('siren');
@@ -51,6 +66,7 @@ let sirenOn = false;
 function reset() {
   car = createVehicle(start);
   chaseCamera.snap(car);
+  traffic.clear();
   if (chase.phase !== 'waiting') chase.start(car);
 }
 
@@ -85,6 +101,11 @@ const controls = createControls({ KeyE: toggleLights, KeyQ: toggleSiren, KeyR: r
 lightsButton.addEventListener('click', toggleLights);
 sirenButton.addEventListener('click', toggleSiren);
 
+window.addEventListener('hashchange', () => {
+  Object.assign(start, askedPlace());
+  reset();
+});
+
 reset();
 
 let last = performance.now();
@@ -100,13 +121,20 @@ renderer.setAnimationLoop((now) => {
   for (let i = 0; i < steps; i++) {
     stepVehicle(car, input, dt / steps);
     chase.update(dt / steps, car);
+    traffic.update(dt / steps, car, {
+      suspect: chase.phase === 'chasing' ? chase.suspect : null,
+      siren: lightsOn || sirenOn,
+      collide: (other) => chase.collide(other),
+    });
   }
   const speed = forwardSpeed(car);
 
   police.update(car, speed, lightsOn ? beaconPattern(now / 1000) : null, dt);
   chaseView.update(car, dt);
   chaseCamera.update(car, speed, dt);
-  street.lamps.update(car.x, car.z);
+  street.update(camera, car.x, car.z, traffic.time);
+  trafficView.update(camera, now / 1000);
+  showStreetName(car.x, car.z, now);
   speedText.textContent = Math.round(Math.abs(speed) * METRES_PER_SECOND_TO_MPH);
 
   view.render({ time: now / 1000, x: car.x, z: car.z, own: [police.object, chaseView.object, ...police.mist, ...chaseView.mist] });
