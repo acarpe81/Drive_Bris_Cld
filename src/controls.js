@@ -7,7 +7,7 @@ const KEYS = {
 };
 // Button numbers of the browser's "standard" gamepad layout, given here by their Xbox names.
 const PAD = { handbrake: 0 /* A */, brake: 6 /* left trigger */, throttle: 7 /* right trigger */ };
-const PAD_ACTIONS = { 2: 'KeyQ' /* X */, 3: 'KeyE' /* Y */, 9: 'KeyR' /* menu */ };
+const PAD_ACTIONS = { 1: 'KeyN' /* B */, 2: 'KeyQ' /* X */, 3: 'KeyE' /* Y */, 9: 'KeyR' /* menu */ };
 const STICK_DEAD_ZONE = 0.12;
 const DRIVING = new Set(Object.values(KEYS).flat());
 

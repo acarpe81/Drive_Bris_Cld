@@ -12,6 +12,17 @@ body {
   height: 100%;
 }
 
+.map-credit {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 0;
+  padding: 3px 8px;
+  background: #ffffffd9;
+  color: #1c2b33;
+  font: 12px/1.4 system-ui, sans-serif;
+}
+
 #controls,
 #speedometer {
   position: fixed;

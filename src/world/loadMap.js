@@ -13,3 +13,5 @@ export async function loadMap(id) {
   }
   return map;
 }
+
+export const hasMap = (id) => `../../map/data/${id}.json` in files;
