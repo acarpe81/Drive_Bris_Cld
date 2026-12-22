@@ -29,6 +29,7 @@ Then open the address it prints, usually <http://localhost:5173>.
 | Blue lights | E | Y |
 | Siren | Q | X |
 | New chase | N | B |
+| Show the frame rate | F | |
 | Back to the start | R | Menu |
 
 ### The chase
@@ -60,17 +61,28 @@ playing: they are in `CHASE_DEFAULTS` in `src/chase/chase.js` and `SUSPECT_DEFAU
 | Path | Holds |
 | --- | --- |
 | `src/main.js` | Joins the parts together and runs the game loop |
-| `src/scene.js` | Renderer, camera, sky and lights |
+| `src/scene.js` | Renderer, evening light, picture quality levels |
+| `src/look/` | Surface textures, wet reflections, sky and camera effects |
 | `src/chaseCamera.js` | The camera that follows the car |
 | `src/controls.js` | Keyboard and gamepad |
-| `src/vehicle/` | The car: driving physics, model, siren and lights |
+| `src/vehicle/` | Both cars: driving physics, bodywork, siren and lights |
 | `src/chase/` | The chase: rules, fleeing car, collisions, on-screen display and minimap |
-| `src/world/` | Roads, ground and map loading |
+| `src/world/` | Buildings, roads, street lamps and map loading |
 | `map/` | OpenStreetMap converter, map files and a map view, see [map/README.md](map/README.md) |
 | `test/` | Tests, run with `npm test` |
 
 `src/vehicle/physics.js` and everything in `src/chase/` except `view.js` do not use three.js, so
 tests can run them.
+
+### Look
+
+Every texture is painted by the graphics card when the game starts, from the GLSL in
+`src/look/surfaces.js`, so there are no image files. OpenStreetMap does not say what most buildings
+are made of, so brick, stone, render, concrete or glass is picked by size and at random. Roof
+shapes, lamp posts and small changes in height are made up too.
+
+The game drops through four detail levels if it runs slowly. To hold one, add `?quality=0` (best)
+to `?quality=3` (fastest) to the address.
 
 Use only original or freely licensed assets. The car, scenery and siren are all made in code, and
 the police force named on the car is invented.
