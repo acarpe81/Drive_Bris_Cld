@@ -2,8 +2,9 @@
 
 A GTA-inspired browser game about driving a police car around Bristol, UK.
 
-The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev). This is a
-starting suggestion, not a settled decision.
+The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
+
+So far there is one police car on a made-up test circuit. Bristol's streets come next.
 
 ## Run it
 
@@ -15,6 +16,20 @@ npm run dev
 ```
 
 Then open the address it prints, usually <http://localhost:5173>.
+
+## Play
+
+| Action | Keyboard | Gamepad (Xbox names) |
+| --- | --- | --- |
+| Accelerate | W or ↑ | Right trigger |
+| Brake, then reverse | S or ↓ | Left trigger |
+| Steer | A and D, or ← and → | Left stick |
+| Handbrake | Space | A |
+| Blue lights | E | Y |
+| Siren | Q | X |
+| Back to the start | R | Menu |
+
+The scenery is not solid yet, so the car passes through trees and posts.
 
 ## Conventions
 
@@ -33,8 +48,13 @@ Then open the address it prints, usually <http://localhost:5173>.
 | --- | --- |
 | `src/main.js` | Joins the parts together and runs the game loop |
 | `src/scene.js` | Renderer, camera, sky and lights |
+| `src/chaseCamera.js` | The camera that follows the car |
+| `src/controls.js` | Keyboard and gamepad |
 | `src/vehicle/` | The car: driving physics, model, siren and lights |
 | `src/world/` | Roads, ground and map loading |
 | `test/` | Tests, run with `npm test` |
 
-Use only original or freely licensed assets.
+`src/vehicle/physics.js` does not use three.js, so tests and computer-driven cars can use it.
+
+Use only original or freely licensed assets. The car, scenery and siren are all made in code, and
+the police force named on the car is invented.
