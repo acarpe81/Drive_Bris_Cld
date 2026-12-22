@@ -5,7 +5,7 @@ A GTA-inspired browser game about driving a police car around Bristol, UK.
 The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
 
 So far there is one police car, modelled on a BMW X5, and one repeating chase, on the real streets of Bristol's
-Harbourside, starting in Prince Street. Traffic and landmarks are not built yet.
+Harbourside, starting in Prince Street, with everyday traffic and the area's best-known landmarks.
 
 ## Run it
 
@@ -32,6 +32,8 @@ Then open the address it prints, usually <http://localhost:5173>.
 | Show the frame rate | F | |
 | Back to the start | R | Menu |
 
+To look at one part of the map, add `#at=x,z,degrees` to the address, such as `#at=313,-15,-7`.
+
 ### The chase
 
 Press N and a red car sets off nearby. It picks streets that lead away from you.
@@ -44,6 +46,16 @@ Press N and a red car sets off nearby. It picks streets that lead away from you.
 Buildings, water and the end of the map stop both cars. These numbers are guesses to tune by
 playing: they are in `CHASE_DEFAULTS` in `src/chase/chase.js` and `SUSPECT_DEFAULTS` in
 `src/chase/suspect.js`.
+
+### Traffic
+
+Cars, taxis, vans and buses keep left, queue, slow for bends and stop at red lights. With your blue
+lights or siren on, those nearby pull over to the kerb and stop. A hard knock leaves a car stopped
+with its hazard lights on. The numbers are in `TRAFFIC_DEFAULTS` in `src/traffic/traffic.js`. The
+timing of the traffic lights is made up, and they change together across the city.
+
+Cars leave the traffic when they are far away and new ones join out of sight, so the same
+number is always near you. Traffic is not shown on the minimap.
 
 ## Conventions
 
@@ -67,19 +79,21 @@ playing: they are in `CHASE_DEFAULTS` in `src/chase/chase.js` and `SUSPECT_DEFAU
 | `src/controls.js` | Keyboard and gamepad |
 | `src/vehicle/` | Both cars: driving physics, bodywork, siren and lights |
 | `src/chase/` | The chase: rules, fleeing car, collisions, on-screen display and minimap |
-| `src/world/` | Buildings, roads, street lamps and map loading |
+| `src/world/` | Buildings, landmarks, roads, trees, street furniture, car parks and map loading |
+| `src/traffic/` | Everyday traffic, traffic lights and the car models they share with the car parks |
 | `map/` | OpenStreetMap converter, map files and a map view, see [map/README.md](map/README.md) |
 | `test/` | Tests, run with `npm test` |
 
-`src/vehicle/physics.js` and everything in `src/chase/` except `view.js` do not use three.js, so
-tests can run them.
+`src/vehicle/physics.js`, everything in `src/chase/` except `view.js`, and `traffic.js` and
+`lights.js` in `src/traffic/` do not use three.js, so tests can run them.
 
 ### Look
 
 Every texture is painted by the graphics card when the game starts, from the GLSL in
 `src/look/surfaces.js`, so there are no image files. OpenStreetMap does not say what most buildings
 are made of, so brick, stone, render, concrete or glass is picked by size and at random. Roof
-shapes, lamp posts and small changes in height are made up too.
+shapes, some lamp posts and small changes in height are made up too. Landmarks are simplified likenesses
+made in code, and the cars in the car parks are placed at random.
 
 The game drops through four detail levels if it runs slowly. To hold one, add `?quality=0` (best)
 to `?quality=3` (fastest) to the address.

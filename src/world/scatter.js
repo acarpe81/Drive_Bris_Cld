@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const ALWAYS = 48; // metres: near things can throw a shadow into view, so they are kept all round
 
 /**
- * `levels` is [{ until, parts: [{ geometry, material, shadow }] }], nearest first; `until` is the
+ * `levels` is [{ until, parts: [{ geometry, material, shadow, tinted }] }], nearest first; `until` is the
  * distance in metres at which the next level takes over. `places` is [{ x, y?, z, turn, size?, colour? }].
  */
 export function createScatter(levels, places) {
@@ -23,12 +23,12 @@ export function createScatter(levels, places) {
   const coloured = places.some((p) => p.colour);
   const drawn = levels.map(({ until, parts }) => ({
     until,
-    meshes: parts.map(({ geometry, material, shadow = true }) => {
+    meshes: parts.map(({ geometry, material, shadow = true, tinted = true }) => {
       const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, places.length));
       mesh.frustumCulled = false;
       mesh.castShadow = shadow;
       mesh.receiveShadow = true;
-      if (coloured) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(places.length * 3), 3);
+      if (coloured && tinted) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(places.length * 3), 3);
       group.add(mesh);
       return mesh;
     }),
@@ -60,7 +60,7 @@ export function createScatter(levels, places) {
         const n = counts[level]++;
         for (const mesh of drawn[level].meshes) {
           mesh.instanceMatrix.array.set(matrices[i], n * 16);
-          if (coloured) mesh.instanceColor.array.set(p.colour ?? [1, 1, 1], n * 3);
+          if (mesh.instanceColor) mesh.instanceColor.array.set(p.colour ?? [1, 1, 1], n * 3);
         }
       });
       drawn.forEach(({ meshes }, level) => {

@@ -114,7 +114,7 @@ export class Obstacles {
   }
 }
 
-// A car is treated as three circles along its length.
+// A car is treated as three circles along its length. A longer vehicle can bring its own `circles`.
 const CAR_CIRCLES = [1.3, 0, -1.3];
 const CAR_RADIUS = 1.05;
 const WALL_BOUNCE = 0.15;
@@ -132,7 +132,7 @@ export function collideWithObstacles(car, obstacles) {
   for (let pass = 0; pass < 3; pass++) {
     const { fx, fz } = forward(car);
     let deepest = null;
-    for (const offset of CAR_CIRCLES) {
+    for (const offset of car.circles ?? CAR_CIRCLES) {
       const push = obstacles.pushCircle(car.x + fx * offset, car.z + fz * offset, CAR_RADIUS);
       if (push && (!deepest || push.depth > deepest.depth)) deepest = { ...push, offset };
     }
@@ -161,8 +161,8 @@ export function collideCars(a, b) {
   const fa = forward(a);
   const fb = forward(b);
   let best = null;
-  for (const oa of CAR_CIRCLES) {
-    for (const ob of CAR_CIRCLES) {
+  for (const oa of a.circles ?? CAR_CIRCLES) {
+    for (const ob of b.circles ?? CAR_CIRCLES) {
       const dx = b.x + fb.fx * ob - a.x - fa.fx * oa;
       const dz = b.z + fb.fz * ob - a.z - fa.fz * oa;
       const d = Math.hypot(dx, dz) || 1e-6;

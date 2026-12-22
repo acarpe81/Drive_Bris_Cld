@@ -98,6 +98,13 @@ function contactShade(buildings, reach) {
   return geometry;
 }
 
+/** The painted lines down both sides of each car park bay. */
+const bayLines = (bays) =>
+  bays.flatMap(({ x, z, turn }) => {
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    return [-1.325, 1.325].map((a) => ({ points: [-2.4, 2.4].map((b) => [x + a * cos + b * sin, z - a * sin + b * cos]), width: 0.1 }));
+  });
+
 const outlineOf = (shapes, width) =>
   shapes.flatMap(({ outer, holes = [] }) => [outer, ...holes].map((ring) => ({ points: [...ring, ring[0]], width })));
 const shapeGeometry = (shapes) => new THREE.ShapeGeometry(shapes.map(toShape)).toNonIndexed().rotateX(-Math.PI / 2);
@@ -151,12 +158,12 @@ const TARMAC = /* glsl */ `
 
 const defines = (puddle, damp) => `const float PUDDLE = ${puddle.toFixed(3)}; const float DAMP = ${damp.toFixed(2)};`;
 
-export function createGround(renderer, map) {
+export function createGround(renderer, map, bays = []) {
   const group = new THREE.Group();
   const asphalt = bakeSurface(renderer, ASPHALT);
   const paving = bakeSurface(renderer, PAVING);
   const setts = bakeSurface(renderer, SETTS);
-  let level = -12;
+  let level = -14;
   const flat = (geometry, material) => {
     for (const tile of cutIntoTiles(geometry, TILE)) {
       const mesh = new THREE.Mesh(tile, material);
@@ -210,6 +217,19 @@ export function createGround(renderer, map) {
     }
   }
 
+  const road = wet(asphalt, { key: 'road', pars: defines(0.552, 0.62), colour: TARMAC + WET });
+  const paint = (colour, wear) =>
+    wet(asphalt, {
+      key: `paint${colour}`,
+      pars: defines(0.6, 0.55),
+      colour: `float worn = smoothstep(${wear}, ${wear} + 0.16, fbm(vWorld.xz * 3.5, WIDE) * 0.65 + fbm(vWorld.xz * 19.0, WIDE) * 0.35);
+        ${TARMAC} base = mix(base, vec3(${colour}) * (0.55 + 0.4 * shade), worn); ${WET}`,
+    });
+  const white = paint('0.50, 0.50, 0.47', 0.37);
+  const { carParks = [] } = map.detail ?? {};
+  if (carParks.length) flat(shapeGeometry(carParks), road);
+  if (bays.length) flat(ribbons(bayLines(bays), 0), white);
+
   if (map.water.length) {
     flat(
       shapeGeometry(map.water),
@@ -241,24 +261,16 @@ export function createGround(renderer, map) {
         base = vec3(0.21, 0.205, 0.195) * (0.45 + 0.9 * lump); bump *= 0.3; ${WET}`,
     }),
   );
-  const road = wet(asphalt, { key: 'road', pars: defines(0.552, 0.62), colour: TARMAC + WET });
   // The gutter holds water and dirt.
   flat(ribbons(streets, 0), wet(asphalt, { key: 'gutter', pars: defines(0.47, 0.75), colour: `${TARMAC} base *= 0.5; ${WET}` }));
   flat(ribbons(forCars, -0.14), road);
-  const paint = (colour, wear) =>
-    wet(asphalt, {
-      key: `paint${colour}`,
-      pars: defines(0.6, 0.55),
-      colour: `float worn = smoothstep(${wear}, ${wear} + 0.16, fbm(vWorld.xz * 3.5, WIDE) * 0.65 + fbm(vWorld.xz * 19.0, WIDE) * 0.35);
-        ${TARMAC} base = mix(base, vec3(${colour}) * (0.55 + 0.4 * shade), worn); ${WET}`,
-    });
   // Double yellow lines.
   const yellow = paint('0.50, 0.31, 0.035', 0.36);
   flat(ribbons(streets, -0.28), yellow);
   flat(ribbons(streets, -0.35), road);
   flat(ribbons(streets, -0.45), yellow);
   flat(ribbons(forCars, -0.52), road);
-  flat(ribbons(centreDashes(streets), 0), paint('0.50, 0.50, 0.47', 0.37));
+  flat(ribbons(centreDashes(streets), 0), white);
 
   const shadeMaterial = new THREE.ShaderMaterial({
     vertexShader: `attribute float fade; varying float vFade;

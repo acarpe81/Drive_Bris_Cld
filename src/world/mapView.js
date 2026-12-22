@@ -12,11 +12,14 @@ import { createSigns } from './signs.js';
 import { hideFarTiles } from './tiles.js';
 import { createTrees } from './trees.js';
 
-/** `isClear(x, z)` says whether something can stand at a point: not in a wall, a road or the water. */
-export function createMapView(renderer, map, isClear) {
+/**
+ * `isClear(x, z)` says whether something can stand at a point: not in a wall, a road or the water.
+ * `bays` are the car park bays to mark out.
+ */
+export function createMapView(renderer, map, isClear, bays = []) {
   for (const building of shipsIn(map)) building.ship = true;
   const group = new THREE.Group();
-  const ground = createGround(renderer, map);
+  const ground = createGround(renderer, map, bays);
   const lamps = createLamps(map, isClear);
   group.add(ground, createBuildings(renderer, map.buildings), lamps.group);
   const flat = [ground, lamps.pools];
@@ -38,11 +41,11 @@ export function createMapView(renderer, map, isClear) {
     /** Things lying on the ground, which no puddle can show. */
     flat,
     /** Call before drawing each frame, once the camera has moved. */
-    update(camera, x, z) {
+    update(camera, x, z, time = 0) {
       lamps.update(x, z);
       hideFarTiles(group, x, z);
       camera.updateMatrixWorld();
-      for (const part of moving) part.update(camera);
+      for (const part of moving) part.update(camera, time);
     },
   };
 }

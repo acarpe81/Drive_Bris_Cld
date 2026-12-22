@@ -145,6 +145,7 @@ const detail = {
   pathAreas,
   paths: paths.sort((a, b) => a.points[0][0] - b.points[0][0]),
   footbridges: footbridges.sort((a, b) => a.points[0][0] - b.points[0][0]),
+  carParks: shapesIn(things.filter((f) => ['surface', 'street_side', 'lane'].includes(f.properties.source_tags?.parking)), 'parking'),
   piers: shapesIn(things, 'pier'),
   walls: linesIn(things, 'wall', 'retaining_wall'),
   fences: linesIn(things, 'fence', 'guard_rail'),

@@ -8,7 +8,9 @@ Turns [OpenStreetMap](https://www.openstreetmap.org) data into map files the gam
 | `extract.mjs` | Cuts that box out of an OpenStreetMap download |
 | `convert.mjs` | Turns the box into a game map |
 | `build.mjs` | Runs both and writes the file in `data/` |
+| `detail.mjs` | Adds what stands between the buildings |
 | `data/harbourside.json` | Bristol Harbourside, made by `npm run map` |
+| `data/harbourside-detail.json` | Its trees, grass and street furniture, made by `npm run map:detail` |
 | `data/sample.json` | A small **made-up** town for tests. It is not Bristol |
 | `sample/` | The script and input that make the sample |
 | `view.html` | A plain view of a map, for checking it by eye |
@@ -21,6 +23,20 @@ npm run map -- path/to/bristol-latest.osm.pbf
 npm run map:sample  # rebuilds the made-up sample
 npm run dev         # then open /map/view.html or /map/view.html?map=sample
 ```
+
+The detail comes from [Overture Maps](https://overturemaps.org), which republishes OpenStreetMap and
+adds building heights from other sources. To rebuild it, install its
+[download tool](https://docs.overturemaps.org/getting-data/overturemaps-py/) and run:
+
+```sh
+mkdir -p overture
+for type in land land_use infrastructure segment building building_part; do
+  overturemaps download --bbox=-2.614,51.445,-2.588,51.456 -f geojson --type=$type -o overture/$type.geojson
+done
+npm run map:detail -- overture
+```
+
+The file in the repository uses release 2026-12-16.0.
 
 In the game, use `loadMap('harbourside')` from `src/world/loadMap.js`.
 
@@ -59,6 +75,18 @@ Some roads pass through building outlines, where the real road uses an archway o
 A few small lanes and about 40 service roads do this in Harbourside. Buildings are drawn from the
 ground up, so a car would hit them there. No street on the Queen Square loop is affected.
 
+## Detail
+
+`map.detail` holds these, in the same metres. Shapes have `outer` and `holes`, as above.
+
+| Field | Meaning |
+| --- | --- |
+| `grass`, `planting`, `pathAreas`, `carParks`, `piers` | Shapes on the ground |
+| `paths`, `footbridges`, `walls`, `fences` | Lines |
+| `trees`, `lamps`, `benches`, `bins`, `bollards`, `postBoxes`, `busStops`, `signals`, `bikeStands` | Places |
+| `guessedTrees` | Trees made up by `detail.mjs` to finish the rows in Queen Square, where the map has gaps |
+| `buildings` | Better `height`, `kind`, `roof`, `material` and `parts` for a building, by its `osm` id |
+
 ## Guesses
 
 `guessed` on each road and building lists the values that OpenStreetMap did not give:
@@ -69,7 +97,8 @@ ground up, so a car would hit them there. No street on the Queen Square loop is 
 
 ## Licence
 
-`data/harbourside.json` is made from OpenStreetMap data, © OpenStreetMap contributors, and is
-available under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/1-0/). See
+`data/harbourside.json` and `data/harbourside-detail.json` are made from OpenStreetMap data, © OpenStreetMap contributors, and are
+available under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/1-0/). The detail file also uses data from the Overture
+Maps Foundation. See
 <https://www.openstreetmap.org/copyright>. The game must show “© OpenStreetMap contributors” with
 that link. The made-up sample contains no OpenStreetMap data.

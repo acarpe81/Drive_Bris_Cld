@@ -2,6 +2,7 @@
 // lights and cycle stands.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { findLights, lightAt } from '../traffic/lights.js';
 import { nearestOnLines, random, turnTo } from './plan.js';
 import { createScatter } from './scatter.js';
 
@@ -100,22 +101,37 @@ export function createProps(map, isClear) {
   const shelters = facing(detail.busStops, roads).map((p) => ({ ...p, x: p.x + Math.sin(p.turn) * 0.8, z: p.z + Math.cos(p.turn) * 0.8 }));
   scatter(shelter(), shelters.filter(({ x, z }) => [[0, 0], [1.8, 0], [-1.8, 0]].every(([dx, dz]) => isClear(x + dx, z + dz))), 260);
 
-  // OpenStreetMap puts a traffic light in the middle of the road, so move it to the kerb on the left.
-  const signals = [];
-  for (const [x, z] of detail.signals) {
-    const near = nearestOnLines(x, z, roads, 12);
-    if (!near) continue;
-    const off = near.line.width / 2 + 0.6;
-    const [ax, az] = [-Math.sin(near.along), -Math.cos(near.along)]; // along the road
-    for (const way of near.line.oneway ? [1] : [1, -1]) {
-      const place = { x: near.x + az * off * way, z: near.z - ax * off * way, turn: near.along + (way > 0 ? Math.PI : 0) };
-      if (isClear(place.x, place.z)) signals.push(place);
-    }
-  }
-  scatter([...signal(), lens(3.26, 0x240505), lens(2.95, 0x241503)], signals, 260);
-  const go = signals.filter((_, i) => random(i + 40) < 0.55);
-  scatter([lens(2.64, new THREE.Color(0.1, 4.5, 1.6))], go, 420);
-  scatter([lens(3.265, new THREE.Color(6, 0.25, 0.1))], signals.filter((s) => !go.includes(s)), 420);
-
-  return { group, update: (camera) => parts.forEach((part) => part.update(camera)) };
+  // Stand each traffic light on the kerb to the left of the cars it is for.
+  const lights = findLights(map).flatMap(({ x, z, line, along, group: streets }) => {
+    const off = line.width / 2 + 0.6;
+    const [ax, az] = [-Math.sin(along), -Math.cos(along)];
+    return (line.oneway ? [1] : [1, -1])
+      .map((way) => ({ x: x + az * off * way, z: z - ax * off * way, turn: along + (way > 0 ? Math.PI : 0), streets }))
+      .filter((p) => isClear(p.x, p.z));
+  });
+  scatter([...signal(), lens(3.26, 0x240505), lens(2.95, 0x241503), lens(2.64, 0x04200c)], lights, 260);
+  const lamps = [0, 1].map((streets) => {
+    const mine = lights.filter((l) => l.streets === streets);
+    return Object.fromEntries(
+      [['red', 3.265, [6, 0.25, 0.1]], ['amber', 2.955, [5, 1.9, 0.1]], ['green', 2.645, [0.1, 4.5, 1.6]]].map(([name, y, colour]) => {
+        const made = createScatter([{ until: 420, parts: [lens(y, new THREE.Color(...colour))] }], mine);
+        group.add(made.group);
+        return [name, made];
+      }),
+    );
+  });
+  return {
+    group,
+    /** `time` is the traffic's clock, so that the lamps match what the cars do. */
+    update(camera, time) {
+      parts.forEach((part) => part.update(camera));
+      lamps.forEach((set, streets) => {
+        const on = lightAt(streets, time);
+        for (const [name, lamp] of Object.entries(set)) {
+          lamp.group.visible = name === on;
+          if (name === on) lamp.update(camera);
+        }
+      });
+    },
+  };
 }
