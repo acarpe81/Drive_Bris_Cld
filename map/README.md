@@ -55,6 +55,10 @@ Roads are split at junctions, so `roads` and `nodes` form a graph for route find
 
 Footpaths, cycle paths and steps are left out.
 
+Some roads pass through building outlines, where the real road uses an archway or a covered yard.
+A few small lanes and about 40 service roads do this in Harbourside. Buildings are drawn from the
+ground up, so a car would hit them there. No street on the Queen Square loop is affected.
+
 ## Guesses
 
 `guessed` on each road and building lists the values that OpenStreetMap did not give:
