@@ -16,6 +16,10 @@ export function createScene(canvas) {
   scene.add(new THREE.HemisphereLight(0xdcebf5, 0x59614f, 1.6));
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
   sun.position.set(40, 70, 30);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 180 });
+  sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
 
   function resize() {

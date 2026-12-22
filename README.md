@@ -2,8 +2,10 @@
 
 A GTA-inspired browser game about driving a police car around Bristol, UK.
 
-The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev). This is a
-starting suggestion, not a settled decision.
+The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
+
+So far there is one police car and one repeating chase, in a made-up test town. The game switches
+to Bristol's streets by itself once `map/data/harbourside.json` exists.
 
 ## Run it
 
@@ -15,6 +17,32 @@ npm run dev
 ```
 
 Then open the address it prints, usually <http://localhost:5173>.
+
+## Play
+
+| Action | Keyboard | Gamepad (Xbox names) |
+| --- | --- | --- |
+| Accelerate | W or ↑ | Right trigger |
+| Brake, then reverse | S or ↓ | Left trigger |
+| Steer | A and D, or ← and → | Left stick |
+| Handbrake | Space | A |
+| Blue lights | E | Y |
+| Siren | Q | X |
+| New chase | N | B |
+| Back to the start | R | Menu |
+
+### The chase
+
+Press N and a red car sets off nearby. It picks streets that lead away from you.
+
+- **Catch it** by filling the Arrest bar. The bar fills slowly while you stay within 11 m, and
+  much faster once the suspect has nearly stopped. Ramming does damage that lowers its top speed.
+- **Lose it** by letting it stay out of sight for 10 seconds. Buildings block your view. The
+  orange marker on the minimap shows where it was last seen.
+
+Buildings, water and the end of the map stop both cars. These numbers are guesses to tune by
+playing: they are in `CHASE_DEFAULTS` in `src/chase/chase.js` and `SUSPECT_DEFAULTS` in
+`src/chase/suspect.js`.
 
 ## Conventions
 
@@ -33,9 +61,16 @@ Then open the address it prints, usually <http://localhost:5173>.
 | --- | --- |
 | `src/main.js` | Joins the parts together and runs the game loop |
 | `src/scene.js` | Renderer, camera, sky and lights |
+| `src/chaseCamera.js` | The camera that follows the car |
+| `src/controls.js` | Keyboard and gamepad |
 | `src/vehicle/` | The car: driving physics, model, siren and lights |
+| `src/chase/` | The chase: rules, fleeing car, collisions, on-screen display and minimap |
 | `src/world/` | Roads, ground and map loading |
 | `map/` | OpenStreetMap converter, map files and a map view, see [map/README.md](map/README.md) |
 | `test/` | Tests, run with `npm test` |
 
-Use only original or freely licensed assets.
+`src/vehicle/physics.js` and everything in `src/chase/` except `view.js` do not use three.js, so
+tests can run them.
+
+Use only original or freely licensed assets. The car, scenery and siren are all made in code, and
+the police force named on the car is invented.

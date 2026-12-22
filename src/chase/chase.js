@@ -9,13 +9,13 @@ export const CHASE_DEFAULTS = {
   catchDistance: 11, // stay this close to fill the arrest bar
   catchSeconds: 3, // with the suspect stopped or nearly stopped
   tailSeconds: 14, // while it is still driving, so ramming or boxing it in is much quicker
-  stoppedSpeed: 6,
+  stoppedSpeed: 10, // m/s, so a badly damaged suspect counts as stopped
   arrestDrain: 0.08, // share of the arrest bar lost each second when further away
   sightDistance: 140,
   closeDistance: 25, // this close, the police know where the suspect is even round a corner
   escapeSeconds: 10, // out of sight for this long and the suspect is gone
   ramSpeed: 3, // slower bumps do no damage
-  ramDamage: 0.03, // damage for each m/s of closing speed
+  ramDamage: 0.02, // damage for each m/s of closing speed
 };
 
 // Four solid strips just outside the map, so nobody drives off the end of it.
@@ -47,7 +47,7 @@ export class Chase {
   /** Starts, or restarts, a chase with the suspect on a road near the player. */
   start(player) {
     const { startDistance } = this.rules;
-    let best = null;
+    const places = [];
     for (const edge of this.roads.edges) {
       if (!this.roads.loops.has(edge.a) || !this.roads.loops.has(edge.b)) continue;
       const a = this.roads.nodes.get(edge.a);
@@ -60,9 +60,13 @@ export class Chase {
         Math.abs(distance - startDistance) +
         (this.#canSee(player, { x, z }) ? 0 : 100) +
         (ahead > 0 ? 0 : 50);
-      if (!best || score < best.score) best = { score, a, b };
+      places.push({ score, a, b });
     }
-    if (!best) throw new Error('The chase needs at least one loop of road');
+    if (!places.length) throw new Error('The chase needs at least one loop of road');
+    // Any of the better places will do, so that chases do not all begin alike.
+    const top = Math.min(...places.map((p) => p.score)) + 30;
+    const good = places.filter((p) => p.score <= top);
+    const best = good[Math.floor(this.random() * good.length)];
     const far = (n) => Math.hypot(n.x - player.x, n.z - player.z);
     const [from, to] = far(best.a) < far(best.b) ? [best.a, best.b] : [best.b, best.a];
     this.suspect.place(from.id, to.id, player);

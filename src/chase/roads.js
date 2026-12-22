@@ -74,4 +74,19 @@ export class RoadNetwork {
     }
     return to;
   }
+
+  /** A place on a road near a point, facing along it, that a car can start from. */
+  startNear(x, z) {
+    let best = null;
+    for (const edge of this.edges) {
+      if (!this.loops.has(edge.a) || !this.loops.has(edge.b)) continue;
+      const a = this.nodes.get(edge.a);
+      const b = this.nodes.get(edge.b);
+      const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, heading: Math.atan2(a.x - b.x, a.z - b.z) };
+      const distance = Math.hypot(middle.x - x, middle.z - z);
+      if (!best || distance < best.distance) best = { ...middle, distance };
+    }
+    if (!best) throw new Error('The map needs at least one loop of road');
+    return { x: best.x, z: best.z, heading: best.heading };
+  }
 }

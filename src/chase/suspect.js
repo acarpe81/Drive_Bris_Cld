@@ -53,10 +53,10 @@ export class Suspect {
       const gain =
         Math.hypot(end.x - police.x, end.z - police.z) - Math.hypot(here.x - police.x, here.z - police.z);
       const score =
-        clamp(gain, -80, 80) -
-        turn * 12 -
+        clamp(gain, -60, 60) -
+        turn * 8 -
         (roads.loops.has(id) ? 0 : 300) +
-        this.random() * 50; // enough chance to be hard to predict
+        this.random() * 110; // enough chance that no two chases take the same route
       if (!best || score > best.score) best = { id, score };
     }
     return best.id;

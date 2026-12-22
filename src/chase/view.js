@@ -121,15 +121,15 @@ export function createChaseView({ chase, scene, parent = document.body }) {
     const metres = `${Math.round(chase.distance)} m`;
     switch (chase.phase) {
       case 'caught':
-        return `Suspect arrested in ${Math.round(chase.elapsed)} seconds. Press Enter for another chase.`;
+        return `Suspect arrested in ${Math.round(chase.elapsed)} seconds. Press N for another chase.`;
       case 'escaped':
-        return 'The suspect got away. Press Enter to try again.';
+        return 'The suspect got away. Press N to try again.';
       case 'chasing':
         if (!chase.visible) return 'Out of sight! Head for the orange marker.';
-        if (chase.distance < chase.rules.catchDistance) return `Stay close, or ram them to slow them down. ${metres}`;
+        if (chase.distance < chase.rules.catchDistance) return `Stay close, or ram them off the road! ${metres}`;
         return `Catch the red car. ${metres}`;
       default:
-        return 'Press Enter to start a chase.';
+        return 'Press N to start a chase.';
     }
   }
 

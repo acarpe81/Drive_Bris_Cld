@@ -14,10 +14,65 @@ body {
 
 .map-credit {
   position: fixed;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: 0;
   padding: 3px 8px;
   background: #ffffffd9;
   color: #1c2b33;
   font: 12px/1.4 system-ui, sans-serif;
+}
+
+#controls,
+#speedometer {
+  position: fixed;
+  bottom: 20px;
+  margin: 0;
+  color: #fff;
+  font: 14px/1.4 system-ui, sans-serif;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
+}
+
+#controls {
+  left: 20px;
+}
+
+#controls p {
+  margin: 8px 0 0;
+}
+
+#controls button {
+  padding: 8px 12px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 6px;
+  background: rgb(15 22 30 / 75%);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#controls button[aria-pressed='true'] {
+  background: #1746a8;
+  border-color: #fff;
+}
+
+kbd {
+  display: inline-block;
+  margin-right: 3px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 20%);
+  font: 600 12px/18px system-ui, sans-serif;
+}
+
+#speedometer {
+  right: 24px;
+  font-size: 18px;
+}
+
+#speed {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }

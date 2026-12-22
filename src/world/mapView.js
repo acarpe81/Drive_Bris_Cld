@@ -67,6 +67,12 @@ export function createMapView(map) {
   };
   const matte = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide });
 
+  const { minX, minZ, maxX, maxZ } = map.bounds;
+  const beyond = 600; // carries the ground on into the fog
+  const ground = new THREE.PlaneGeometry(maxX - minX + beyond * 2, maxZ - minZ + beyond * 2);
+  ground.rotateX(-Math.PI / 2).translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+  flat(ground, matte(0x7b8076), 0);
+
   const forCars = map.roads.filter((r) => r.cars !== 'none');
   const onFoot = map.roads.filter((r) => r.cars === 'none');
   if (onFoot.length) flat(roadGeometry(onFoot), matte(0x9a958a), DECK - 0.01);

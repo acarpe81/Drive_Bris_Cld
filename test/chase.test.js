@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Chase } from '../src/chase/chase.js';
 import { Obstacles, collideCars, collideWithObstacles } from '../src/chase/collision.js';
 import { RoadNetwork } from '../src/chase/roads.js';
+import { createVehicle, forwardSpeed, stepVehicle } from '../src/vehicle/physics.js';
 import { createTestTown } from '../src/world/testTown.js';
 
 const DT = 1 / 60;
@@ -71,6 +72,22 @@ test('a glancing hit keeps the car moving and turns it along the wall', () => {
   }
   assert.ok(car.vz < -12 && car.z < -15, `vz ${car.vz}, z ${car.z}`);
   assert.ok(car.heading > -0.2, 'the nose should turn left, away from the wall');
+});
+
+test('a car that hits a wall at any angle can reverse out and drive off', () => {
+  const wall = new Obstacles([{ outer: [[-60, -10], [60, -10], [60, -40], [-60, -40]] }]);
+  for (let degrees = -80; degrees <= 80; degrees += 10) {
+    const car = createVehicle({ heading: (degrees * Math.PI) / 180 });
+    const drive = (input, seconds) => {
+      for (let t = 0; t < seconds; t += DT) {
+        stepVehicle(car, input, DT);
+        collideWithObstacles(car, wall);
+      }
+    };
+    drive({ throttle: 1 }, 5);
+    drive({ brake: 1 }, 5);
+    assert.ok(forwardSpeed(car) < -3, `stuck after hitting at ${degrees} degrees`);
+  }
 });
 
 test('ramming from behind pushes the other car on', () => {
@@ -167,6 +184,18 @@ test('a police car that keeps up makes the arrest', () => {
     times.push(chase.elapsed);
   }
   console.log('arrest times (s):', times.map((t) => t.toFixed(0)).join(' '));
+});
+
+test('chases take different routes', () => {
+  const routes = new Set();
+  for (let i = 0; i < 10; i++) {
+    const chase = new Chase(createTestTown(), { rules: { escapeSeconds: 1e9 } });
+    const player = parked();
+    chase.start(player);
+    for (let t = 0; t < 20; t += DT) chase.update(DT, player);
+    routes.add(`${Math.round(chase.suspect.x / 10)},${Math.round(chase.suspect.z / 10)}`);
+  }
+  assert.ok(routes.size >= 4, `only ${routes.size} different outcomes`);
 });
 
 test('a finished chase can be started again', () => {
