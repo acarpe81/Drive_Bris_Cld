@@ -30,7 +30,11 @@ scene.add(street.group);
 view.hide.push(...street.flat);
 showAttribution(map);
 const chaseView = createChaseView({ chase, scene });
-const start = chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
+// ?at=x,z,degrees starts somewhere else, for looking at one part of the map.
+const [atX, atZ, atDegrees] = new URLSearchParams(window.location.search).get('at')?.split(',').map(Number) ?? [];
+const start = Number.isFinite(atX + atZ)
+  ? { x: atX, z: atZ, heading: ((atDegrees || 0) * Math.PI) / 180 }
+  : chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
 const police = createPoliceCar();
 scene.add(police.object);
@@ -105,7 +109,7 @@ renderer.setAnimationLoop((now) => {
   police.update(car, speed, lightsOn ? beaconPattern(now / 1000) : null, dt);
   chaseView.update(car, dt);
   chaseCamera.update(car, speed, dt);
-  street.lamps.update(car.x, car.z);
+  street.update(camera, car.x, car.z);
   speedText.textContent = Math.round(Math.abs(speed) * METRES_PER_SECOND_TO_MPH);
 
   view.render({ time: now / 1000, x: car.x, z: car.z, own: [police.object, chaseView.object] });

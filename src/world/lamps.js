@@ -2,6 +2,7 @@
 // lights, because each real light slows down everything on screen.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { nearestOnLines } from './plan.js';
 
 const SPACING = 27;
 const HEIGHT = 6.6;
@@ -12,6 +13,16 @@ function placeLamps(map, isClear) {
   const lamps = [];
   const grid = new Set(); // keeps lamps on neighbouring roads from bunching up
   const cell = (x, z) => `${Math.floor(x / 13)},${Math.floor(z / 13)}`;
+  // Lamps whose real places are known come first. The rest are spaced out along the streets.
+  const roads = map.roads.filter((r) => r.cars !== 'none');
+  const footpaths = map.detail?.paths ?? [];
+  for (const [x, z] of map.detail?.lamps ?? []) {
+    if (!isClear(x, z)) continue;
+    const near = nearestOnLines(x, z, roads, 14) ?? nearestOnLines(x, z, footpaths, 14) ?? { x: x + 1, z, distance: 1 };
+    const d = near.distance || 1;
+    for (const dx of [-13, 0, 13]) for (const dz of [-13, 0, 13]) grid.add(cell(x + dx, z + dz));
+    lamps.push({ x, z, armX: (near.x - x) / d, armZ: (near.z - z) / d });
+  }
   for (const { points, width, cars, class: kind } of map.roads) {
     if (cars === 'none' || kind === 'service') continue;
     let next = 9;

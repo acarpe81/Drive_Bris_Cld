@@ -3,14 +3,63 @@ import * as THREE from 'three';
 import { createBuildings } from './buildings.js';
 import { createGround } from './ground.js';
 import { createLamps } from './lamps.js';
+import { createLawn } from './lawn.js';
+import { shapeFinder } from './plan.js';
+import { createProps } from './props.js';
+import { hideFarTiles } from './tiles.js';
+import { createTrees } from './trees.js';
 
-/** `isClear(x, z)` says whether a lamp post can stand at a point. */
+/** `isClear(x, z)` says whether something can stand at a point: not in a wall, a road or the water. */
 export function createMapView(renderer, map, isClear) {
   const group = new THREE.Group();
   const ground = createGround(renderer, map);
   const lamps = createLamps(map, isClear);
   group.add(ground, createBuildings(renderer, map.buildings), lamps.group);
-  return { group, lamps, flat: [ground, lamps.pools] };
+  const flat = [ground, lamps.pools];
+  const moving = [];
+  if (map.detail) {
+    const { grass, pathAreas, planting } = map.detail;
+    const [inGrass, inPath, inBed] = [grass, pathAreas, planting].map(shapeFinder);
+    const nearPath = (x, z) => map.detail.paths.some(({ points, width }) => nearLine(x, z, points, width / 2));
+    const lawn = createLawn((x, z) => inGrass(x, z) && !inPath(x, z) && !inBed(x, z) && !nearPath(x, z) && isClear(x, z));
+    const trees = createTrees(treePlaces(map, isClear));
+    const props = createProps(map, isClear);
+    group.add(lawn.object, trees.group, props.group);
+    flat.push(lawn.object);
+    moving.push(lawn, trees, props);
+  }
+  return {
+    group,
+    /** Things lying on the ground, which no puddle can show. */
+    flat,
+    /** Call before drawing each frame, once the camera has moved. */
+    update(camera, x, z) {
+      lamps.update(x, z);
+      hideFarTiles(group, x, z);
+      camera.updateMatrixWorld();
+      for (const part of moving) part.update(camera);
+    },
+  };
+}
+
+function nearLine(x, z, points, reach) {
+  for (let i = 1; i < points.length; i++) {
+    const [ax, az] = points[i - 1];
+    const [bx, bz] = points[i];
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(x - ax - t * dx, z - az - t * dz) < reach) return true;
+  }
+  return false;
+}
+
+/** Trees on grass grow large; those in the pavement are kept smaller. */
+export function treePlaces(map, isClear) {
+  const { trees = [], guessedTrees = [], grass = [] } = map.detail ?? {};
+  const inGrass = shapeFinder(grass);
+  return [...trees, ...guessedTrees]
+    .filter(([x, z]) => isClear(x, z))
+    .map(([x, z]) => ({ x, z, size: inGrass(x, z) ? 1 : 0.62 }));
 }
 
 /** Shows the map's credit on screen. OpenStreetMap's licence requires this. */

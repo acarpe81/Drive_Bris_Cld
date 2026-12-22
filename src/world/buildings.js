@@ -5,17 +5,15 @@ import * as THREE from 'three';
 import { bakeSurface } from '../look/bake.js';
 import { BAY, FACADES, SLATE, STOREY } from '../look/surfaces.js';
 import { worldMaterial } from '../look/worldMaterial.js';
+import { random } from './plan.js';
+import { cutIntoTiles } from './tiles.js';
 
 const GROUND_FLOOR = 3.4;
+const TILE = 170;
 const [BRICK, STONE, RENDER, WAREHOUSE, CONCRETE, GLASS] = [0, 1, 2, 3, 4, 5];
 const RENDER_TINTS = [
   [1, 0.98, 0.92], [0.95, 0.78, 0.5], [0.62, 0.75, 0.86], [0.9, 0.6, 0.52], [0.72, 0.8, 0.66], [0.85, 0.85, 0.88],
 ];
-
-const random = (n) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
 
 const signedArea = (ring) =>
   ring.reduce((sum, [x, z], i) => {
@@ -275,10 +273,13 @@ export function createBuildings(renderer, buildings) {
 
   const add = (pieces, material) => {
     if (!pieces.position.length) return;
-    const mesh = new THREE.Mesh(pieces.geometry(), material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    for (const tile of cutIntoTiles(pieces.geometry(), TILE)) {
+      const mesh = new THREE.Mesh(tile, material);
+      mesh.userData.tile = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
   };
   styles.forEach(({ upper, ground }, i) => {
     if (upper.position.length) add(upper, facadeMaterial(bakeSurface(renderer, FACADES[i].upper), `facade-${i}`, i === GLASS ? 0.3 : 0.2));

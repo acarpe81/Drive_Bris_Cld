@@ -301,3 +301,47 @@ export const FACADES = [
       window_(s, d, max(1.0 - smoothstep(0.03, 0.036, -d), 1.0 - smoothstep(0.02, 0.026, abs(q.y - 2.15))), vec3(0.06));`,
   ),
 ];
+
+export const GRASS = {
+  metres: [3, 3],
+  pixels: [1024, 1024],
+  code: /* glsl */ `
+    void surface(vec2 p, out Surface s) {
+      float broad = fbm(p * 1.3333333, vec2(4.0));
+      // Three layers of short blades, each leaning its own way.
+      float blades = 0.0, tone = 0.0;
+      for (int i = 0; i < 3; i++) {
+        // Whole numbers of cells in 3 m, so that the texture tiles.
+        vec2 per = i == 0 ? vec2(180.0, 42.0) : i == 1 ? vec2(162.0, 36.0) : vec2(120.0, 48.0);
+        vec2 q = (i == 1 ? p.yx : p) / 3.0 * per;
+        q.x += 2.0 * sin(q.y * 6.28318 / per.y * (5.0 + float(i)));
+        float b = pow(noise(q, per), 1.6);
+        if (b > blades) tone = hash(mod(floor(q), per) + float(i));
+        blades = max(blades, b);
+      }
+      vec3 green = mix(vec3(0.030, 0.050, 0.012), vec3(0.075, 0.105, 0.026), tone);
+      s.colour = mix(vec3(0.020, 0.024, 0.010), green, smoothstep(0.1, 0.75, blades)) * (0.65 + 0.7 * broad);
+      // Clover, fallen leaves and bare earth.
+      vec2 leaf = cells(p * 5.0, vec2(15.0));
+      s.colour = mix(s.colour, vec3(0.13, 0.065, 0.02) * (0.5 + leaf.y), step(leaf.x, 0.11) * step(0.72, leaf.y));
+      s.colour = mix(s.colour, vec3(0.055, 0.042, 0.028), smoothstep(0.62, 0.8, broad) * 0.7);
+      s.height = blades * 0.022;
+      s.rough = 0.82; s.shade = 0.5 + 0.5 * blades; s.glass = 0.0;
+    }`,
+};
+
+export const GRAVEL = {
+  metres: [2.4, 2.4],
+  pixels: [1024, 1024],
+  code: /* glsl */ `
+    void surface(vec2 p, out Surface s) {
+      vec2 stones = cells(p * 45.0, vec2(108.0));
+      vec2 grit = cells(p * 130.0, vec2(312.0));
+      float broad = fbm(p * 2.5, vec2(6.0));
+      float bump = 1.0 - smoothstep(0.1, 0.6, stones.x);
+      vec3 sand = vec3(0.17, 0.135, 0.092) * (0.6 + 0.75 * broad) * (0.8 + 0.4 * grit.y);
+      s.colour = mix(sand, mix(vec3(0.13, 0.115, 0.095), vec3(0.30, 0.26, 0.20), stones.y), bump * 0.45);
+      s.height = bump * 0.003 + (1.0 - grit.x) * 0.001;
+      s.rough = 0.92; s.shade = 0.75 + 0.25 * bump; s.glass = 0.0;
+    }`,
+};
