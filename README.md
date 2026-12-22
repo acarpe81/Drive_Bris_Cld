@@ -4,7 +4,7 @@ A GTA-inspired browser game about driving a police car around Bristol, UK.
 
 The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
 
-So far there is one police car and one repeating chase, on the real streets of Bristol's
+So far there is one police car, modelled on a BMW X5, and one repeating chase, on the real streets of Bristol's
 Harbourside, starting in Prince Street. Traffic and landmarks are not built yet.
 
 ## Run it
