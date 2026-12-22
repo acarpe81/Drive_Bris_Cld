@@ -11,13 +11,13 @@ export function createChaseCamera(camera, { blocked = () => false } = {}) {
   let pull = 0; // 0 when still, 1 at motorway speed
 
   function place(car) {
-    let distance = 6.2 + 2.6 * pull;
+    let distance = 6.7 + 2.6 * pull;
     // Test a little beyond the camera, so it does not touch the wall either.
     const behind = (d) => [car.x + Math.sin(yaw) * (d + 0.5), car.z + Math.cos(yaw) * (d + 0.5)];
     while (distance > 1.5 && blocked(car.x, car.z, ...behind(distance))) distance -= 0.3;
-    const height = 2.5 + 0.5 * pull;
+    const height = 2.75 + 0.5 * pull;
     camera.position.set(car.x + Math.sin(yaw) * distance, height, car.z + Math.cos(yaw) * distance);
-    target.set(car.x - Math.sin(yaw) * 3, 1.1, car.z - Math.cos(yaw) * 3);
+    target.set(car.x - Math.sin(yaw) * 3, 1.25, car.z - Math.cos(yaw) * 3);
     camera.lookAt(target);
     camera.fov = 58 + 14 * pull;
     camera.updateProjectionMatrix();

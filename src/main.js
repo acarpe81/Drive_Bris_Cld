@@ -33,7 +33,8 @@ const chaseView = createChaseView({ chase, scene });
 const start = chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
 const police = createPoliceCar();
-scene.add(police.object);
+scene.add(police.object, police.spray);
+view.hide.push(...police.mist, ...chaseView.mist); // too faint to matter in a puddle
 
 const chaseCamera = createChaseCamera(camera, {
   blocked: (...line) => chase.buildings.blocksLine(...line),
@@ -108,7 +109,7 @@ renderer.setAnimationLoop((now) => {
   street.lamps.update(car.x, car.z);
   speedText.textContent = Math.round(Math.abs(speed) * METRES_PER_SECOND_TO_MPH);
 
-  view.render({ time: now / 1000, x: car.x, z: car.z, own: [police.object, chaseView.object] });
+  view.render({ time: now / 1000, x: car.x, z: car.z, own: [police.object, chaseView.object, ...police.mist, ...chaseView.mist] });
   countFrame(now);
   document.getElementById('loading')?.remove();
 });

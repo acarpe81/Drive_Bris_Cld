@@ -165,18 +165,38 @@ export function skin(body, keep, project, lift = 0.0015) {
   return geometry;
 }
 
+// Openings for the windows, looked up in the same pictures that the glass is drawn from.
+const WINDOW_PARS = /* glsl */ `
+  uniform sampler2D sideWindow, topWindow, rearWindow;
+  uniform vec4 sideBox, topBox, rearBox;
+  float opening(sampler2D map, vec4 box, vec2 p) {
+    vec2 at = (p - box.xy) / (box.zw - box.xy);
+    return all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0))) ? texture2D(map, at).a : 0.0;
+  }`;
+const WINDOW_CUT = /* glsl */ `
+  float open_ = 0.0;
+  if (abs(vCarNormal.x) > 0.3) open_ = opening(sideWindow, sideBox, vec2(-vOnCar.z, vOnCar.y));
+  if (vCarNormal.y > 0.35) open_ = max(open_, opening(topWindow, topBox, vec2(-vOnCar.x, vOnCar.z)));
+  if (vCarNormal.z > 0.12 && vOnCar.z > 1.4) open_ = max(open_, opening(rearWindow, rearBox, vOnCar.xy));
+  if (open_ > 0.5) discard;`;
+
 /** Cuts round wheel arches out of a material, and lays road dirt over the lower body. */
-export function withArches(material, { axle, wheelRadius, arch, dirt = 1 }) {
-  material.customProgramCacheKey = () => `arches${axle}${arch}${dirt}`;
+export function withArches(material, { axle, wheelRadius, arch, dirt = 1, windows = null }) {
+  material.customProgramCacheKey = () => `arches${axle}${arch}${dirt}${Boolean(windows)}`;
   material.onBeforeCompile = (shader) => {
+    for (const [name, { map, box }] of Object.entries(windows ?? {})) {
+      shader.uniforms[`${name}Window`] = { value: map };
+      shader.uniforms[`${name}Box`] = { value: new THREE.Vector4(...box) };
+    }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vOnCar;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOnCar = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOnCar; varying vec3 vCarNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOnCar = position; vCarNormal = normal;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 vOnCar;
+        varying vec3 vOnCar; varying vec3 vCarNormal;
+        ${windows ? WINDOW_PARS : ''}
         float dirtHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         float dirtNoise(vec3 p) {
           vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -189,7 +209,8 @@ export function withArches(material, { axle, wheelRadius, arch, dirt = 1 }) {
         '#include <map_fragment>',
         `#include <map_fragment>
         float fromAxle = length(vec2(abs(vOnCar.z) - ${axle.toFixed(3)}, vOnCar.y - ${wheelRadius.toFixed(3)}));
-        if (fromAxle < ${arch.toFixed(3)} && abs(vOnCar.x) > 0.55) discard;`,
+        if (fromAxle < ${arch.toFixed(3)} && abs(vOnCar.x) > 0.55) discard;
+        ${windows ? WINDOW_CUT : ''}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -198,7 +219,8 @@ export function withArches(material, { axle, wheelRadius, arch, dirt = 1 }) {
         float low = smoothstep(0.72, 0.16, vOnCar.y) + 0.45 * smoothstep(${(arch + 0.3).toFixed(3)}, ${arch.toFixed(3)}, fromAxle);
         float grime = ${dirt.toFixed(2)} * clamp(low * (0.25 + mud) + smoothstep(0.62, 0.9, mud) * 0.18, 0.0, 0.85);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.038, 0.03), grime);
-        roughnessFactor = mix(roughnessFactor, 0.8, grime);`,
+        roughnessFactor = mix(roughnessFactor, 0.8, grime);
+        ${windows ? 'if (!gl_FrontFacing) { diffuseColor.rgb = vec3(0.016); roughnessFactor = 1.0; }' : ''}`,
       )
       .replace(
         '#include <lights_physical_fragment>',
@@ -212,9 +234,9 @@ export function withArches(material, { axle, wheelRadius, arch, dirt = 1 }) {
 }
 
 /** Tyre, alloy wheel, disc and nuts, axle along X. `side` is 1 for the right of the car. */
-export function createWheel(radius, side, materials, { spokes = 5, rim = 0.225 } = {}) {
+export function createWheel(radius, side, materials, { spokes = 5, rim = 0.225, width = 0.23 } = {}) {
   const wheel = new THREE.Group(); // turns
-  const w = 0.115;
+  const w = width / 2;
   const profile = [
     [rim, -w * 0.86], [rim + 0.012, -w * 0.95], [radius - 0.055, -w * 1.02], [radius - 0.018, -w * 0.9], [radius - 0.003, -w * 0.74],
     [radius, -w * 0.5], [radius, w * 0.5], [radius - 0.003, w * 0.74], [radius - 0.018, w * 0.9], [radius - 0.055, w * 1.02],

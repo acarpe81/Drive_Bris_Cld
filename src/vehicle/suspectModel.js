@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { curve, path, write } from './bodywork.js';
 import { createCar, numberPlate } from './car.js';
+import { createSpray } from './spray.js';
 
 // A tired dark red hatchback of no real make.
 
@@ -100,9 +101,11 @@ export function createSuspectCar() {
   car.addMirrors(0.66, 0.985, trim);
   car.addHandles([[-0.13, 0.84], [-0.93, 0.85]], new THREE.MeshStandardMaterial({ color: 0x3a0608, roughness: 0.4 }));
 
+  const spray = createSpray({ track: 0.74, axle: 1.27 });
   let last = null;
   return {
     object: car.object,
+    spray: spray.object,
     /** `state` needs x, z and heading; wheel turn and lean are used when it has them. */
     update(state, dt) {
       const speed = -(state.vx ?? 0) * Math.sin(state.heading) - (state.vz ?? 0) * Math.cos(state.heading);
@@ -110,6 +113,7 @@ export function createSuspectCar() {
       last = speed;
       tail.emissiveIntensity = slowing ? 10 : 2.5;
       car.pose(state, speed, dt);
+      spray.update({ vx: 0, vz: 0, ...state }, speed, dt);
     },
   };
 }
