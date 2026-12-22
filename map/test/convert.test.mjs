@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { convert, pointInRing, ringArea, serialise } from '../convert.mjs';
 
@@ -78,15 +78,27 @@ test('the committed sample is up to date', () => {
   assert.equal(readFileSync(new URL('../data/sample.json', import.meta.url), 'utf8'), serialise(map));
 });
 
-const real = '../data/harbourside.json';
-test('the Harbourside data has the streets and water people know', { skip: !existsSync(new URL(real, import.meta.url)) && 'not downloaded yet' }, () => {
-  const m = read(real);
-  checkMap(m);
-  assert.equal(m.madeUp, false);
-  assert.match(m.attribution.text, /OpenStreetMap/);
-  const streets = new Set(m.roads.map((r) => r.name));
-  for (const name of ['Anchor Road', 'Prince Street', 'Cumberland Road', 'Queen Square', 'Redcliffe Way']) {
-    assert.ok(streets.has(name), name);
+const harbourside = read('../data/harbourside.json');
+test('the Harbourside data has the streets and water people know', () => {
+  checkMap(harbourside);
+  assert.equal(harbourside.madeUp, false);
+  assert.match(harbourside.attribution.text, /OpenStreetMap/);
+  const water = new Set(harbourside.water.map((w) => w.name));
+  for (const name of ['Floating Harbour', 'New Cut', 'Bathurst Basin']) assert.ok(water.has(name), name);
+});
+
+test('the Queen Square loop and its spurs are joined up for cars', () => {
+  const roads = harbourside.roads.filter((r) => r.cars !== 'none');
+  const reached = new Set([roads.find((r) => r.name === 'Prince Street').from]);
+  for (let size = 0; size < reached.size; ) {
+    size = reached.size;
+    for (const { from, to } of roads) {
+      if (reached.has(from) || reached.has(to)) reached.add(from).add(to);
+    }
   }
-  assert.ok(m.water.some((w) => /harbour/i.test(w.name ?? '')), 'Floating Harbour');
+  const streets = ['Prince Street', 'The Grove', 'Redcliffe Way', 'Welsh Back', 'Queen Charlotte Street',
+    'Baldwin Street', 'Broad Quay', 'Anchor Road', 'Prince Street Bridge'];
+  for (const name of streets) {
+    assert.ok(roads.some((r) => r.name === name && reached.has(r.from)), name);
+  }
 });
