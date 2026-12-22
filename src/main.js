@@ -14,15 +14,21 @@ import { createSiren } from './vehicle/siren.js';
 const PRINCE_STREET = [310, 0]; // on the Queen Square loop, in metres from the middle of the map
 const METRES_PER_SECOND_TO_MPH = 2.23694;
 
-const { renderer, scene, camera, sun } = createScene(document.getElementById('game'));
+const view = createScene(document.getElementById('game'));
+const { renderer, scene, camera } = view;
 
 // A made-up town stands in if the real map file has not been built.
 const real = hasMap('harbourside');
 const map = real ? await loadMap('harbourside') : createTestTown();
-scene.add(createMapView(map));
-showAttribution(map);
-
 const chase = new Chase(map);
+const street = createMapView(
+  renderer,
+  map,
+  (x, z) => !chase.buildings.pushCircle(x, z, 0.3) && !chase.water.pushCircle(x, z, 0.3) && !chase.roads.contains(x, z, 0.4),
+);
+scene.add(street.group);
+view.hide.push(...street.flat);
+showAttribution(map);
 const chaseView = createChaseView({ chase, scene });
 const start = chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
@@ -58,9 +64,23 @@ function setSiren(on) {
   sirenButton.setAttribute('aria-pressed', on);
 }
 
+const frameRate = document.getElementById('frame-rate');
+let framesDrawn = 0;
+let countedFrom = 0;
+function toggleFrameRate() {
+  frameRate.hidden = !frameRate.hidden;
+}
+function countFrame(now) {
+  framesDrawn += 1;
+  if (now - countedFrom < 1000) return;
+  frameRate.textContent = `${Math.round((framesDrawn * 1000) / (now - countedFrom))} frames a second, detail level ${4 - view.quality} of 4`;
+  framesDrawn = 0;
+  countedFrom = now;
+}
+
 const toggleLights = () => setLights(!lightsOn);
 const toggleSiren = () => setSiren(!sirenOn);
-const controls = createControls({ KeyE: toggleLights, KeyQ: toggleSiren, KeyR: reset, KeyN: () => chase.start(car) });
+const controls = createControls({ KeyE: toggleLights, KeyQ: toggleSiren, KeyR: reset, KeyN: () => chase.start(car), KeyF: toggleFrameRate });
 lightsButton.addEventListener('click', toggleLights);
 sirenButton.addEventListener('click', toggleSiren);
 
@@ -69,6 +89,7 @@ reset();
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
   // After a stall, slow down briefly instead of jumping ahead.
+  view.watchSpeed((now - last) / 1000);
   const dt = Math.min(Math.max(now - last, 0) / 1000, 0.1);
   last = now;
 
@@ -82,11 +103,12 @@ renderer.setAnimationLoop((now) => {
   const speed = forwardSpeed(car);
 
   police.update(car, speed, lightsOn ? beaconPattern(now / 1000) : null, dt);
-  chaseView.update(car);
+  chaseView.update(car, dt);
   chaseCamera.update(car, speed, dt);
-  sun.position.set(car.x + 40, 70, car.z + 30);
-  sun.target.position.set(car.x, 0, car.z);
+  street.lamps.update(car.x, car.z);
   speedText.textContent = Math.round(Math.abs(speed) * METRES_PER_SECOND_TO_MPH);
 
-  renderer.render(scene, camera);
+  view.render({ time: now / 1000, x: car.x, z: car.z, own: [police.object, chaseView.object] });
+  countFrame(now);
+  document.getElementById('loading')?.remove();
 });

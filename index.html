@@ -8,14 +8,16 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+    <p id="loading">Loading the streets…</p>
     <div id="controls">
       <button id="lights" type="button" aria-pressed="false"><kbd>E</kbd> Blue lights</button>
       <button id="siren" type="button" aria-pressed="false"><kbd>Q</kbd> Siren</button>
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to drive</p>
       <p><kbd>Space</kbd> handbrake &nbsp; <kbd>R</kbd> back to start</p>
-      <p><kbd>N</kbd> new chase</p>
+      <p><kbd>N</kbd> new chase &nbsp; <kbd>F</kbd> frame rate</p>
       <p>Gamepads work too</p>
     </div>
+    <p id="frame-rate" hidden></p>
     <p id="speedometer"><span id="speed">0</span> mph</p>
     <script type="module" src="/src/main.js"></script>
   </body>
