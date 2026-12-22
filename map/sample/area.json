@@ -1,0 +1,8 @@
+{
+  "id": "sample",
+  "name": "Made-up sample town",
+  "south": -0.002,
+  "west": -0.003,
+  "north": 0.002,
+  "east": 0.003
+}

@@ -52,6 +52,7 @@ The scenery is not solid yet, so the car passes through trees and posts.
 | `src/controls.js` | Keyboard and gamepad |
 | `src/vehicle/` | The car: driving physics, model, siren and lights |
 | `src/world/` | Roads, ground and map loading |
+| `map/` | OpenStreetMap converter, map files and a map view, see [map/README.md](map/README.md) |
 | `test/` | Tests, run with `npm test` |
 
 `src/vehicle/physics.js` does not use three.js, so tests and computer-driven cars can use it.

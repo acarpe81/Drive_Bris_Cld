@@ -10,12 +10,15 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "map": "node map/build.mjs",
+    "map:sample": "node map/sample/make-sample.mjs && node map/build.mjs --sample"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "osm-pbf-parser-node": "^1.1.4",
     "vite": "^8.4.5"
   }
 }
