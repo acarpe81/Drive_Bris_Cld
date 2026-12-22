@@ -1,4 +1,4 @@
-// A made-up town for the chase until the Harbourside map is ready. It is not Bristol.
+// A small made-up town for tests, and for playing without the Harbourside map. It is not Bristol.
 
 /** A grid of streets with a building in each block and a dock crossed by a bridge, as map data. */
 export function createTestTown({ columns = 7, rows = 6, block = 70, width = 11 } = {}) {

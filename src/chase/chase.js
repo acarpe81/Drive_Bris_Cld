@@ -12,8 +12,8 @@ export const CHASE_DEFAULTS = {
   stoppedSpeed: 10, // m/s, so a badly damaged suspect counts as stopped
   arrestDrain: 0.08, // share of the arrest bar lost each second when further away
   sightDistance: 140,
-  closeDistance: 25, // this close, the police know where the suspect is even round a corner
-  escapeSeconds: 10, // out of sight for this long and the suspect is gone
+  closeDistance: 70, // this close, the police can keep track of the suspect round corners
+  escapeSeconds: 12, // out of sight for this long and the suspect is gone
   ramSpeed: 3, // slower bumps do no damage
   ramDamage: 0.02, // damage for each m/s of closing speed
 };
@@ -49,7 +49,7 @@ export class Chase {
     const { startDistance } = this.rules;
     const places = [];
     for (const edge of this.roads.edges) {
-      if (!this.roads.loops.has(edge.a) || !this.roads.loops.has(edge.b)) continue;
+      if (!edge.forRoute || !this.roads.loops.has(edge.a) || !this.roads.loops.has(edge.b)) continue;
       const a = this.roads.nodes.get(edge.a);
       const b = this.roads.nodes.get(edge.b);
       const x = (a.x + b.x) / 2;

@@ -4,8 +4,8 @@ A GTA-inspired browser game about driving a police car around Bristol, UK.
 
 The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
 
-So far there is one police car and one repeating chase, in a made-up test town. The game switches
-to Bristol's streets by itself once `map/data/harbourside.json` exists.
+So far there is one police car and one repeating chase, on the real streets of Bristol's
+Harbourside, starting in Prince Street. Traffic and landmarks are not built yet.
 
 ## Run it
 
@@ -37,8 +37,8 @@ Press N and a red car sets off nearby. It picks streets that lead away from you.
 
 - **Catch it** by filling the Arrest bar. The bar fills slowly while you stay within 11 m, and
   much faster once the suspect has nearly stopped. Ramming does damage that lowers its top speed.
-- **Lose it** by letting it stay out of sight for 10 seconds. Buildings block your view. The
-  orange marker on the minimap shows where it was last seen.
+- **Lose it** by letting it stay out of sight and over 70 m away for 12 seconds. Buildings block
+  your view. The orange marker on the minimap shows where it was last seen.
 
 Buildings, water and the end of the map stop both cars. These numbers are guesses to tune by
 playing: they are in `CHASE_DEFAULTS` in `src/chase/chase.js` and `SUSPECT_DEFAULTS` in

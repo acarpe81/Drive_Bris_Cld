@@ -3,35 +3,56 @@ import { closestOnSegment } from './collision.js';
 
 /**
  * Takes `nodes` and `roads` from a map (see map/README.md) and adds a node at every bend, so each
- * edge is one straight. Pedestrian streets are kept as surfaces but never linked into a route.
+ * edge is one straight. Pedestrian streets and service roads are kept as surfaces but never linked into
+ * a route: real service roads often run through archways that the building outlines close off.
  * One-way streets are open both ways: someone fleeing the police ignores the signs.
  */
 export class RoadNetwork {
   constructor({ nodes, roads }) {
     this.nodes = new Map(nodes.map(({ x, z }, id) => [id, { id, x, z }]));
     this.edges = [];
-    for (const { from, to, points, width, cars } of roads) {
+    for (const { from, to, points, width, cars, class: kind } of roads) {
       let a = from;
       points.slice(1).forEach(([x, z], i) => {
         const last = i === points.length - 2;
         const b = last ? to : this.nodes.size;
         if (!last) this.nodes.set(b, { id: b, x, z });
-        this.edges.push({ a, b, width, forCars: cars !== 'none' });
+        this.edges.push({ a, b, width, forRoute: cars !== 'none' && kind !== 'service' });
         a = b;
       });
     }
     this.links = new Map([...this.nodes.keys()].map((id) => [id, []]));
     for (const e of this.edges) {
-      if (!e.forCars) continue;
+      if (!e.forRoute) continue;
       this.links.get(e.a).push(e.b);
       this.links.get(e.b).push(e.a);
     }
-    this.loops = this.#nodesOnLoops();
+    this.loops = this.#nodesOnLoops(this.#largestNetwork());
+  }
+
+  // Cutting a map out of a city leaves some roads joined to nothing else.
+  #largestNetwork() {
+    const seen = new Set();
+    let largest = [];
+    for (const start of this.nodes.keys()) {
+      if (seen.has(start)) continue;
+      seen.add(start);
+      const group = [start];
+      for (const id of group) {
+        for (const next of this.links.get(id)) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          group.push(next);
+        }
+      }
+      if (group.length > largest.length) largest = group;
+    }
+    return largest;
   }
 
   // Strips dead ends one node at a time. What is left can always be driven through.
-  #nodesOnLoops() {
-    const count = new Map([...this.links].map(([id, l]) => [id, l.length]));
+  #nodesOnLoops(network) {
+    const count = new Map(network.map((id) => [id, this.links.get(id).length]));
     const queue = [...count].filter(([, n]) => n <= 1).map(([id]) => id);
     const removed = new Set(queue);
     while (queue.length) {
@@ -44,7 +65,7 @@ export class RoadNetwork {
         }
       }
     }
-    return new Set([...this.nodes.keys()].filter((id) => !removed.has(id)));
+    return new Set(network.filter((id) => !removed.has(id)));
   }
 
   nearest(x, z) {
@@ -79,7 +100,7 @@ export class RoadNetwork {
   startNear(x, z) {
     let best = null;
     for (const edge of this.edges) {
-      if (!this.loops.has(edge.a) || !this.loops.has(edge.b)) continue;
+      if (!edge.forRoute || !this.loops.has(edge.a) || !this.loops.has(edge.b)) continue;
       const a = this.nodes.get(edge.a);
       const b = this.nodes.get(edge.b);
       const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, heading: Math.atan2(a.x - b.x, a.z - b.z) };

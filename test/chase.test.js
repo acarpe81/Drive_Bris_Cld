@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Chase } from '../src/chase/chase.js';
 import { Obstacles, collideCars, collideWithObstacles } from '../src/chase/collision.js';
@@ -196,6 +197,28 @@ test('chases take different routes', () => {
     routes.add(`${Math.round(chase.suspect.x / 10)},${Math.round(chase.suspect.z / 10)}`);
   }
   assert.ok(routes.size >= 4, `only ${routes.size} different outcomes`);
+});
+
+test('on the Harbourside streets the suspect stays on the road and gets well away', async () => {
+  const map = JSON.parse(await readFile(new URL('../map/data/harbourside.json', import.meta.url)));
+  for (let seed = 1; seed <= 4; seed++) {
+    const chase = new Chase(map, { random: seeded(seed * 99991), rules: { escapeSeconds: 1e9 } });
+    const player = { ...chase.roads.startNear(310, 0), vx: 0, vz: 0 };
+    chase.start(player);
+    let furthest = 0;
+    let slow = 0;
+    for (let i = 0; i < 45 * 60; i++) {
+      chase.update(DT, player);
+      const { x, z, speed } = chase.suspect;
+      furthest = Math.max(furthest, chase.distance);
+      slow = Math.abs(speed) < 1 ? slow + DT : 0;
+      assert.ok(slow < 4, `seed ${seed}: stuck at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      if (i % 30) continue;
+      const { distance, edge } = chase.roads.nearest(x, z);
+      assert.ok(distance < edge.width / 2 + 5, `seed ${seed}: off the road at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    }
+    assert.ok(furthest > 250, `seed ${seed}: only got ${furthest.toFixed(0)} m away`);
+  }
 });
 
 test('a finished chase can be started again', () => {

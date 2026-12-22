@@ -33,6 +33,7 @@ export class Suspect {
     this.damage = 0; // 0 is undamaged, 1 is wrecked
     this.stuckFor = 0;
     this.reversingFor = 0;
+    this.visits = new Map(); // how often each node has been planned into the route
     this.previous = fromId;
     this.path = [toId];
     this.#extendPath(police);
@@ -55,7 +56,8 @@ export class Suspect {
       const score =
         clamp(gain, -60, 60) -
         turn * 8 -
-        (roads.loops.has(id) ? 0 : 300) +
+        (roads.loops.has(id) ? 0 : 300) -
+        (this.visits.get(id) ?? 0) * 70 + // or it would circle traffic islands
         this.random() * 110; // enough chance that no two chases take the same route
       if (!best || score > best.score) best = { id, score };
     }
@@ -79,6 +81,7 @@ export class Suspect {
       const b = nodes.get(next);
       length += Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
       this.path.push(next);
+      this.visits.set(next, (this.visits.get(next) ?? 0) + 1);
     }
   }
 

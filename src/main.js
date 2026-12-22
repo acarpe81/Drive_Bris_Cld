@@ -11,18 +11,20 @@ import { createPoliceCar } from './vehicle/model.js';
 import { beaconPattern } from './vehicle/beacons.js';
 import { createSiren } from './vehicle/siren.js';
 
+const PRINCE_STREET = [310, 0]; // on the Queen Square loop, in metres from the middle of the map
 const METRES_PER_SECOND_TO_MPH = 2.23694;
 
 const { renderer, scene, camera, sun } = createScene(document.getElementById('game'));
 
-// The real streets are used as soon as their file exists. Until then, a made-up town stands in.
-const map = hasMap('harbourside') ? await loadMap('harbourside') : createTestTown();
+// A made-up town stands in if the real map file has not been built.
+const real = hasMap('harbourside');
+const map = real ? await loadMap('harbourside') : createTestTown();
 scene.add(createMapView(map));
 showAttribution(map);
 
 const chase = new Chase(map);
 const chaseView = createChaseView({ chase, scene });
-const start = chase.roads.startNear(0, 0);
+const start = chase.roads.startNear(...(real ? PRINCE_STREET : [0, 0]));
 
 const police = createPoliceCar();
 scene.add(police.object);

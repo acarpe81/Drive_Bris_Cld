@@ -64,6 +64,8 @@ function drawMinimap(canvas, chase, player, lastSeen) {
   for (const { a, b, width } of chase.roads.edges) {
     const from = chase.roads.nodes.get(a);
     const to = chase.roads.nodes.get(b);
+    if (Math.max(from.x, to.x) < box[0] || Math.min(from.x, to.x) > box[2]) continue;
+    if (Math.max(from.z, to.z) < box[1] || Math.min(from.z, to.z) > box[3]) continue;
     ctx.lineWidth = width;
     ctx.beginPath();
     ctx.moveTo(from.x, from.z);
