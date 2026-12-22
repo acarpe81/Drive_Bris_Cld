@@ -5,16 +5,20 @@ Turns [OpenStreetMap](https://www.openstreetmap.org) data into map files the gam
 | Path | Holds |
 | --- | --- |
 | `area.json` | The box of Bristol to use |
-| `fetch.mjs` | Downloads that box from the Overpass API |
-| `convert.mjs` | Turns the download into a game map |
+| `extract.mjs` | Cuts that box out of an OpenStreetMap download |
+| `convert.mjs` | Turns the box into a game map |
+| `build.mjs` | Runs both and writes the file in `data/` |
 | `data/harbourside.json` | Bristol Harbourside, made by `npm run map` |
 | `data/sample.json` | A small **made-up** town for tests. It is not Bristol |
 | `sample/` | The script and input that make the sample |
 | `view.html` | A plain view of a map, for checking it by eye |
 
+To rebuild Harbourside, download `bristol-latest.osm.pbf` (about 13 MB) from
+[Geofabrik](https://download.geofabrik.de/europe/united-kingdom/england/bristol.html), then:
+
 ```sh
-npm run map         # download Harbourside again and rebuild its file
-npm run map:sample  # rebuild the made-up sample
+npm run map -- path/to/bristol-latest.osm.pbf
+npm run map:sample  # rebuilds the made-up sample
 npm run dev         # then open /map/view.html or /map/view.html?map=sample
 ```
 

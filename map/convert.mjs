@@ -1,7 +1,4 @@
-// Turns an Overpass API response (OpenStreetMap JSON with geometry) into the
-// game's map format. The format is described in README.md. No dependencies.
-import { readFile, writeFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+// Turns OpenStreetMap data into the game's map format, which README.md describes.
 
 // [assumed width in metres, open to cars]. Widths are used only when
 // OpenStreetMap has neither a width nor a lane count.
@@ -292,7 +289,7 @@ const isWater = (tags) =>
 const isBuilding = (tags) => tags.building && tags.building !== 'no' && tags.location !== 'underground';
 
 /**
- * @param {object} osm Overpass response made with "out body geom"
+ * @param {object} osm from extract.mjs, or an Overpass response made with "out body geom"
  * @param {object} area { id, name, south, west, north, east }
  * @param {{ madeUp?: boolean }} options madeUp marks data that is not real
  */
@@ -364,22 +361,4 @@ export function serialise(map) {
     return `  ${JSON.stringify(key)}: ${text}`;
   });
   return `{\n${fields.join(',\n')}\n}\n`;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  const madeUp = args.includes('--made-up');
-  const [input, areaFile, output] = args.filter((a) => a !== '--made-up');
-  if (!output) {
-    console.error('Usage: node map/convert.mjs <overpass.json> <area.json> <output.json> [--made-up]');
-    process.exit(1);
-  }
-  const read = async (file) => JSON.parse(await readFile(file, 'utf8'));
-  const { map, warnings } = convert(await read(input), await read(areaFile), { madeUp });
-  await writeFile(output, serialise(map));
-  warnings.forEach((w) => console.warn(`Warning: ${w}`));
-  console.log(
-    `${output}: ${map.roads.length} road pieces, ${map.nodes.length} road nodes, ` +
-      `${map.water.length} water areas, ${map.buildings.length} buildings`,
-  );
 }
