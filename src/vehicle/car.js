@@ -12,11 +12,11 @@ const VIEWS = {
   top: { keep: ([, ny]) => ny > 0.35, flat: (x, y, z) => [-x, z] },
 };
 
-export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, spokes }) {
+export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, spokes, rim, tyreWidth, caliper, archGap = 0.068, windows = null }) {
   const object = new THREE.Group();
   const body = new THREE.Group(); // leans on its springs; the wheels do not
   object.add(body);
-  const arches = { axle, wheelRadius, arch: wheelRadius + 0.068, dirt };
+  const arches = { axle, wheelRadius, arch: wheelRadius + archGap, dirt };
   const shell = bodyGeometry(shape);
 
   const add = (geometry, material, position, parent = body) => {
@@ -27,7 +27,32 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
   };
 
   const trim = new THREE.MeshStandardMaterial({ color: 0x0b0c0d, roughness: 0.55 });
-  add(shell, withArches(new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, ...paint }), arches)).castShadow = true;
+  const painted = new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, side: windows ? THREE.DoubleSide : THREE.FrontSide, ...paint });
+  const shellMesh = add(shell, withArches(painted, { ...arches, windows }));
+  shellMesh.castShadow = true;
+
+  // Finds the point on the bodywork at a place in one of the pictures, so that solid parts can sit on it.
+  const ray = new THREE.Raycaster();
+  const probe = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const FROM = {
+    right: ([s, y]) => [[3, y, -s], [-1, 0, 0]],
+    left: ([s, y]) => [[-3, y, -s], [1, 0, 0]],
+    front: ([x, y]) => [[-x, y, -5], [0, 0, 1]],
+    rear: ([x, y]) => [[x, y, 5], [0, 0, -1]],
+    top: ([x, z]) => [[-x, 4, z], [0, -1, 0]],
+  };
+  function onBody(view, place, out = 0) {
+    const [from, direction] = FROM[view](place).map((v) => new THREE.Vector3(...v));
+    ray.set(from, direction);
+    const [hit] = ray.intersectObject(probe);
+    return (hit ? hit.point : from.addScaledVector(direction, 2)).addScaledVector(direction, -out);
+  }
+  /** A strip of trim that follows the bodywork through some points. */
+  function addTrim(view, places, radius, material, { closed = false, out = 0, detail = 6 } = {}) {
+    const points = places.map((place) => onBody(view, place, out));
+    const path_ = new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.25);
+    return add(new THREE.TubeGeometry(path_, points.length * detail, radius, 6, closed), material);
+  }
 
   // Fills the inside, so that nobody can see through the wheel arches.
   const dark = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 1, side: THREE.DoubleSide });
@@ -75,10 +100,11 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
       0.001 + layer * 0.0004,
     );
     const texture = paintSkin(box, pixelsPerMetre, draw);
-    const { glow, ...rest } = settings;
+    const { glow, clear, ...rest } = settings;
     const material = glow
       ? new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: glow, roughness: 0.25, transparent: true, depthWrite: false })
       : withArches(new THREE.MeshStandardMaterial({ map: texture, transparent: true, depthWrite: false, ...rest }), { ...arches, dirt: rest.roughness < 0.2 ? dirt * 0.45 : dirt });
+    if (clear) clearGlass(material);
     const mesh = add(geometry, material);
     mesh.renderOrder = layer++;
     mesh.receiveShadow = false;
@@ -86,7 +112,22 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
   }
   const GLASS = { roughness: 0.075, metalness: 0.35 };
 
-  /** Both sides at once: the picture is mirrored, so lettering must be added with \`text\`. */
+  /** Makes a skin's reflections solid even where the glass itself is clear. */
+  function clearGlass(material) {
+    const before = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => `${key}clear`;
+    material.onBeforeCompile = (shader) => {
+      before(shader);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        'diffuseColor.a = clamp(diffuseColor.a + 1.6 * dot(totalSpecular, vec3(0.333)), 0.0, 1.0);\n#include <opaque_fragment>',
+      );
+    };
+    return material;
+  }
+
+  /** Both sides at once: the picture is mirrored, so lettering must be added with `text`. */
   function addSides(box, pixelsPerMetre, draw, settings, text) {
     addSkin('right', box, pixelsPerMetre, (ctx) => {
       draw(ctx);
@@ -108,9 +149,13 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
     for (const side of [-1, 1]) {
       const hub = new THREE.Group();
       hub.position.set(side * wheelTrack, wheelRadius, -end * axle);
-      const tyre = createWheel(wheelRadius, side, materials, { spokes });
+      const tyre = createWheel(wheelRadius, side, materials, { spokes, rim, width: tyreWidth });
       tyre.children[0].castShadow = true;
       hub.add(tyre);
+      if (caliper) {
+        const grip = new THREE.TorusGeometry((rim ?? 0.225) * 0.68, 0.034, 8, 14, 1.1).rotateZ(-0.55 + (end > 0 ? Math.PI : 0)).rotateY(Math.PI / 2);
+        hub.add(new THREE.Mesh(grip, caliper).translateX(side * 0.035));
+      }
       object.add(hub);
       wheels.push({ hub, tyre, steers: end > 0 });
     }
@@ -137,12 +182,12 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
   object.add(under);
 
   /** Door mirrors, one each side. */
-  function addMirrors(ahead, up, cover) {
+  function addMirrors(ahead, up, cover, size = 1) {
     for (const side of [-1, 1]) {
-      const x = side * (shape.half(ahead) + 0.09);
-      const housing = add(new THREE.SphereGeometry(1, 24, 16).scale(0.115, 0.072, 0.075), cover, [x, up, -ahead]);
+      const x = side * (shape.half(ahead) + 0.02 + 0.07 * size);
+      const housing = add(new THREE.SphereGeometry(1, 24, 16).scale(0.115 * size, 0.072 * size, 0.075 * size), cover, [x, up, -ahead]);
       housing.castShadow = true;
-      add(new THREE.CircleGeometry(1, 24).scale(0.095, 0.056, 1), new THREE.MeshStandardMaterial({ color: 0x8c979e, roughness: 0.03, metalness: 1 }), [x, up, -ahead + 0.062]);
+      add(new THREE.CircleGeometry(1, 24).scale(0.095 * size, 0.056 * size, 1), new THREE.MeshStandardMaterial({ color: 0x8c979e, roughness: 0.03, metalness: 1 }), [x, up, -ahead + 0.062 * size]);
       const arm = add(new THREE.BoxGeometry(0.14, 0.03, 0.06), trim, [side * (shape.half(ahead) - 0.01), up - 0.055, -ahead]);
       arm.rotation.z = side * 0.25;
     }
@@ -173,7 +218,7 @@ export function createCar(shape, { paint, dirt, axle, wheelRadius, wheelTrack, s
     }
   }
 
-  return { object, body, add, addSkin, addSides, addMirrors, addHandles, trim, GLASS, pose };
+  return { object, body, add, addSkin, addSides, addTrim, onBody, addMirrors, addHandles, trim, GLASS, pose };
 }
 
 /** A UK number plate, 520 by 111 mm, drawn around (x, y). */

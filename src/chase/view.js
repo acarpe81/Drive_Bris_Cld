@@ -74,7 +74,8 @@ function drawMinimap(canvas, chase, player, lastSeen) {
 export function createChaseView({ chase, scene, parent = document.body }) {
   const model = createSuspectCar();
   model.object.visible = false;
-  scene.add(model.object);
+  model.spray.visible = false;
+  scene.add(model.object, model.spray);
 
   const hud = document.createElement('div');
   hud.className = 'chase-hud';
@@ -111,11 +112,12 @@ export function createChaseView({ chase, scene, parent = document.body }) {
   return {
     /** The suspect's car, for the renderer. */
     object: model.object,
+    mist: [model.spray],
     update(player, dt) {
       const { suspect } = chase;
       const running = chase.phase !== 'waiting';
       if (running && chase.visible) Object.assign(lastSeen, { x: suspect.x, z: suspect.z });
-      model.object.visible = running && chase.phase !== 'escaped';
+      model.spray.visible = model.object.visible = running && chase.phase !== 'escaped';
       if (running) model.update(suspect, dt);
       const text = message();
       if (status.textContent !== text) status.textContent = text;

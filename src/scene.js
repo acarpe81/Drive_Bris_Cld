@@ -6,8 +6,8 @@ import { wetUniforms } from './look/worldMaterial.js';
 
 // From best looking to fastest. The game steps down by itself on a slow computer.
 const QUALITY = [
-  { ratio: 1.5, mirror: 0.6, bloom: true, shadow: 2048 },
-  { ratio: 1, mirror: 0.5, bloom: true, shadow: 2048 },
+  { ratio: 1.5, mirror: 0.6, corners: true, bloom: true, shadow: 2048 },
+  { ratio: 1, mirror: 0.5, corners: true, bloom: true, shadow: 2048 },
   { ratio: 0.8, mirror: 0.35, bloom: true, shadow: 1024 },
   { ratio: 0.65, mirror: 0, bloom: false, shadow: 1024 },
 ];
@@ -65,13 +65,14 @@ export function createScene(canvas) {
 
   let quality = 1;
   function applyQuality() {
-    const { ratio, mirror, bloom, shadow } = QUALITY[quality];
+    const { ratio, mirror, corners = false, bloom, shadow } = QUALITY[quality];
     const pixels = Math.min(window.devicePixelRatio * Math.min(ratio, 1), ratio);
     const { innerWidth: w, innerHeight: h } = window;
     renderer.setPixelRatio(pixels);
     renderer.setSize(w, h, false);
     picture.resize(w, h, pixels);
     picture.bloom = bloom;
+    picture.corners = corners;
     reflection.enabled = mirror > 0;
     if (mirror) reflection.resize(w * pixels, h * pixels, mirror);
     if (sun.shadow.mapSize.x !== shadow) {
