@@ -36,10 +36,10 @@ test('top speed is between 120 and 150 mph', () => {
   assert.ok(mph > 120 && mph < 150, `reached ${mph}`);
 });
 
-test('full braking from 60 mph stops in 35 to 60 metres', () => {
+test('full braking from 60 mph stops in 25 to 45 metres', () => {
   const car = carAt(60 * MPH);
   drive(car, { brake: 1 }, 10, (c) => forwardSpeed(c) < 0.5);
-  assert.ok(-car.z > 35 && -car.z < 60, `took ${-car.z} m`);
+  assert.ok(-car.z > 25 && -car.z < 45, `took ${-car.z} m`);
 });
 
 test('holding the brake after stopping reverses, up to a modest speed', () => {
@@ -63,6 +63,17 @@ test('steering left turns left, and mirrors steering right', () => {
   assert.ok(Math.abs(left.x + right.x) < 1e-9 && Math.abs(left.heading + right.heading) < 1e-9);
 });
 
+for (const [mph, metres] of [[15, 5.5], [30, 16], [50, 45]]) {
+  test(`full lock at ${mph} mph turns within a ${metres} m radius`, () => {
+    const car = carAt(mph * MPH);
+    for (let i = 0; i < 300; i++) {
+      stepVehicle(car, { steer: 1, throttle: forwardSpeed(car) < mph * MPH ? 1 : 0 }, 1 / 60);
+    }
+    const radius = Math.hypot(car.vx, car.vz) / car.yawRate;
+    assert.ok(radius > 0 && radius < metres, `${radius} m`);
+  });
+}
+
 test('steering while reversing swings the nose the other way', () => {
   const car = carAt(-5);
   drive(car, { steer: 1, brake: 0.5 }, 1);
@@ -81,7 +92,7 @@ for (const mph of [30, 60, 100]) {
       hardest = Math.max(hardest, Math.abs(c.leftAccel));
     });
     assert.ok(worstSlide < 0.35, `slid ${worstSlide} rad`);
-    assert.ok(hardest > 5 && hardest < 10.2, `pulled ${hardest} m/s²`);
+    assert.ok(hardest > 9 && hardest < 14, `pulled ${hardest} m/s²`);
   });
 }
 

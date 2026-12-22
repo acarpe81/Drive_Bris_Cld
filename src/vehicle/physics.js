@@ -1,18 +1,20 @@
 // Car handling with no rendering code, so tests and computer-driven cars can use it too.
 //
 // It is a "bicycle" model: one front and one rear tyre, each with limited grip. Weight, power
-// and grip are estimates for a modern patrol estate, tuned by feel rather than measured.
+// are estimates for a modern patrol estate. Grip and steering are tuned for fun, not realism.
 
 export const SPEC = {
   mass: 1700, // kg
-  yawInertia: 2900, // kg m²
+  yawInertia: 2200, // kg m², lower than a real estate so that it turns in quickly
   axleDistance: 1.35, // m from the car's origin to each axle
   enginePower: 160_000, // W
-  maxDriveForce: 8500, // N
+  maxDriveForce: 9000, // N
   reverseForce: 5000, // N
   maxReverseSpeed: 11, // m/s
-  frontGrip: 0.95, // a little less than the rear, so the car runs wide before it spins
-  rearGrip: 1.02,
+  // Grip is well above a real road tyre, for arcade cornering. The front has a little less than
+  // the rear, so the car runs wide before it spins.
+  frontGrip: 1.3,
+  rearGrip: 1.43,
   tyreStiffness: 11,
   brakeShare: 0.85, // share of grip that full braking uses; the rest is left for steering
   stability: 5, // per second; how firmly electronic stability control stops unwanted turning
@@ -20,7 +22,7 @@ export const SPEC = {
   drag: 0.6, // N per (m/s)²
   coastForce: 900, // N, rolling resistance plus engine braking
   maxSteer: 0.6, // rad at the wheels
-  steerRate: 3.2, // full locks per second
+  steerRate: 5.5, // full locks per second
 };
 
 const GRAVITY = 9.81;
