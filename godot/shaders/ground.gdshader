@@ -5,6 +5,7 @@ render_mode cull_disabled;
 #include "surface.gdshaderinc"
 
 const int PAVING = 0, GRASS = 1, GRAVEL = 2, BED = 3, ROAD = 4, PAINT = 5, WATER = 6, QUAY = 7, SETTS = 8, KERB = 9, GUTTER = 10, EDGING = 11, WOOD = 12, LAND = 13;
+const float OVERLAP = 0.004; // metres; less than LAYER in tools/export/ground.js
 uniform int kind = 0;
 uniform vec3 paint : source_color = vec3(0.7);
 uniform float puddles = 0.6; // higher means fewer
@@ -23,6 +24,8 @@ void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = NORMAL;
 	amount = UV.x;
+	// Strips along a road overlap at every bend. A hair's breadth between them, by the way they run, keeps them from flickering.
+	if (amount > 31.0 && kind != LAND) VERTEX.y += fract(floor(amount / 64.0) * 0.382) * OVERLAP;
 }
 
 void tarmac(vec2 v, inout vec3 base, inout vec2 bump) {
@@ -76,7 +79,8 @@ void fragment() {
 	vec4 detail = texture(surface_detail, spot / surface_size);
 	if (kind == PAVING && beside) {
 		// Pavements change from slabs to old flags or tarmac from one stretch to the next.
-		float stretch = hash(vec2(floor(lane.x / 47.0), floor(lane.y / 31.0)) + turn * 9.0);
+		// Strips that overlap must agree, so it goes by the place alone.
+		float stretch = hash(floor((at + 6.0 * vec2(noise(at * 0.05), noise(at * 0.05 + 40.0))) / 61.0));
 		float old = step(stretch, 0.3);
 		float tar = step(0.62, stretch);
 		if (old > 0.5) {
