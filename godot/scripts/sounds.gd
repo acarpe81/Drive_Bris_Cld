@@ -31,6 +31,7 @@ var gear := 0
 var since_shift := 0.0
 var rpm := 750.0
 var load_now := 0.0
+var height := 0.0 # of the player
 
 
 func _ready() -> void:
@@ -106,7 +107,7 @@ func crash(speed: float, at: Vector2) -> void:
 	var player := crashes[next_crash]
 	next_crash = (next_crash + 1) % crashes.size()
 	player.stream = load(FOLDER + "crash_%d.res" % (randi() % 3))
-	player.position = Vector3(at.x, 0.7, at.y)
+	player.position = Terrain.at(at, height) + Vector3(0, 0.7, 0)
 	player.volume_linear = clampf(speed / 14, 0.07, 1)
 	player.pitch_scale = randf_range(0.88, 1.12) * (1.15 - 0.3 * clampf(speed / 20, 0, 1))
 	player.play()
@@ -114,6 +115,7 @@ func crash(speed: float, at: Vector2) -> void:
 
 func update(dt: float, car: PoliceCar, chase: Chase, traffic: Traffic) -> void:
 	quiet_for -= dt
+	height = car.handling.y
 	_ease(siren_player, 0.6 if siren_on else 0.0, dt)
 	_ease(horn, 0.4 if Input.is_physical_key_pressed(KEY_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt)
 	_drive_engine(dt, car)
@@ -126,7 +128,7 @@ func update(dt: float, car: PoliceCar, chase: Chase, traffic: Traffic) -> void:
 
 	var suspect := chase.suspect
 	var running := chase.phase == Chase.Phase.CHASING
-	suspect_engine.position = Vector3(suspect.pos.x, 0.6, suspect.pos.y)
+	suspect_engine.position = Vector3(suspect.pos.x, suspect.y + 0.6, suspect.pos.y)
 	suspect_tyres.position = suspect_engine.position
 	_ease(suspect_engine, 0.8 if running else 0.0, dt)
 	# A small petrol engine: higher, and held on to in each gear.
@@ -193,7 +195,7 @@ func _hear_traffic(dt: float, here: Vector2, traffic: Traffic) -> void:
 	for i in PASSING:
 		var car := heard[i]
 		if car and car in near:
-			passing[i].position = Vector3(car.pos.x, 0.6, car.pos.y)
+			passing[i].position = Vector3(car.pos.x, car.y + 0.6, car.pos.y)
 			passing[i].pitch_scale = (0.6 if car.kind.big else 0.8 if car.kind.name in ["van", "taxi"] else 1.0) * (0.6 + 0.07 * minf(car.speed, 14))
 			_ease(passing[i], (0.7 if car.kind.big else 0.45) * clampf((HEARD_FROM - car.pos.distance_to(here)) / 15, 0, 1), dt)
 

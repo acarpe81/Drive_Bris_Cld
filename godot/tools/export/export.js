@@ -284,7 +284,10 @@ function trafficCars() {
 /** Lines [ax, az, bx, bz] that keep cars out of the water and off the cliffs. */
 function railsFor({ water }, land, roads) {
   // Where a road crosses low over the water, its own parapets take over.
-  const open = (x, z) => roads.near(x, z, 1).some(({ road }) => !road.heights) || land.decksAt(x, z).some(({ deck, y, off }) => !deck.footbridge && off < 1 && y - land.at(x, z) <= 3);
+  const low = (x, z) => land.decksAt(x, z).some(({ deck, y, off }) => !deck.footbridge && off < 1 && y - land.at(x, z) <= 3);
+  // Where a bridge sets off from the top of a cliff, cars must be able to drive on to it.
+  const setsOff = (x, z) => land.decksAt(x, z).some(({ deck, off }) => !deck.footbridge && off < 1 && [0, -1].some((end) => Math.hypot(deck.points.at(end)[0] - x, deck.points.at(end)[1] - z) < 28));
+  const open = (x, z) => roads.near(x, z, 1).some(({ road }) => !road.heights) || low(x, z);
   const rails = [];
   /** Keeps the stretches of a line that are not open. */
   const along = ([ax, az], [bx, bz]) => {
@@ -309,7 +312,7 @@ function railsFor({ water }, land, roads) {
   for (let j = 0; j < down - 1; j++) {
     for (let i = 0; i < across - 1; i++) {
       const [x, z] = [land.x + (i + 0.5) * step, land.z + (j + 0.5) * step];
-      if (land.slope(x, z) > 0.55 && !roads.near(x, z, step * 0.8).some(({ road }) => !road.heights)) steep[j * across + i] = 1;
+      if (land.slope(x, z) > 0.55 && !low(x, z) && !setsOff(x, z) && !roads.near(x, z, step * 0.8).some(({ road }) => !road.heights)) steep[j * across + i] = 1;
     }
   }
   const seen = new Uint8Array(across * down);
@@ -451,6 +454,8 @@ window.run = async () => {
   await save('ground.bin', heights);
   const land = new Land(map, new Int16Array(heights));
   map.decks = findDecks(map, land);
+  // The towers of the Suspension Bridge stand over the road; clifton.js makes them.
+  map.buildings = map.buildings.filter(({ name }) => !/^(Clifton|Leigh Woods) Tower$/.test(name ?? ''));
   for (const building of shipsIn(map)) building.ship = true;
   const roads = new RoadIndex(map.roads);
   const walls = new Obstacles(map.buildings), wet = new Obstacles(map.water);

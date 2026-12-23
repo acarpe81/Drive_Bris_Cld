@@ -1,15 +1,17 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic people sound game
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets walls water chase traffic people sound game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
+const BRIDGE := "Clifton Suspension Bridge"
 
 var failures := 0
 var main: Node3D
 var car: PoliceCar
 var roads: RoadNetwork
+var boxes: Array[Rect2] = [] # round each house
 
 
 func _init() -> void:
@@ -32,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
+	for part: String in ["rules", "driving", "hills", "streets", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -48,7 +50,16 @@ func drive(seconds: float, throttle: float, brake := 0.0, steer := 0.0) -> void:
 
 
 func in_house(at: Vector2) -> bool:
-	return main.street.walls.any(func(wall: Dictionary) -> bool: return _inside(at, wall))
+	if boxes.is_empty():
+		for wall: Dictionary in main.street.walls:
+			var box := Rect2(wall.outer[0][0], wall.outer[0][1], 0, 0)
+			for p: Array in wall.outer:
+				box = box.expand(Vector2(p[0], p[1]))
+			boxes.append(box)
+	for i in boxes.size():
+		if boxes[i].has_point(at) and _inside(at, main.street.walls[i]):
+			return true
+	return false
 
 
 func in_water(at: Vector2) -> bool:
@@ -94,6 +105,120 @@ func check_driving() -> void:
 	drive(2, 1)
 	drive(1.2, 0.3, 0, -1)
 	expect("turning right changes the heading, degrees", rad_to_deg(car.handling.heading) < -130, rad_to_deg(car.handling.heading))
+
+
+## The points along the longest road of a name.
+func road_named(name: String) -> PackedVector2Array:
+	var best := PackedVector2Array()
+	for road: Dictionary in main.street.roads:
+		if road.get("name") and road.name == name:
+			var way := _line(road.points)
+			if best.is_empty() or way[0].distance_to(way[-1]) > best[0].distance_to(best[-1]):
+				best = way
+	return best
+
+
+## Steers along a line and returns the heights passed.
+func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
+	main.put_player(way[0].x, way[0].y, CarState.heading_to(way[0], way[1]))
+	var heights := [car.handling.y]
+	var next := 1
+	for i in int(seconds / STEP):
+		var at: Vector2 = car.handling.pos
+		while next < way.size() and at.distance_to(way[next]) < 6:
+			next += 1
+		if next == way.size():
+			break
+		var line := (way[next] - way[next - 1]).normalized()
+		var aim := way[next - 1] + line * ((at - way[next - 1]).dot(line) + 8)
+		var error := angle_difference(car.handling.heading, CarState.heading_to(at, aim))
+		car.pedals = {"throttle": 1.0 if car.handling.forward_speed() < speed else 0.0, "brake": 0.0, "steer": clampf(error * 3, -1, 1), "handbrake": false}
+		car.drive(STEP)
+		if i % 12 == 0:
+			heights.append(car.handling.y)
+	return heights
+
+
+func check_hills() -> void:
+	var spot := Vector2(main.street.start.x, main.street.start.z)
+	expect("the harbour is low and the Downs are high, m", Terrain.ground(spot) < 15 and Terrain.ground(Vector2(-1700, -1900)) > 70, [Terrain.ground(spot), Terrain.ground(Vector2(-1700, -1900))])
+	var climb := follow([Vector2(-1, -294), Vector2(-24, -323), Vector2(-113, -432), Vector2(-225, -570)], 12, 40)
+	expect("Park Street climbs, m", absf(climb[-1] - climb[0]) > 12, [climb[0], climb[-1]])
+
+	# Over the Suspension Bridge, which must not drop the car into the gorge, and which must hold it.
+	var bridge: Dictionary
+	for deck: Dictionary in main.street.decks:
+		var middle: Array = deck.points[deck.points.size() / 2]
+		if middle[0] < -1700 and deck.width > 5 and (not bridge or deck.points.size() > bridge.points.size()):
+			bridge = deck
+	var a := Vector2(bridge.points[0][0], bridge.points[0][1])
+	var b := Vector2(bridge.points[-1][0], bridge.points[-1][1])
+	var heights := follow([a, b], 12, 40)
+	expect("the car drives over the Suspension Bridge", heights.min() > 60 and car.handling.pos.distance_to(b) < 8, [heights.min(), car.handling.pos, b])
+	heights = follow([b, a], 12, 40)
+	expect("and back again", heights.min() > 60 and car.handling.pos.distance_to(a) < 8, [heights.min(), car.handling.pos, a])
+	var middle := (a + b) / 2
+	var escaped := []
+	for degrees in range(0, 360, 45):
+		main.put_player(middle.x, middle.y, CarState.heading_to(a, b) + deg_to_rad(degrees))
+		drive(4, 1, 0, 0.05)
+		if car.handling.y < 60:
+			escaped.append(degrees)
+	expect("nobody drives off the side of it, but at", escaped.is_empty(), escaped)
+
+	# Below it, the same place on the map is another road.
+	var under := Terrain.ground(middle)
+	expect("the gorge is far below the bridge, m", heights.min() - under > 50, heights.min() - under)
+	var low := follow(road_named("Hotwell Road"), 14, 60)
+	expect("the road below the bridge stays below it", low.size() > 300 and low.max() < 30, [low.min(), low.max(), car.handling.pos])
+	expect("street name on the bridge", main.hud.street_at(middle, true) == BRIDGE, main.hud.street_at(middle, true))
+
+
+## Drives over every road bridge and along a sample of the streets, to find anything left standing in the way.
+func check_streets() -> void:
+	var ways: Array[PackedVector2Array] = []
+	for deck: Dictionary in main.street.decks:
+		if deck.width >= 5:
+			ways.append(_line(deck.points))
+	var bridges := ways.size()
+	var long: Array = main.street.roads.filter(func(road: Dictionary) -> bool:
+		return road.cars != "none" and road.class != "service" and not road.get("heights") and _line(road.points)[0].distance_to(_line(road.points)[-1]) > 60)
+	for i in range(0, long.size(), maxi(1, long.size() / 110)):
+		ways.append(_line(long[i].points))
+	var blocked := []
+	var arches := 0
+	var b: Dictionary = main.street.bounds
+	var inside := Rect2(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ).grow(-8)
+	for way in ways:
+		# Roads run off the edge of the map, and some lanes go through an arch in a house.
+		if not inside.has_point(way[0]) or not inside.has_point(way[-1]):
+			continue
+		if _through_house(way):
+			arches += 1
+			continue
+		var length := 0.0
+		for i in range(1, way.size()):
+			length += way[i].distance_to(way[i - 1])
+		follow(way, 11, length / 8 + 4)
+		if car.handling.pos.distance_to(way[-1]) > 12:
+			blocked.append([way[0], car.handling.pos, way[-1]])
+	print("      %d of them pass through houses and were left out" % arches)
+	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 2, blocked) # one lane squeezes past the corner of a house
+
+
+func _through_house(way: PackedVector2Array) -> bool:
+	for i in range(1, way.size()):
+		for part in ceili(way[i].distance_to(way[i - 1]) / 2):
+			if in_house(way[i - 1].move_toward(way[i], part * 2)):
+				return true
+	return false
+
+
+func _line(points: Array) -> PackedVector2Array:
+	var line := PackedVector2Array()
+	for p: Array in points:
+		line.append(Vector2(p[0], p[1]))
+	return line
 
 
 func check_walls() -> void:
@@ -183,6 +308,7 @@ func check_chase() -> void:
 			car.handling.heading = CarState.heading_to(car.handling.pos, chase.suspect.pos)
 			car.handling.velocity = (behind - car.handling.pos).limit_length(1) * 27
 			car.handling.pos += car.handling.velocity * STEP
+			Terrain.settle(car.handling)
 			chase.update(STEP, car.handling, main.suspect_car.move)
 		times.append([chase.phase, roundi(chase.elapsed), chase.rams])
 	expect("keeping up makes the arrest: phase, seconds, rams", times.all(func(t: Array) -> bool: return t[0] == Chase.Phase.CAUGHT), times)

@@ -35,7 +35,7 @@ func _ready() -> void:
 			var node := MultiMeshInstance3D.new()
 			node.name = "%s_%s" % [kind.name, part]
 			node.multimesh = many
-			node.custom_aabb = AABB(Vector3(-900, 0, -600), Vector3(1800, 5, 1200))
+			node.custom_aabb = AABB(Vector3(-3000, -5, -3000), Vector3(6000, 160, 6000))
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			if part != "body":
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -89,7 +89,7 @@ func show_cars(watcher: Vector2, time: float, ahead: float) -> void:
 
 func _place(car: TrafficCar, ahead: float) -> Transform3D:
 	var at := car.pos + car.velocity * ahead
-	return Transform3D(Basis(Vector3.UP, car.heading + car.spin * ahead), Vector3(at.x, 0, at.y))
+	return Terrain.stance(at, car.heading + car.spin * ahead, car.y, car.half * 0.62, 0.8)
 
 
 func _move_beams(watcher: Vector2, ahead: float) -> void:

@@ -18,6 +18,9 @@ var traffic_view: TrafficView
 var people: People
 var people_view: PeopleView
 var lawn: Lawn
+var trees := Trees.new()
+var lamps: Lamps
+var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var time := 0.0
 var yaw := 0.0
@@ -34,7 +37,11 @@ var automatic := true
 
 func _ready() -> void:
 	street = JSON.parse_string(FileAccess.get_file_as_string("res://assets/street.json"))
+	Terrain.read(street)
 	Walls.build(street, self)
+	add_child(trees)
+	lamps = Lamps.new(street)
+	add_child(lamps)
 	lawn = Lawn.new(street)
 	add_child(lawn)
 	chase = Chase.new(RoadNetwork.new(street), clear_view)
@@ -67,9 +74,9 @@ func clear_view(from: Vector2, to: Vector2) -> bool:
 	return _look(from, to).is_empty()
 
 
-func _look(from: Vector2, to: Vector2) -> Dictionary:
+func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(
-		PhysicsRayQueryParameters3D.create(Vector3(from.x, 2, from.y), Vector3(to.x, 2, to.y), Walls.HOUSES))
+		PhysicsRayQueryParameters3D.create(Vector3(from.x, 2, from.y), Vector3(to.x, 2, to.y), layers))
 
 
 func reset() -> void:
@@ -78,13 +85,17 @@ func reset() -> void:
 		chase.start(car.handling)
 
 
-func put_player(x: float, z: float, heading: float) -> void:
-	car.put_at(x, z, heading)
+## `y` is a height near the road to stand on, where one passes over another. Otherwise it is the upper one.
+func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
+	car.put_at(x, z, heading, y)
 	yaw = heading
 	pull = 0
+	tilt = 0
 	traffic.cars.clear()
 	people.clear()
 	lawn.grow(Vector2(x, z), 1000)
+	trees.gather(Vector2(x, z))
+	lamps.follow(Vector2(x, z))
 
 
 func set_detail(level: int) -> void:
@@ -154,7 +165,7 @@ func slide(other: CarState, dt: float) -> void:
 	var way := other.velocity * dt
 	if way.is_zero_approx():
 		return
-	var hit := _look(other.pos, other.pos + way + way.normalized() * 1.3)
+	var hit := _look(other.pos, other.pos + way + way.normalized() * 1.3, Walls.facing(other, Walls.HOUSES | Walls.RAILS))
 	if hit:
 		var out := Vector2(hit.normal.x, hit.normal.z)
 		if out.dot(way) > 0:
@@ -168,6 +179,8 @@ func _process(dt: float) -> void:
 	time += dt
 	_follow(minf(dt, 0.1))
 	lawn.grow(car.handling.pos)
+	trees.gather(car.handling.pos)
+	lamps.follow(car.handling.pos)
 	# The other cars are drawn as far behind the last step as the player's car is.
 	var ahead := (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second
 	traffic_view.show_cars(car.handling.pos, time, ahead)
@@ -202,9 +215,13 @@ func _follow(dt: float) -> void:
 	var distance := 6.7 + 2.6 * pull
 	# Move in closer instead of looking at the inside of a building.
 	var from := Vector2(at.x, at.z)
-	var hit := _look(from, from + Vector2(back.x, back.z) * (distance + 0.5))
+	var hit := {} if car.handling.high else _look(from, from + Vector2(back.x, back.z) * (distance + 0.5))
 	if hit:
 		distance = maxf(1.5, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5)
-	camera.position = at + back * distance + Vector3(0, 2.75 + 0.5 * pull, 0)
-	camera.look_at(at - back * 3 + Vector3(0, 1.25, 0))
+	# Look along the hill, up or down, instead of into it.
+	tilt += (car.handling.climb - tilt) * (1 - exp(-3 * dt))
+	camera.position = at + back * distance + Vector3(0, 2.75 + 0.5 * pull - tilt * distance * 0.8, 0)
+	var under := Terrain.surface(Vector2(camera.position.x, camera.position.z), at.y)
+	camera.position.y = maxf(camera.position.y, under + 1.1)
+	camera.look_at(at - back * 3 + Vector3(0, 1.25 + tilt * 3, 0))
 	camera.fov = 58 + 14 * pull

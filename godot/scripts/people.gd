@@ -23,6 +23,7 @@ var count := COUNT
 var walkers: Array[Walker] = []
 var points := PackedVector2Array()
 var room := PackedFloat32Array() # metres free round each point
+var heights: Dictionary[int, float] = {} # of those points that are on a footbridge
 var next: Array[PackedInt32Array] = []
 var over_road: Dictionary[int, bool] = {} # links that cross a road
 var stops: Array = []
@@ -43,6 +44,8 @@ func _init(street: Dictionary, the_cast: Array, view: Callable, the_space: Calla
 		if not cells.has(cell):
 			cells[cell] = PackedInt32Array()
 		cells[cell].append(points.size())
+		if p.size() > 3:
+			heights[points.size()] = p[3]
 		points.append(Vector2(p[0], p[1]))
 		room.append(p[2])
 	next.resize(points.size())
@@ -104,6 +107,7 @@ func update(dt: float, player: CarState, suspect: CarState, traffic: Array[Traff
 		if i % TURNS == turn:
 			_think(w, player, siren, wild, tame)
 		if (i + turn) % 3 == 0:
+			Terrain.settle(w)
 			_look_out(w, dt * 3, wild + tame if w.on_road() else wild)
 		_move(w, dt)
 		for car in wild:
@@ -156,6 +160,7 @@ func _new_walker(id: int) -> Walker:
 	w.from = id
 	w.to = next[id][chance.randi() % next[id].size()]
 	w.pos = points[id]
+	w.y = heights.get(id, Terrain.ground(w.pos))
 	if crosses(w.from, w.to):
 		w.to = id
 	else:
@@ -292,7 +297,7 @@ func _look_out(w: Walker, dt: float, cars: Array[CarState]) -> void:
 		return
 	for car in cars:
 		var to := w.pos - car.pos
-		if to.length_squared() > 900:
+		if to.length_squared() > 900 or absf(car.y - w.y) > Terrain.APART:
 			continue
 		var pace := car.velocity.length()
 		if pace < 2.5:
@@ -428,7 +433,7 @@ func _slide(w: Walker, dt: float) -> void:
 ## A car against a person.
 func _touch(w: Walker, car: CarState) -> void:
 	var to := w.pos - car.pos
-	if to.length_squared() > 49:
+	if to.length_squared() > 49 or absf(car.y - w.y) > Terrain.APART:
 		return
 	var forward := CarState.facing(car.heading)
 	var right := _right(car.heading)

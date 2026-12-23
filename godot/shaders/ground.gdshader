@@ -4,14 +4,18 @@ render_mode cull_disabled;
 
 #include "surface.gdshaderinc"
 
-const int PAVING = 0, GRASS = 1, GRAVEL = 2, BED = 3, ROAD = 4, PAINT = 5, WATER = 6, QUAY = 7, SETTS = 8, KERB = 9, GUTTER = 10, EDGING = 11;
+const int PAVING = 0, GRASS = 1, GRAVEL = 2, BED = 3, ROAD = 4, PAINT = 5, WATER = 6, QUAY = 7, SETTS = 8, KERB = 9, GUTTER = 10, EDGING = 11, WOOD = 12, LAND = 13;
 uniform int kind = 0;
 uniform vec3 paint : source_color = vec3(0.7);
 uniform float puddles = 0.6; // higher means fewer
 uniform float damp = 0.5;
+uniform sampler2D grass_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // for open land
+varying float amount; // of the open land, how much is paved
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = NORMAL;
+	amount = UV.x;
 }
 
 void tarmac(vec2 v, inout vec3 base, inout vec2 bump) {
@@ -35,7 +39,10 @@ void tarmac(vec2 v, inout vec3 base, inout vec2 bump) {
 }
 
 void fragment() {
+	vec3 n = normalize(world_normal);
 	vec2 at = world.xz;
+	// The walls of the quays.
+	if (n.y < 0.4) at = vec2(dot(world.xz, normalize(vec2(n.z, -n.x) + 1e-5)), world.y * 1.02);
 	vec3 base = texture(surface_colour, vec2(at.x, -at.y) / surface_size).rgb;
 	vec4 detail = texture(surface_detail, vec2(at.x, -at.y) / surface_size);
 	vec2 bump = detail.xy * 2.0 - 1.0;
@@ -44,7 +51,38 @@ void fragment() {
 	bool wet = true;
 	float film = 0.0;
 
-	if (kind == PAVING) {
+	if (kind == LAND) {
+		// Paved near buildings, rough grass elsewhere, rock where it is steep and mud by the tidal river.
+		float ragged = fbm(at * 0.45);
+		float paved = smoothstep(0.42, 0.58, amount + (ragged - 0.5) * 0.5);
+		vec3 grass = texture(grass_colour, at / 3.0).rgb * (0.65 + 0.9 * fbm(at * 0.07));
+		grass = mix(grass, grass * vec3(1.5, 1.15, 0.7), smoothstep(0.4, 0.7, fbm(at * 0.3 + 20.0)));
+		base *= 0.55 + 0.75 * fbm(at * 0.3);
+		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
+		float steep = smoothstep(0.80, 0.68, n.y + (ragged - 0.5) * 0.3);
+		vec2 face = vec2(abs(n.x) > abs(n.z) ? world.z : world.x, world.y);
+		float close = 1.0 - smoothstep(0.08, 0.4, length(fwidth(face))); // fine detail only where it can be seen
+		float layers = fbm(vec2(face.x * 0.12, face.y * 0.9 + fbm(face * 0.2) * 3.0));
+		float cracks = close * smoothstep(0.03, 0.0, abs(fbm(face * vec2(0.5, 0.25) + 5.0) - 0.48));
+		vec3 rock = mix(vec3(0.30, 0.255, 0.21), vec3(0.20, 0.135, 0.105), smoothstep(0.35, 0.65, layers)) * (0.45 + 0.9 * mix(0.48, fbm(face * 1.3), close)) * (1.0 - 0.6 * cracks);
+		rock = mix(rock, vec3(0.045, 0.06, 0.022), smoothstep(0.55, 0.7, fbm(face * 0.35 + 9.0)) * 0.9);
+		vec3 wild = mix(grass, rock, steep);
+		float mud = smoothstep(6.6, 5.4, world.y + ragged);
+		wild = mix(wild, vec3(0.105, 0.082, 0.058) * (0.6 + 0.8 * ragged), mud);
+		base = mix(wild, base, paved);
+		bump *= mix(0.25, 1.0, paved);
+		bump *= mix(close, 1.0, max(paved, 1.0 - steep));
+		bump += close * (1.0 - paved) * steep * (vec2(fbm(face * 1.7), fbm(face * 1.7 + 30.0)) - 0.48) * 1.5;
+		rough = mix(mix(0.88, 0.3, mud), rough, paved);
+		wet = paved > 0.5;
+	} else if (kind == WOOD) {
+		// Fallen leaves over dark earth.
+		float leaf = noise(at * 16.0);
+		base = mix(vec3(0.035, 0.026, 0.016), mix(vec3(0.13, 0.066, 0.022), vec3(0.10, 0.085, 0.03), hash(floor(at * 16.0))), smoothstep(0.4, 0.75, leaf) * smoothstep(0.3, 0.6, fbm(at * 0.6)));
+		base = mix(base, vec3(0.04, 0.055, 0.018), smoothstep(0.5, 0.65, fbm(at * 0.4 + 7.0)));
+		rough = 0.8;
+		wet = false;
+	} else if (kind == PAVING) {
 		base *= 0.55 + 0.75 * fbm(at * 0.3);
 		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
 	} else if (kind == GRASS) {
@@ -98,5 +136,12 @@ void fragment() {
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
 	SPECULAR = mix(0.5, 1.0, film); // more shine than real water, as in the browser game
 	AO = shade;
-	NORMAL = normalize((VIEW_MATRIX * vec4(bend(vec3(0.0, 1.0, 0.0), bump), 0.0)).xyz);
+	if (n.y > 0.4) {
+		// Level ground is seen from every side, so its bumps keep to the compass and not to the slope.
+		vec3 east = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+		n = normalize(east * bump.x + cross(n, east) * bump.y + n * sqrt(max(0.05, 1.0 - dot(bump, bump))));
+	} else {
+		n = bend(n, bump);
+	}
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

@@ -22,6 +22,7 @@ const COAST_FORCE := 900.0
 const MAX_STEER := 0.6
 const STEER_RATE := 5.5
 const GRAVITY := 9.81
+const HILL := 0.75 # share of a hill's real pull, to keep the driving light
 const MAX_STEP := 1.0 / 240.0
 
 var yaw_rate := 0.0
@@ -30,6 +31,8 @@ var wheel_angle := 0.0
 var forward_accel := 0.0
 var left_accel := 0.0
 var braking := false
+## How steeply the road rises ahead: metres up for each metre along.
+var climb := 0.0
 
 
 func forward_speed() -> float:
@@ -78,8 +81,9 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 
 	forward_accel = (front.x + rear.x - DRAG * speed * forward) / MASS
 	left_accel = (front.y + rear.y - DRAG * speed * left) / MASS
-	velocity.x += (-forward_accel * sin(heading) - left_accel * cos(heading)) * dt
-	velocity.y += (-forward_accel * cos(heading) + left_accel * sin(heading)) * dt
+	var pull := GRAVITY * climb * HILL
+	velocity.x += ((pull - forward_accel) * sin(heading) - left_accel * cos(heading)) * dt
+	velocity.y += ((pull - forward_accel) * cos(heading) + left_accel * sin(heading)) * dt
 	yaw_rate += AXLE_DISTANCE * (front.y - rear.y) / YAW_INERTIA * dt
 
 	if not handbrake:

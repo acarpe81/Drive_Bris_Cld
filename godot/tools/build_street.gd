@@ -1,18 +1,19 @@
 extends SceneTree
-## Puts the exported pieces together as street.tscn, with every tree, lamp and bench as its own node,
-## so that the street can be opened and changed in the Godot editor. Run it after importing:
+## Puts the exported pieces together as street.tscn. Run it after importing:
 ##   godot --headless --path godot --script res://tools/build_street.gd
 
 const ASSETS := "res://assets/"
-const SODIUM := Color(1, 0.56, 0.22)
+const TILE := 160.0 # metres, as in the export
 const GROUND := {
 	# name in the export: [shader kind, texture, puddles, damp]
 	"paving": [0, "paving", 0.605, 0.42], "edging": [11, "paving", 0.6, 0.4], "grass": [1, "grass", 0.6, 0.4],
 	"gravel": [2, "gravel", 0.6, 0.35], "bed": [3, "grass", 0.6, 0.4], "road": [4, "asphalt", 0.552, 0.62],
 	"paint": [5, "asphalt", 0.6, 0.55], "paintyellow": [5, "asphalt", 0.6, 0.55], "water": [6, "paving", 0.6, 0.4],
 	"quay": [7, "setts", 0.62, 0.4], "setts": [8, "setts", 0.6, 0.6], "kerb": [9, "paving", 0.7, 0.35],
-	"gutter": [10, "asphalt", 0.47, 0.75],
+	"gutter": [10, "asphalt", 0.47, 0.75], "wood": [12, "grass", 0.6, 0.4], "land": [13, "paving", 0.605, 0.42],
 }
+## Metres to the edge of a tile beyond which it is too thin to see.
+const SEEN := {"contact": 90, "paint": 200, "paintyellow": 170, "kerb": 330, "gutter": 330, "edging": 200, "bed": 400, "quay": 700, "setts": 500}
 
 var street: Dictionary
 var root_node: Node3D
@@ -20,15 +21,17 @@ var saved := {}
 
 
 func _init() -> void:
-	street = JSON.parse_string(FileAccess.get_file_as_string(ASSETS + "street.json"))
+	street = JSON.parse_string(FileAccess.get_file_as_string(ASSETS + "build.json"))
 	DirAccess.make_dir_recursive_absolute(ASSETS + "built")
 	root_node = Node3D.new()
 	root_node.name = "Street"
 	add_ground()
 	add_buildings()
+	add_occluders()
 	add_plain("landmarks", "Landmarks")
 	add_plain("signs", "Signs")
 	add_lamps()
+	add_trees()
 	add_models()
 	add_traffic()
 	var packed := PackedScene.new()
@@ -71,7 +74,7 @@ func shader_material(shader: String, surface: String, values := {}) -> ShaderMat
 	if surface:
 		material.set_shader_parameter("surface_colour", load(ASSETS + "surfaces/%s_colour.png" % surface))
 		material.set_shader_parameter("surface_detail", load(ASSETS + "surfaces/%s_detail.png" % surface))
-		var size: Array = street.sizes[surface.trim_suffix("")]
+		var size: Array = street.sizes[surface]
 		material.set_shader_parameter("surface_size", Vector2(size[0], size[1]))
 	for key in values:
 		material.set_shader_parameter(key, values[key])
@@ -87,23 +90,46 @@ func place(mesh: Mesh, name: String, folder: String) -> MeshInstance3D:
 
 
 func add_ground() -> void:
-	for source: MeshInstance3D in meshes_in("ground"):
-		var name := String(source.name)
+	var bytes := FileAccess.open(ASSETS + "ground_meshes.bin", FileAccess.READ)
+	for entry: Dictionary in street.meshes:
+		var name := String(entry.name)
 		var kind := name.get_slice("~", 0).get_slice("_", 2)
-		var mesh := source.mesh
+		var layer := int(name.get_slice("_", 1))
+		var count := int(entry.corners)
+		bytes.seek(int(entry.offset))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = bytes.get_buffer(count * 12).to_vector3_array()
+		arrays[Mesh.ARRAY_NORMAL] = bytes.get_buffer(count * 12).to_vector3_array()
+		var values := bytes.get_buffer(count * 4).to_float32_array()
+		if kind in ["land", "contact"]:
+			var uvs := PackedVector2Array()
+			uvs.resize(count)
+			for i in count:
+				uvs[i].x = values[i]
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = bytes.get_buffer(int(entry.indices) * 4).to_int32_array()
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		if kind == "contact":
 			mesh.surface_set_material(0, keep(shader_material("contact", ""), "contact"))
 		else:
 			var settings: Array = GROUND[kind]
-			var values := {"kind": settings[0], "puddles": settings[2], "damp": settings[3]}
+			var settings_ := {"kind": settings[0], "puddles": settings[2], "damp": settings[3]}
 			# Shader colours are given as they look on screen; these are the browser game's linear ones.
 			if settings[0] == 5:
-				values["paint"] = (Color(0.50, 0.31, 0.035) if kind == "paintyellow" else Color(0.50, 0.50, 0.47)).linear_to_srgb()
-			mesh.surface_set_material(0, keep(shader_material("ground", settings[1], values), "ground_" + kind))
+				settings_["paint"] = (Color(0.50, 0.31, 0.035) if kind == "paintyellow" else Color(0.50, 0.50, 0.47)).linear_to_srgb()
+			if kind == "land":
+				settings_["grass_colour"] = load(ASSETS + "surfaces/grass_colour.png")
+			mesh.surface_set_material(0, keep(shader_material("ground", settings[1], settings_), "ground_" + kind))
 		var node := place(keep(mesh, name), name, "Ground")
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind == "land" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# Only the lowest layer throws light about; the rest lie on it.
-		node.gi_mode = GeometryInstance3D.GI_MODE_STATIC if kind in ["paving", "grass"] or name.contains("17_road") else GeometryInstance3D.GI_MODE_DISABLED
+		node.gi_mode = GeometryInstance3D.GI_MODE_STATIC if kind in ["land", "grass", "wood"] else GeometryInstance3D.GI_MODE_DISABLED
+		if SEEN.has(kind):
+			node.visibility_range_end = SEEN[kind] + TILE * 0.7
+		elif kind == "road" and layer > 16:
+			node.visibility_range_end = 170 + TILE * 0.7 # over yellow lines; further off, the wide road below shows
 		if kind == "contact":
 			node.sorting_offset = -100
 
@@ -120,99 +146,158 @@ func add_buildings() -> void:
 		place(keep(mesh, String(source.name)), String(source.name), "Buildings")
 
 
+## Hides what stands behind houses, so that the graphics card need not draw it. Each is a plain wall, a
+## little lower than the real one.
+func add_occluders() -> void:
+	var tiles := {}
+	for house: Array in street.houses: # [ground, top, x, z, x, z, ...]
+		var tile := Vector2i((Vector2(house[2], house[3]) / TILE).floor())
+		if not tiles.has(tile):
+			tiles[tile] = [PackedVector3Array(), PackedInt32Array()]
+		var points: PackedVector3Array = tiles[tile][0]
+		var index: PackedInt32Array = tiles[tile][1]
+		var corners := (house.size() - 2) / 2
+		for n in corners:
+			var a := Vector2(house[2 + n * 2], house[3 + n * 2])
+			var b := Vector2(house[2 + (n + 1) % corners * 2], house[3 + (n + 1) % corners * 2])
+			if a.distance_to(b) < 3:
+				continue
+			var first := points.size()
+			points.append_array([Vector3(a.x, house[0], a.y), Vector3(b.x, house[0], b.y), Vector3(b.x, house[1], b.y), Vector3(a.x, house[1], a.y)])
+			index.append_array([first, first + 1, first + 2, first, first + 2, first + 3])
+		tiles[tile] = [points, index]
+	for tile: Vector2i in tiles:
+		var shape := ArrayOccluder3D.new()
+		shape.set_arrays(tiles[tile][0], tiles[tile][1])
+		var node := OccluderInstance3D.new()
+		node.name = "Hides%d_%d" % [tile.x + 40, tile.y + 40]
+		node.occluder = keep(shape, node.name)
+		put(node, "Occluders")
+
+
 func add_plain(file: String, folder: String) -> void:
 	for source: MeshInstance3D in meshes_in(file):
+		if source.name.begins_with("masonry"):
+			source.mesh.surface_set_material(0, keep(shader_material("masonry", "setts"), "masonry"))
 		place(keep(source.mesh, String(source.name)), String(source.name), folder)
 
 
+## Many copies of a mesh, as one node for each square of the map. `list` is [Transform3D, Color] for each.
+func scatter(mesh: Mesh, name: String, folder: String, list: Array, until: float, square := 64.0, colours := false) -> Array[MultiMeshInstance3D]:
+	var tiles := {}
+	for entry: Array in list:
+		var at: Vector3 = entry[0].origin
+		var tile := Vector2i((Vector2(at.x, at.z) / square).floor())
+		if not tiles.has(tile):
+			tiles[tile] = []
+		tiles[tile].append(entry)
+	var made: Array[MultiMeshInstance3D] = []
+	for tile: Vector2i in tiles:
+		var mine: Array = tiles[tile]
+		var middle := Vector3((tile.x + 0.5) * square, mine[0][0].origin.y, (tile.y + 0.5) * square)
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.use_colors = colours
+		many.mesh = mesh
+		many.instance_count = mine.size()
+		for i in mine.size():
+			many.set_instance_transform(i, Transform3D(mine[i][0].basis, mine[i][0].origin - middle))
+			if colours:
+				many.set_instance_color(i, mine[i][1])
+		var node := MultiMeshInstance3D.new()
+		node.name = "%s~%d_%d" % [name, tile.x + 100, tile.y + 100]
+		node.multimesh = many
+		node.position = middle
+		if until:
+			node.visibility_range_end = until + square * 0.5
+		put(node, folder)
+		made.append(node)
+	return made
+
+
 func add_lamps() -> void:
-	var parts := meshes_in("lamp")
-	var number := 0
-	for lamp: Dictionary in street.lamps:
-		number += 1
-		var post := Node3D.new()
-		post.name = "Lamp%d" % number
-		post.position = Vector3(lamp.x, 0, lamp.z)
-		post.rotation.y = atan2(-lamp.armZ, lamp.armX)
-		put(post, "Lamps")
-		for part: MeshInstance3D in parts:
-			var node := MeshInstance3D.new()
-			node.name = String(part.name)
-			node.mesh = keep(part.mesh, String(part.name))
-			node.visibility_range_end = 450
-			if part.name == "lamp_head":
+	var list := []
+	for lamp: Array in street.lamps:
+		list.append([Transform3D(Basis(Vector3.UP, lamp[3]), Vector3(lamp[0], lamp[1], lamp[2])), Color.WHITE])
+	for part: MeshInstance3D in meshes_in("lamp"):
+		var name := String(part.name)
+		# The heads shine a long way off, over the town.
+		for node in scatter(keep(part.mesh, name), name, "Lamps", list, 1100 if name == "lamp_head" else 330):
+			if name == "lamp_head":
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			post.add_child(node)
-			node.owner = root_node
-		var light := SpotLight3D.new()
-		light.name = "Light"
-		light.position = Vector3(1.36, 6.5, 0)
-		light.rotation.x = -PI / 2
-		light.light_color = SODIUM
-		light.light_energy = 9.0
-		light.light_volumetric_fog_energy = 0.7
-		light.spot_range = 22
-		light.spot_angle = 74
-		light.spot_attenuation = 1.1
-		light.spot_angle_attenuation = 0.7
-		light.shadow_enabled = true
-		light.shadow_blur = 1.4
-		light.distance_fade_enabled = true
-		light.distance_fade_begin = 130
-		light.distance_fade_length = 30
-		light.distance_fade_shadow = 45
-		post.add_child(light)
-		light.owner = root_node
+				node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 
-func add_models() -> void:
-	var models := {}
+func place_of(at: Dictionary) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, at.turn).scaled(Vector3.ONE * at.size), Vector3(at.x, at.y, at.z))
+
+
+## The meshes of everything there are many of, by set and level.
+func models() -> Dictionary:
+	var found := {}
 	for source: MeshInstance3D in meshes_in("models"):
 		var bits := String(source.name).split("_") # set, level, part
 		var key := bits[0] + "_" + bits[1]
-		if not models.has(key):
-			models[key] = []
-		models[key].append(source)
+		if not found.has(key):
+			found[key] = []
+		found[key].append(source)
+	return found
+
+
+## Sorts the trees into squares for scripts/trees.gd, and draws the far ones in large squares.
+func add_trees() -> void:
+	var all := models()
+	var sorted := {"cell": 32.0, "kinds": [], "cells": {}}
 	for entry: Dictionary in street.places:
-		var number := 0
-		# Traffic lights are switched a folder at a time.
-		var folder := "Trees" if entry.tree else "Props"
-		if entry.signal:
-			folder = "Signal%d%s" % [entry.signal.streets, entry.signal.light]
+		if not entry.tree:
+			continue
+		var kind: int = sorted.kinds.size()
+		sorted.kinds.append(kind)
+		var list := []
 		for at: Dictionary in entry.at:
-			number += 1
-			var thing := Node3D.new()
-			thing.name = "%s%d_%d" % ["Tree" if entry.tree else "Prop", entry.set, number]
-			thing.position = Vector3(at.x, at.y, at.z)
-			thing.rotation.y = at.turn
-			thing.scale = Vector3.ONE * at.size
-			put(thing, folder)
-			for level in entry.levels.size():
-				for source: MeshInstance3D in models["set%d_%d" % [entry.set, level]]:
-					var mesh := source.mesh
-					var looks := mesh.surface_get_material(0)
-					var leafy := looks.resource_name == "leaves"
-					if looks.resource_name == "bark":
-						mesh.surface_set_material(0, keep(shader_material("bark", ""), "bark"))
-					elif entry.signal and looks is BaseMaterial3D and looks.emission_energy_multiplier > 2:
-						looks.emission_energy_multiplier = 1.6 # any brighter and red looks white
-					elif leafy:
-						mesh.surface_set_material(0, keep(shader_material("leaves", "", {"picture": looks.albedo_texture}), "leaves"))
-					var node := MeshInstance3D.new()
-					node.name = String(source.name)
-					node.mesh = keep(mesh, String(source.name))
-					if entry.levels[level]:
-						node.visibility_range_end = entry.levels[level]
-					if level > 0:
-						node.visibility_range_begin = entry.levels[level - 1]
-					if entry.signal:
+			var stands := place_of(at)
+			var tint := Color(at.colour[0], at.colour[1], at.colour[2])
+			list.append([stands, tint])
+			var cell := Vector2i((Vector2(at.x, at.z) / sorted.cell).floor())
+			if not sorted.cells.has(cell):
+				sorted.cells[cell] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+			var b := stands.basis
+			var o := stands.origin
+			sorted.cells[cell][kind].append_array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, tint.r, tint.g, tint.b, 1])
+		for level in 3:
+			for source: MeshInstance3D in all["set%d_%d" % [entry.set, level]]:
+				var mesh := source.mesh
+				var looks := mesh.surface_get_material(0)
+				var part := String(looks.resource_name)
+				if part == "bark":
+					mesh.surface_set_material(0, keep(shader_material("bark", ""), "bark"))
+				else:
+					mesh.surface_set_material(0, keep(shader_material("leaves", "", {"picture": looks.albedo_texture}), "leaves"))
+				var kept: Mesh = keep(mesh, "tree%d_%d_%s" % [kind, level, part])
+				if level == 2:
+					for node in scatter(kept, "far%d" % kind, "FarTrees", list, 1200, TILE, true):
+						node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-					if leafy:
-						node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-						if at.get("colour"):
-							node.set_instance_shader_parameter("tint", Vector3(at.colour[0], at.colour[1], at.colour[2]))
-					thing.add_child(node)
-					node.owner = root_node
+	FileAccess.open(ASSETS + "trees.bin", FileAccess.WRITE).store_var(sorted)
+
+
+func add_models() -> void:
+	var all := models()
+	for entry: Dictionary in street.places:
+		if entry.tree:
+			continue
+		# Traffic lights are switched a folder at a time.
+		var folder := "Signal%d%s" % [entry.signal.streets, entry.signal.light] if entry.signal else "Props"
+		var list := []
+		for at: Dictionary in entry.at:
+			list.append([place_of(at), Color.WHITE])
+		for source: MeshInstance3D in all["set%d_0" % entry.set]:
+			var looks := source.mesh.surface_get_material(0)
+			if entry.signal and looks is BaseMaterial3D and looks.emission_energy_multiplier > 2:
+				looks.emission_energy_multiplier = 1.6 # any brighter and red looks white
+			for node in scatter(keep(source.mesh, String(source.name)), String(source.name), folder, list, entry.levels[0]):
+				if entry.signal:
+					node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 
 ## Saves the everyday cars for the traffic to use, and stands some in the car parks.
@@ -227,23 +312,17 @@ func add_traffic() -> void:
 		elif not name.ends_with("_wheels"):
 			mesh.surface_set_material(0, keep(shader_material("traffic_lamp", ""), "traffic_lamp"))
 		meshes[name] = keep(mesh, name)
-	var number := 0
+	var lists := {}
 	for parked: Dictionary in street.parked:
-		number += 1
-		var car := Node3D.new()
-		car.name = "Parked%d" % number
-		car.position = Vector3(parked.x, 0, parked.z)
-		car.rotation.y = parked.turn
-		put(car, "Parked")
+		var up := Vector3(parked.nx, parked.ny, parked.nz)
+		var side := Basis(Vector3.UP, parked.turn).x.slide(up).normalized()
+		var stands := Transform3D(Basis(side, up, side.cross(up)), Vector3(parked.x, parked.y, parked.z))
+		if not lists.has(parked.kind):
+			lists[parked.kind] = []
+		lists[parked.kind].append([stands, Color(parked.colour[0], parked.colour[1], parked.colour[2])])
+	for kind: String in lists:
 		for part in ["body", "wheels"]:
-			var node := MeshInstance3D.new()
-			node.name = part
-			node.mesh = meshes["%s_%s" % [parked.kind, part]]
-			node.visibility_range_end = 210 if part == "body" else 90
-			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			if part == "body":
-				node.set_instance_shader_parameter("paint", Vector3(parked.colour[0], parked.colour[1], parked.colour[2]))
-			else:
-				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			car.add_child(node)
-			node.owner = root_node
+			for node in scatter(meshes["%s_%s" % [kind, part]], "%s_%s" % [kind, part], "Parked", lists[kind], 210 if part == "body" else 90, 64.0, part == "body"):
+				node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+				if part == "wheels":
+					node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

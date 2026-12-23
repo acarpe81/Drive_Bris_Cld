@@ -5,17 +5,21 @@ shader_type spatial;
 
 uniform float lit_share = 0.2;
 varying vec3 tint;
-varying flat vec2 wall; // height of the eaves, and a number that is the building's own
+varying vec2 wall; // metres above the ground floor and below the eaves
+varying flat float seed; // a number that is the building's own
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = NORMAL;
 	tint = COLOR.rgb * COLOR.rgb * 4.0;
 	wall = UV2;
+	seed = round(COLOR.a * 255.0);
 }
 
 void fragment() {
 	vec2 at = UV;
+	// On a hill the walls go on down below the ground floor, without windows: a plain strip between two, repeated.
+	if (wall.x < 0.0 && wall.y > 0.0) at.x = abs(mod(at.x, 1.0) - 0.5) - 0.25;
 	vec4 texel = texture(surface_colour, vec2(at.x, -at.y) / surface_size);
 	vec4 detail = texture(surface_detail, vec2(at.x, -at.y) / surface_size);
 	vec3 base = texel.rgb;
@@ -25,15 +29,14 @@ void fragment() {
 	float shade = detail.w;
 	vec3 glow = vec3(0.0);
 
-	float up = world.y;
-	float below = wall.x - up;
-	float seed = wall.y;
+	float up = wall.x;
+	float below = wall.y;
 	float blotch = fbm(vec2(at.x * 0.35 + seed, up * 0.3));
 	float streak = noise(vec2(at.x * 3.1 + seed * 7.0, up * 0.12));
 	float soot = 0.42 * smoothstep(1.6, 0.0, up) + 0.5 * smoothstep(1.4, 0.0, below) * (0.4 + streak);
 	soot += 0.6 * smoothstep(0.42, 0.75, blotch) + 0.35 * smoothstep(0.55, 0.9, streak);
 	base *= tint * mix(vec3(1.06), vec3(0.42, 0.40, 0.37), clamp(soot, 0.0, 1.0));
-	base = mix(base, base * vec3(0.62, 0.75, 0.5), smoothstep(0.7, 0.05, up + blotch * 0.8 - 0.4) * (1.0 - glass));
+	base = mix(base, base * vec3(0.62, 0.75, 0.5), smoothstep(0.7, 0.05, up + blotch * 0.8 - 0.4) * (1.0 - glass) * (1.0 - 0.6 * smoothstep(0.0, -0.6, up)));
 	float cornice = step(below, 0.38) * step(0.0, below) * (1.0 - glass);
 	base = mix(base, vec3(0.2, 0.185, 0.155) * (0.6 + 0.7 * blotch), cornice * 0.85);
 	base *= 1.0 - 0.55 * smoothstep(0.62, 0.38, below) * step(0.38, below);

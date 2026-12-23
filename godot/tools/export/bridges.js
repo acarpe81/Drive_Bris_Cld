@@ -45,6 +45,8 @@ export function findDecks(map, land) {
   for (const { points: line, width } of map.detail.footbridges) {
     if (line.some(([x, z]) => x < minX || x > maxX || z < minZ || z > maxZ)) continue;
     const points = cutUp(line, 4);
+    // The footways of the bigger road bridges are part of those bridges.
+    if (points.filter(([x, z]) => decks.some((road) => !road.footbridge && road.points.some((q, i) => i && closestOnSegment(x, z, ...road.points[i - 1], ...q).distance < road.width / 2 + 3))).length > points.length * 0.3) continue;
     let along = 0;
     const far = points.map(([x, z], i) => (along += i ? Math.hypot(x - points[i - 1][0], z - points[i - 1][1]) : 0));
     const [a, b] = [land.at(...points[0]), land.at(...points.at(-1))];
@@ -99,8 +101,8 @@ class Beams {
 
 /**
  * The structure under and beside the decks, as meshes, and `rails`: lines [ax, az, bx, bz, high] that keep cars
- * on the decks. `high` is 1 where the deck is well clear of the
- * ground, so that only cars on it are held, and 2 where it is close enough to hold those below as well.
+ * on the decks. `high` is 1 where the deck is well clear of the ground, so that only cars on it are held, and 2
+ * where it is close enough to hold those below as well.
  */
 export function buildBridges(map, land, decks) {
   const paint = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.DoubleSide });
@@ -137,9 +139,9 @@ export function buildBridges(map, land, decks) {
       else if (!suspended) body.bar(at(i - 1, 0, -0.13), at(i, 0, -0.13), half + 0.25, 1.0);
       for (const way of [-1, 1]) {
         // No parapet where another road joins, on the deck or at its ends.
-        const [qx, qz] = [mx + side[i][0] * way * (width / 2 + 0.6), mz + side[i][1] * way * (width / 2 + 0.6)];
-        const joined = land.decksAt(qx, qz).some((other) => other.deck !== deck && !other.deck.footbridge && other.off < 0.3 && Math.abs(other.y - y) < 1.2)
-          || (clear < 1.6 && !footbridge && byRoad(qx, qz, 0));
+        const beside = (off) => [mx + side[i][0] * way * off, mz + side[i][1] * way * off];
+        const joins = ([x, z]) => land.decksAt(x, z).some((other) => other.deck !== deck && !other.deck.footbridge && other.off < 0.3 && Math.abs(other.y - y) < 1.2);
+        const joined = joins(beside(width / 2 + 0.6)) || (!footbridge && joins(beside(half + 0.1))) || (clear < 1.6 && !footbridge && byRoad(...beside(width / 2 + 0.6), 0));
         if (joined) continue;
         const [a, b] = [at(i - 1, way * (half + 0.1), 0), at(i, way * (half + 0.1), 0)];
         if (footbridge) {
@@ -156,7 +158,7 @@ export function buildBridges(map, land, decks) {
         if (!footbridge) {
           const reach = suspended ? 3.3 : half - 0.15;
           const [c, d] = [at(i - 1, way * reach, 0), at(i, way * reach, 0)];
-          rails.push([c[0], c[2], d[0], d[2], clear > 4.5 ? 1 : clear > 1.5 ? 2 : 0]);
+          rails.push([c[0], c[2], d[0], d[2], clear > 4.5 ? 1 : 2]);
         }
       }
       since += long;
