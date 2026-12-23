@@ -4,6 +4,7 @@
 uniform sampler2D surface_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D surface_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 surface_size = vec2(3.0);
+uniform float surface_gain = 1.0; // photographs are brought to the brightness the evening light is set for
 
 varying vec3 world;
 varying vec3 world_normal;

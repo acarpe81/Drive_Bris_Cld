@@ -3,25 +3,30 @@ extends SceneTree
 ##   godot --headless --path godot --script res://tools/build_street.gd
 
 const ASSETS := "res://assets/"
+const PHOTOS := "res://photos/"
 const TILE := 160.0 # metres, as in the export
 const GROUND := {
 	# name in the export: [shader kind, texture, puddles, damp]
-	"paving": [0, "paving", 0.605, 0.42], "edging": [11, "paving", 0.6, 0.4], "grass": [1, "grass", 0.6, 0.4],
+	"paving": [0, "paving", 0.63, 0.34], "edging": [11, "paving", 0.63, 0.34], "grass": [1, "grass", 0.6, 0.4],
 	"gravel": [2, "gravel", 0.6, 0.35], "bed": [3, "grass", 0.6, 0.4], "road": [4, "asphalt", 0.552, 0.62],
 	"paint": [5, "asphalt", 0.6, 0.55], "paintyellow": [5, "asphalt", 0.6, 0.55], "water": [6, "paving", 0.6, 0.4],
 	"quay": [7, "setts", 0.62, 0.4], "setts": [8, "setts", 0.6, 0.6], "kerb": [9, "paving", 0.7, 0.35],
-	"gutter": [10, "asphalt", 0.47, 0.75], "wood": [12, "grass", 0.6, 0.4], "land": [13, "paving", 0.605, 0.42],
+	"gutter": [10, "asphalt", 0.47, 0.75], "wood": [12, "leaves", 0.6, 0.4], "land": [13, "paving", 0.63, 0.34],
 }
 ## Metres to the edge of a tile beyond which it is too thin to see.
 const SEEN := {"contact": 90, "paint": 200, "paintyellow": 170, "kerb": 330, "gutter": 330, "edging": 200, "bed": 400, "quay": 700, "setts": 500}
+## The photograph on the bare parts of each kind of wall, in the order of FACADES in src/look/surfaces.js.
+const WALLS := ["brick", "ashlar", "render", "oldbrick", "concrete", "render", "ashlar", "render", "pennant", "ashlar"]
 
 var street: Dictionary
+var photos: Dictionary
 var root_node: Node3D
 var saved := {}
 
 
 func _init() -> void:
 	street = JSON.parse_string(FileAccess.get_file_as_string(ASSETS + "build.json"))
+	photos = JSON.parse_string(FileAccess.get_file_as_string(PHOTOS + "photos.json"))
 	DirAccess.make_dir_recursive_absolute(ASSETS + "built")
 	root_node = Node3D.new()
 	root_node.name = "Street"
@@ -71,7 +76,12 @@ func meshes_in(file: String) -> Array[Node]:
 func shader_material(shader: String, surface: String, values := {}) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://shaders/%s.gdshader" % shader)
-	if surface:
+	if photos.has(surface):
+		material.set_shader_parameter("surface_colour", load(PHOTOS + surface + "_colour.webp"))
+		material.set_shader_parameter("surface_detail", load(PHOTOS + surface + "_detail.webp"))
+		material.set_shader_parameter("surface_size", Vector2.ONE * float(photos[surface].metres))
+		material.set_shader_parameter("surface_gain", float(photos[surface].gain))
+	elif surface:
 		material.set_shader_parameter("surface_colour", load(ASSETS + "surfaces/%s_colour.png" % surface))
 		material.set_shader_parameter("surface_detail", load(ASSETS + "surfaces/%s_detail.png" % surface))
 		var size: Array = street.sizes[surface]
@@ -102,7 +112,7 @@ func add_ground() -> void:
 		arrays[Mesh.ARRAY_VERTEX] = bytes.get_buffer(count * 12).to_vector3_array()
 		arrays[Mesh.ARRAY_NORMAL] = bytes.get_buffer(count * 12).to_vector3_array()
 		var values := bytes.get_buffer(count * 4).to_float32_array()
-		if kind in ["land", "contact"]:
+		if kind in ["land", "contact", "paving", "setts", "kerb", "gutter", "road"]:
 			var uvs := PackedVector2Array()
 			uvs.resize(count)
 			for i in count:
@@ -120,7 +130,13 @@ func add_ground() -> void:
 			if settings[0] == 5:
 				settings_["paint"] = (Color(0.50, 0.31, 0.035) if kind == "paintyellow" else Color(0.50, 0.50, 0.47)).linear_to_srgb()
 			if kind == "land":
-				settings_["grass_colour"] = load(ASSETS + "surfaces/grass_colour.png")
+				settings_["grass_colour"] = load(PHOTOS + "grass_colour.webp")
+				settings_["grass_gain"] = float(photos.grass.gain)
+			if kind == "paving":
+				for other: Array in [["flags", "flags"], ["tar", "asphalt"]]:
+					settings_[other[0] + "_colour"] = load(PHOTOS + other[1] + "_colour.webp")
+					settings_[other[0] + "_detail"] = load(PHOTOS + other[1] + "_detail.webp")
+					settings_[other[0] + "_gain"] = float(photos[other[1]].gain)
 			mesh.surface_set_material(0, keep(shader_material("ground", settings[1], settings_), "ground_" + kind))
 		var node := place(keep(mesh, name), name, "Ground")
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind == "land" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -140,10 +156,21 @@ func add_buildings() -> void:
 		var mesh := source.mesh
 		if name == "slate":
 			mesh.surface_set_material(0, keep(shader_material("roof", "slate"), "roof"))
+		elif name == "trim":
+			mesh.surface_set_material(0, keep(shader_material("trim", "render"), "trim"))
 		else:
 			var lit := 0.4 if name.ends_with("ground") else 0.3 if name.begins_with("facade_5") else 0.2
-			mesh.surface_set_material(0, keep(shader_material("facade", name, {"lit_share": lit}), "wall_" + name))
-		place(keep(mesh, String(source.name)), String(source.name), "Buildings")
+			var style := int(name.get_slice("_", 1))
+			var photo: String = WALLS[style]
+			mesh.surface_set_material(0, keep(shader_material("facade", name, {
+				"lit_share": lit, "surface_mask": load(ASSETS + "surfaces/%s_mask.png" % name),
+				"photo_colour": load(PHOTOS + photo + "_colour.webp"), "photo_detail": load(PHOTOS + photo + "_detail.webp"),
+				"photo_metres": float(photos[photo].metres), "photo_gain": float(photos[photo].gain) * (0.45 if style == 5 else 1.0), "photo_share": 1.0, "photo_strength": {"concrete": 0.3, "ashlar": 0.8}.get(photo, 1.0),
+			}), "wall_" + name))
+		var node := place(keep(mesh, String(source.name)), String(source.name), "Buildings")
+		if name == "trim":
+			node.visibility_range_end = 260 + TILE * 0.7
+			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 
 ## Hides what stands behind houses, so that the graphics card need not draw it. Each is a plain wall, a
@@ -178,7 +205,9 @@ func add_occluders() -> void:
 func add_plain(file: String, folder: String) -> void:
 	for source: MeshInstance3D in meshes_in(file):
 		if source.name.begins_with("masonry"):
-			source.mesh.surface_set_material(0, keep(shader_material("masonry", "setts"), "masonry"))
+			source.mesh.surface_set_material(0, keep(shader_material("masonry", "pennant"), "masonry"))
+		elif source.name.begins_with("hedge"):
+			source.mesh.surface_set_material(0, keep(shader_material("hedge", "leaves"), "hedge"))
 		place(keep(source.mesh, String(source.name)), String(source.name), folder)
 
 
@@ -200,10 +229,16 @@ func scatter(mesh: Mesh, name: String, folder: String, list: Array, until: float
 		many.use_colors = colours
 		many.mesh = mesh
 		many.instance_count = mine.size()
-		for i in mine.size():
-			many.set_instance_transform(i, Transform3D(mine[i][0].basis, mine[i][0].origin - middle))
+		# All at once: with --headless, places set one at a time are lost when the scene is saved.
+		var values := PackedFloat32Array()
+		for entry: Array in mine:
+			var turn: Basis = entry[0].basis
+			var at: Vector3 = entry[0].origin - middle
+			values.append_array([turn.x.x, turn.y.x, turn.z.x, at.x, turn.x.y, turn.y.y, turn.z.y, at.y, turn.x.z, turn.y.z, turn.z.z, at.z])
 			if colours:
-				many.set_instance_color(i, mine[i][1])
+				var paint: Color = entry[1]
+				values.append_array([paint.r, paint.g, paint.b, paint.a])
+		many.buffer = values
 		var node := MultiMeshInstance3D.new()
 		node.name = "%s~%d_%d" % [name, tile.x + 100, tile.y + 100]
 		node.multimesh = many
@@ -270,7 +305,7 @@ func add_trees() -> void:
 				var looks := mesh.surface_get_material(0)
 				var part := String(looks.resource_name)
 				if part == "bark":
-					mesh.surface_set_material(0, keep(shader_material("bark", ""), "bark"))
+					mesh.surface_set_material(0, keep(shader_material("bark", "bark"), "bark"))
 				else:
 					mesh.surface_set_material(0, keep(shader_material("leaves", "", {"picture": looks.albedo_texture}), "leaves"))
 				var kept: Mesh = keep(mesh, "tree%d_%d_%s" % [kind, level, part])

@@ -10,25 +10,38 @@ import { Sheet, cutToGrid } from './land.js';
 
 const LAYER = 0.006; // height between ribbons
 const TILE = 160; // metres: tiles out of sight cost nothing
-const PAVEMENT = 2.3; // metres from the kerb to a front garden
+export const PAVEMENT = 2.3; // metres from the kerb to a front garden
 const BEYOND = 700; // carries the ground on into the haze
 const BUSY = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'trunk_link', 'primary_link', 'tertiary_link']);
 
 const NONE = 0, EDGE = 1, INSIDE = 2;
 
-/** The outlines [[x, z], ...] that make up a strip along a road, `extra` metres wider than it. */
+/**
+ * Says at a place which way a road runs and how far the place is from its middle, as one number for ground.gdshader:
+ * 64 for each 1/256 of a half turn, and the metres plus 32. It is 0 off the roads.
+ */
+export function alongside([ax, az], [ux, uz]) {
+  const turn = Math.round((((Math.atan2(uz, ux) / Math.PI) % 1) + 1) * 256) % 256;
+  // The way the number says, which may be backwards.
+  const [dx, dz] = [Math.cos((turn * Math.PI) / 256), Math.sin((turn * Math.PI) / 256)];
+  return (x, z) => turn * 64 + 32 + Math.max(-31, Math.min(31, (z - az) * dx - (x - ax) * dz));
+}
+
+/** The outlines [[x, z], ...] that make up a strip along a road, `extra` metres wider than it. Each has its `value`, from alongside. */
 export function ribbon({ points, width }, extra = 0, ends = true) {
   const half = width / 2 + extra;
   const out = [];
   const lines = [];
+  const add = (outline, { value }) => out.push(Object.assign(outline, { value }));
   for (let i = 1; i < points.length; i++) {
     const [ax, az] = points[i - 1], [bx, bz] = points[i];
     const long = Math.hypot(bx - ax, bz - az);
     if (long < 1e-3) continue;
-    lines.push({ a: points[i - 1], b: points[i], sx: (-(bz - az) / long) * half, sz: ((bx - ax) / long) * half });
+    lines.push({ value: alongside(points[i - 1], [(bx - ax) / long, (bz - az) / long]), a: points[i - 1], b: points[i], sx: (-(bz - az) / long) * half, sz: ((bx - ax) / long) * half });
   }
-  lines.forEach(({ a, b, sx, sz }, i) => {
-    out.push([[a[0] - sx, a[1] - sz], [a[0] + sx, a[1] + sz], [b[0] + sx, b[1] + sz], [b[0] - sx, b[1] - sz]]);
+  lines.forEach((line, i) => {
+    const { a, b, sx, sz } = line;
+    add([[a[0] - sx, a[1] - sz], [a[0] + sx, a[1] + sz], [b[0] + sx, b[1] + sz], [b[0] - sx, b[1] - sz]], line);
     const next = lines[i + 1];
     if (next && Math.abs(sx * next.sz - sz * next.sx) > half * half * 0.01) {
       // Fill the outside of the bend.
@@ -36,22 +49,23 @@ export function ribbon({ points, width }, extra = 0, ends = true) {
       const [p, q] = [[b[0] + sx * out_, b[1] + sz * out_], [b[0] + next.sx * out_, b[1] + next.sz * out_]];
       const [mx, mz] = [sx + next.sx, sz + next.sz];
       const m = Math.hypot(mx, mz);
-      out.push(m > half * 0.2 ? [b, p, [b[0] + (mx / m) * half * out_, b[1] + (mz / m) * half * out_], q] : [b, p, q]);
+      add(m > half * 0.2 ? [b, p, [b[0] + (mx / m) * half * out_, b[1] + (mz / m) * half * out_], q] : [b, p, q], line);
     }
   });
   if (ends && lines.length) {
-    const cap = ([x, z], sx, sz, way) => {
+    const cap = ([x, z], line, way) => {
+      const { sx, sz } = line;
       // From one side round to the other, away from the road.
       const round = [];
       for (let k = 0; k <= 6; k++) {
         const [c, s] = [Math.cos((k * Math.PI) / 6), Math.sin((k * Math.PI) / 6) * way];
         round.push([x + sx * c + sz * s, z + sz * c - sx * s]);
       }
-      out.push(round);
+      add(round, line);
     };
     const [first, last] = [lines[0], lines.at(-1)];
-    cap(first.a, first.sx, first.sz, -1);
-    cap(last.b, last.sx, last.sz, 1);
+    cap(first.a, first, -1);
+    cap(last.b, last, 1);
   }
   return out;
 }
@@ -129,8 +143,16 @@ function findDocks(land) {
   return { kind, near };
 }
 
-/** `core` is the box of the old town, which is paved from wall to wall. Returns [Sheet]. */
-export function layGround(map, land, bays, core) {
+/** Whether people live along a street and park in it. */
+export const isQuiet = (r) => ['residential', 'unclassified', 'living_street'].includes(r.class) && r.cars !== 'none' && r.width >= 5;
+
+/** Whether a street has yellow lines. `core` is the box of the old town. */
+export const isLined = (core) => (r) => r.cars !== 'none' && r.class !== 'service' && r.name !== 'Clifton Suspension Bridge'
+  && (BUSY.has(r.class) || isInside(core, r.points[0]));
+const isInside = (box, [x, z]) => x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ;
+
+/** `core` is paved from wall to wall. `parking` is the bays from parking.js, and `pavements` the wider pavements from gardens.js. Returns [Sheet]. */
+export function layGround(map, land, bays, core, parking, pavements) {
   const { detail } = map;
   const docks = findDocks(land);
   const sheets = [];
@@ -143,8 +165,9 @@ export function layGround(map, land, bays, core) {
 
   /** Lays convex outlines on the ground. `dry` keeps them out of the docks. */
   const lay = (to, outlines, { dry = false, value = () => 0, lift = to.lift } = {}) => {
-    const put = (points) => to.add(points.map(([x, z]) => [x, land.at(x, z) + lift, z, ...land.normal(x, z), value(x, z)]));
     for (const outline of outlines) {
+      const at = outline.value ?? value;
+      const put = (points) => to.add(points.map(([x, z]) => [x, land.at(x, z) + lift, z, ...land.normal(x, z), at(x, z)]));
       cutToGrid(outline.map(([x, z]) => [x, z, 0]), land, (piece, i, j) => {
         const n = j * land.across + i;
         if (!dry || docks.kind[n] === NONE) put(piece);
@@ -177,7 +200,8 @@ export function layGround(map, land, bays, core) {
         const rise = (heights[i] - heights[i - 1]) / long;
         const m = Math.hypot(rise, 1);
         const normal = [(-rise * (points[i][0] - points[i - 1][0])) / long / m, 1 / m, (-rise * (points[i][1] - points[i - 1][1])) / long / m];
-        to.add([corner(i - 1, -1), corner(i - 1, 1), corner(i, 1), corner(i, -1)].map((p) => [...p, ...normal, 0]));
+        const at = alongside(points[i - 1], [(points[i][0] - points[i - 1][0]) / long, (points[i][1] - points[i - 1][1]) / long]);
+        to.add([corner(i - 1, -1), corner(i - 1, 1), corner(i, 1), corner(i, -1)].map((p) => [...p, ...normal, at(p[0], p[2])]));
       }
     }
   };
@@ -188,8 +212,8 @@ export function layGround(map, land, bays, core) {
   const split = (wanted) => [onGround.filter(wanted), onDecks.filter(wanted)];
   const [cars, carsUp] = split((r) => r.cars !== 'none');
   const [streets, streetsUp] = split((r) => r.cars !== 'none' && r.class !== 'service');
-  const inCore = ([x, z]) => x > core.minX && x < core.maxX && z > core.minZ && z < core.maxZ;
-  const [lined, linedUp] = split((r) => r.cars !== 'none' && r.class !== 'service' && r.name !== 'Clifton Suspension Bridge' && (BUSY.has(r.class) || inCore(r.points[0])));
+  const inCore = (p) => isInside(core, p);
+  const [lined, linedUp] = split(isLined(core));
 
   // The ground itself. Its value says how much of it is paved.
   const paved = pavedParts(map, land, streets, inCore);
@@ -215,7 +239,7 @@ export function layGround(map, land, bays, core) {
 
   lay(sheet('grass'), flatten(detail.gardens), { dry: true });
   lay(sheet('wood'), flatten(detail.woods), { dry: true });
-  lay(sheet('paving'), strips(streets, PAVEMENT), { dry: true });
+  lay(sheet('paving'), [...strips(streets, PAVEMENT), ...parking.flatMap((r) => ribbon(r, PAVEMENT - 0.3, false)), ...pavements.flatMap((r) => ribbon(r, 0.1, false))], { dry: true });
   lay(sheet('edging'), strips(outlineOf(detail.grass, 0.3)), { dry: true });
   lay(sheet('grass'), flatten(detail.grass), { dry: true });
   const gravel = sheet('gravel');
@@ -251,6 +275,8 @@ export function layGround(map, land, bays, core) {
   const both = (kind, flat, up, extra) => {
     const made = sheet(kind);
     lay(made, strips(flat, extra));
+    // The bays share the kerb and the gutter of their street. Their ends are square.
+    if (flat === streets) lay(made, parking.flatMap((r) => ribbon(r, extra, false)));
     layDecks(made, up, extra);
   };
   // The footways of the bridges.
@@ -258,6 +284,7 @@ export function layGround(map, land, bays, core) {
   both('kerb', streets, streetsUp, 0.16);
   both('gutter', streets, streetsUp, 0);
   both('road', cars, carsUp, -0.14);
+  lay(sheets.at(-1), parking.flatMap((r) => ribbon(r, -0.14, false)));
   both('paintyellow', lined, linedUp, -0.28);
   both('road', lined, linedUp, -0.35);
   both('paintyellow', lined, linedUp, -0.45);

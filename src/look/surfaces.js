@@ -116,7 +116,7 @@ const FACADE = /* glsl */ `
     s.height = face * 0.007 + grain * 0.0012 + tone * 0.002;
     s.rough = 0.92;
     s.shade = mix(0.6, 1.0, face);
-    s.glass = 0.0;
+    s.glass = 0.0; s.wall = 1.0;
   }
   void ashlar(vec2 p, out Surface s, vec3 a) {
     vec2 size = vec2(0.75, 0.375);
@@ -129,14 +129,14 @@ const FACADE = /* glsl */ `
     float grain = fbm(p * 14.0, vec2(84.0)), pits = noise(p * 90.0, vec2(540.0));
     s.colour = a * (0.8 + 0.3 * hash(id)) * (0.6 + 0.65 * grain) * (0.9 + 0.2 * pits) * mix(0.45, 1.0, face);
     s.height = face * 0.005 + grain * 0.004;
-    s.rough = 0.88; s.shade = mix(0.6, 1.0, face); s.glass = 0.0;
+    s.rough = 0.88; s.shade = mix(0.6, 1.0, face); s.glass = 0.0; s.wall = 1.0;
   }
   void render_(vec2 p, out Surface s, vec3 a) {
     float broad = fbm(p * 1.0, vec2(6.0)), grain = noise(p * 110.0, vec2(660.0));
     float crack = smoothstep(0.012, 0.0, abs(fbm(p * 1.5 + 3.0, vec2(9.0)) - 0.5)) * smoothstep(0.5, 0.62, broad);
     s.colour = a * (0.68 + 0.55 * broad) * (0.93 + 0.14 * grain) * (1.0 - 0.45 * crack);
     s.height = grain * 0.0016 + broad * 0.004 - crack * 0.002;
-    s.rough = 0.9; s.shade = 1.0; s.glass = 0.0;
+    s.rough = 0.9; s.shade = 1.0; s.glass = 0.0; s.wall = 1.0;
   }
   void concrete(vec2 p, out Surface s, vec3 a) {
     vec2 f = mod(p, vec2(3.0, 1.5));
@@ -145,13 +145,23 @@ const FACADE = /* glsl */ `
     float broad = fbm(p * vec2(2.0, 0.6667), vec2(12.0, 4.0)), pits = cells(p * 14.0, vec2(84.0)).x;
     s.colour = a * (0.55 + 0.75 * broad) * mix(0.4, 1.0, face) * mix(0.75, 1.0, smoothstep(0.03, 0.09, pits));
     s.height = face * 0.012 + broad * 0.002 + smoothstep(0.03, 0.09, pits) * 0.002;
-    s.rough = 0.88; s.shade = mix(0.5, 1.0, face); s.glass = 0.0;
+    s.rough = 0.88; s.shade = mix(0.5, 1.0, face); s.glass = 0.0; s.wall = 1.0;
   }
   void cover(inout Surface s, float amount, vec3 colour, float height, float rough) {
     s.colour = mix(s.colour, colour, amount);
     s.height = mix(s.height, height, amount);
     s.rough = mix(s.rough, rough, amount);
     s.shade = mix(s.shade, 1.0, amount);
+    s.wall *= 1.0 - amount;
+    s.deep *= 1.0 - amount;
+    s.own *= 1.0 - amount;
+  }
+  // Sets a part of the wall back by some metres.
+  void sink(inout Surface s, float amount, float metres) { s.deep = mix(s.deep, metres, amount); }
+  // The same, for paint of the owner's own choice.
+  void painted(inout Surface s, float amount, vec3 colour, float height, float rough) {
+    cover(s, amount, colour, height, rough);
+    s.own = mix(s.own, 1.0, amount);
   }
   // A window set back into the wall. d is the distance to the opening, bars marks the frame.
   void window_(inout Surface s, float d, float bars, vec3 frame) {
@@ -162,6 +172,7 @@ const FACADE = /* glsl */ `
     float f = hole * bars;
     cover(s, f, frame, -0.015, 0.5);
     s.glass *= 1.0 - bars;
+    sink(s, hole, 0.13 - 0.025 * bars);
     s.shade *= mix(1.0, 0.5, hole * smoothstep(-0.1, 0.0, d));
   }
   float grid(vec2 p, vec2 pitch, float w) {
@@ -173,23 +184,23 @@ const FACADE = /* glsl */ `
 /** Height in metres of the painted church wall, which is stretched to fit each real one. */
 export const GOTHIC_WALL = 12;
 
-const wrapFacade = (wall, upper, ground) => {
-  const make = (body, rows) => ({
-    metres: [BAY * 2, STOREY * rows],
-    pixels: [1024, 512 * rows],
+const wrapFacade = (wall, upper, ground, groundBays = 2) => {
+  const make = (body, rows, bays = 2) => ({
+    metres: [BAY * bays, STOREY * rows],
+    pixels: [512 * bays, 512 * rows],
     code: /* glsl */ `
       ${FACADE}
       void surface(vec2 p, out Surface s) {
-        p = mod(p, vec2(6.0, ${(STOREY * rows).toFixed(1)}));
+        p = mod(p, vec2(${(BAY * bays).toFixed(1)}, ${(STOREY * rows).toFixed(1)}));
         ${wall}
         vec2 bay = floor(p / vec2(3.0));
         vec2 q = vec2(mod(p.x, 3.0) - 1.5, mod(p.y, 3.0)); // from the middle of the bay, at floor level
-        float dirt = fbm(p * 4.0, vec2(24.0, 12.0 * ${rows.toFixed(1)}));
+        float dirt = fbm(p * 4.0, vec2(12.0 * ${bays.toFixed(1)}, 12.0 * ${rows.toFixed(1)}));
         ${body}
         s.colour *= 0.8 + 0.35 * dirt;
       }`,
   });
-  return { upper: make(upper, 2), ground: make(ground, 1) };
+  return { upper: make(upper, 2), ground: make(ground, 1, groundBays) };
 };
 
 const sash = (w, h, sill, frame, trim) => /* glsl */ `
@@ -210,32 +221,49 @@ const HOUSE_GROUND = (door, frame, trim) => /* glsl */ `
   if (bay.x < 0.5) {
     float surround = box(q, vec2(0.0, 1.35), vec2(0.72, 1.4));
     cover(s, inside(surround), ${trim}, 0.03, 0.85);
-    cover(s, inside(box(q, vec2(0.0, 1.1), vec2(0.5, 1.12))), ${door} * (0.7 + 0.5 * dirt), -0.02, 0.35);
+    float leaf = inside(box(q, vec2(0.0, 1.1), vec2(0.5, 1.12)));
+    painted(s, leaf, ${door} * (0.7 + 0.5 * dirt), -0.02, 0.35);
+    sink(s, leaf, 0.17);
     float panel = min(box(vec2(abs(q.x) - 0.23, q.y), vec2(0.0, 0.6), vec2(0.15, 0.3)), box(vec2(abs(q.x) - 0.23, q.y), vec2(0.0, 1.5), vec2(0.15, 0.45)));
     s.height += 0.012 * smoothstep(0.02, 0.0, abs(panel));
+    // A brass letterbox and handle.
+    cover(s, inside(box(q, vec2(0.0, 1.02), vec2(0.13, 0.03))) + inside(length(q - vec2(0.38, 1.05)) - 0.035), vec3(0.32, 0.22, 0.08), 0.0, 0.3);
+    sink(s, leaf, 0.17);
     window_(s, box(q, vec2(0.0, 2.45), vec2(0.5, 0.2)), 1.0 - smoothstep(0.03, 0.036, -box(q, vec2(0.0, 2.45), vec2(0.5, 0.2))), ${frame});
   } else ${sash('1.15', '1.65', '0.85', frame, trim)}
   cover(s, inside(box(q, vec2(0.0, 0.15), vec2(2.0, 0.17))), ${trim} * 0.45, 0.02, 0.9);`;
 
+// Shops, four bays long: a window, a door beside a window, a wide window, and one with its shutter down.
 const SHOP_GROUND = (paint) => /* glsl */ `
-  float fascia = box(q, vec2(0.0, 2.68), vec2(2.0, 0.24));
-  cover(s, inside(box(q, vec2(0.0, 1.35), vec2(1.36, 1.35))), ${paint} * (0.6 + 0.5 * dirt), 0.02, 0.55);
-  cover(s, inside(fascia), ${paint} * (0.8 + 0.4 * dirt), 0.06, 0.45);
+  painted(s, inside(box(q, vec2(0.0, 1.35), vec2(1.42, 1.35))), ${paint} * (0.6 + 0.5 * dirt), 0.02, 0.55);
+  painted(s, inside(box(q, vec2(0.0, 2.68), vec2(2.0, 0.24))), ${paint} * (0.8 + 0.4 * dirt), 0.06, 0.45);
   cover(s, inside(box(q, vec2(0.0, 2.94), vec2(2.0, 0.045))), vec3(0.2), 0.12, 0.7);
   if (bay.x < 0.5) {
-    float d = box(q, vec2(0.0, 1.38), vec2(1.24, 0.93));
+    float d = box(q, vec2(0.0, 1.42), vec2(1.28, 0.9));
     window_(s, d, max(1.0 - smoothstep(0.045, 0.05, -d), 1.0 - smoothstep(0.02, 0.026, abs(abs(q.x) - 0.42))), ${paint} * 0.8);
+    s.own = max(s.own, inside(d) * (1.0 - s.glass));
+    // Panels below the glass.
+    s.height += 0.012 * smoothstep(0.02, 0.0, abs(box(vec2(abs(q.x) - 0.64, q.y), vec2(0.0, 0.27), vec2(0.52, 0.15))));
+  } else if (bay.x < 1.5) {
+    float d = box(q, vec2(0.42, 1.42), vec2(0.86, 0.9));
+    window_(s, d, max(1.0 - smoothstep(0.045, 0.05, -d), 1.0 - smoothstep(0.02, 0.026, abs(q.y - 1.95))), ${paint} * 0.8);
+    float door = box(q, vec2(-0.92, 1.14), vec2(0.42, 1.18));
+    float pane = box(q, vec2(-0.92, 1.35), vec2(0.3, 0.85));
+    window_(s, door, 1.0 - inside(pane), ${paint} * 0.8);
+    s.own = max(s.own, max(inside(d), inside(door)) * (1.0 - s.glass));
+    cover(s, inside(box(q, vec2(-0.6, 1.1), vec2(0.012, 0.16))), vec3(0.4), 0.02, 0.3);
+    sink(s, inside(door), 0.19);
+  } else if (bay.x < 2.5) {
+    float d = box(q, vec2(0.0, 1.32), vec2(1.32, 1.0));
+    window_(s, d, max(1.0 - smoothstep(0.03, 0.035, -d), 1.0 - smoothstep(0.012, 0.018, abs(q.x))), ${paint} * 0.8);
+    s.own = max(s.own, inside(d) * (1.0 - s.glass));
   } else {
-    // The other half of the shop has its roller shutter down.
     float d = box(q, vec2(0.0, 1.2), vec2(1.24, 1.2));
     float slat = abs(fract(q.y / 0.09) - 0.5) * 2.0;
-    vec3 steel = vec3(0.2, 0.205, 0.21) * (0.45 + 0.75 * fbm(p * 3.0, vec2(18.0, 9.0)));
-    steel = mix(steel, vec3(0.13, 0.055, 0.025), smoothstep(0.52, 0.7, dirt) * 0.6);
-    // A sprayed tag.
-    vec2 t = q - vec2(-0.1, 1.25);
-    float line = abs(t.y - 0.26 * sin(t.x * 7.5) - 0.12 * sin(t.x * 17.0 + 1.0));
-    steel = mix(steel, vec3(0.02, 0.025, 0.05), smoothstep(0.05, 0.025, line) * step(abs(t.x), 0.75));
+    vec3 steel = vec3(0.2, 0.205, 0.21) * (0.45 + 0.75 * fbm(p * 3.0, vec2(36.0, 9.0)));
+    steel = mix(steel, vec3(0.13, 0.055, 0.025), smoothstep(0.58, 0.75, dirt) * 0.5);
     cover(s, inside(d), steel, -0.03, 0.5);
+    sink(s, inside(d), 0.08);
     s.height += inside(d) * slat * 0.012;
     s.shade *= mix(1.0, 0.65 + 0.35 * slat, inside(d));
   }`;
@@ -252,6 +280,7 @@ export const FACADES = [
     'ashlar(p, s, vec3(0.42, 0.34, 0.225));',
     sash('1.2', '1.85', '0.7', 'vec3(0.40)', 'vec3(0.38, 0.31, 0.21)'),
     SHOP_GROUND('vec3(0.018, 0.03, 0.045)'),
+    4,
   ),
   // Painted render, tinted differently for each building.
   wrapFacade(
@@ -278,6 +307,7 @@ export const FACADES = [
       else {
         float plank = smoothstep(0.0, 0.05, abs(fract(q.x / 0.17) - 0.5));
         cover(s, inside(d), vec3(0.03, 0.055, 0.075) * (0.5 + 0.9 * dirt) * mix(0.4, 1.0, plank), -0.02, 0.7);
+        sink(s, inside(d), 0.15);
       }`,
   ),
   // Post-war concrete offices.
@@ -290,6 +320,7 @@ export const FACADES = [
       float bars = max(1.0 - smoothstep(0.045, 0.05, -d), 1.0 - smoothstep(0.025, 0.03, abs(abs(q.x) - 0.44)));
       window_(s, d, bars, vec3(0.12, 0.12, 0.125));`,
     SHOP_GROUND('vec3(0.05, 0.05, 0.055)'),
+    4,
   ),
   // Modern glass and metal.
   wrapFacade(
@@ -354,7 +385,20 @@ export const FACADES = [
       if (bay.x < 0.5) {
         float d = box(q, vec2(0.0, 1.6), vec2(1.1, 0.75));
         window_(s, d, max(grid(q, vec2(0.36, 0.38), 0.016), 1.0 - smoothstep(0.05, 0.056, -d)), vec3(0.03, 0.024, 0.02));
-      } else cover(s, inside(box(q, vec2(0.0, 1.15), vec2(0.6, 1.15))), vec3(0.05, 0.022, 0.012) * (0.6 + 0.7 * dirt), -0.03, 0.5);`,
+      } else cover(s, inside(box(q, vec2(0.0, 1.15), vec2(0.6, 1.15))), vec3(0.05, 0.022, 0.012) * (0.6 + 0.7 * dirt), -0.03, 0.5);
+      sink(s, (1.0 - s.wall) * inside(box(q, vec2(0.0, 1.15), vec2(0.6, 1.15))) * step(0.5, bay.x), 0.08);`,
+  ),
+  // Dark local Pennant stone with Bath stone round the windows, as in Redland and Cotham.
+  wrapFacade(
+    'ashlar(p, s, vec3(0.21, 0.165, 0.14));',
+    sash('1.15', '1.8', '0.7', 'vec3(0.42)', 'vec3(0.40, 0.33, 0.23)'),
+    HOUSE_GROUND('vec3(0.02, 0.03, 0.05)', 'vec3(0.42)', 'vec3(0.40, 0.33, 0.23)'),
+  ),
+  // Bath stone houses, with front doors instead of shops.
+  wrapFacade(
+    'ashlar(p, s, vec3(0.42, 0.34, 0.225));',
+    sash('1.15', '1.9', '0.65', 'vec3(0.42)', 'vec3(0.39, 0.32, 0.22)'),
+    HOUSE_GROUND('vec3(0.02, 0.02, 0.022)', 'vec3(0.42)', 'vec3(0.39, 0.32, 0.22)'),
   ),
 ];
 

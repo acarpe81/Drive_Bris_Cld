@@ -1,7 +1,8 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]][,from:x:y:z:x:y:z] ...
-## `from` looks from one point to another instead of from behind the car.
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up] ...
+## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
+## of the car, turned to the right by some degrees and looking up by some more, without the car.
 ## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
 
 func _init() -> void:
@@ -43,6 +44,18 @@ func run() -> void:
 				await process_frame
 				main.set_process(false)
 				main.camera.look_at_from_position(Vector3(float(n[1]), float(n[2]), float(n[3])), Vector3(float(n[4]), float(n[5]), float(n[6])))
+			elif bit.begins_with("walk:"):
+				var n := bit.split(":")
+				await process_frame
+				main.set_process(false)
+				var ahead := CarState.facing(heading)
+				var stand: Vector2 = main.car.handling.pos + Vector2(-ahead.y, ahead.x) * float(n[1])
+				var eye := Vector3(stand.x, Terrain.surface(stand, main.car.position.y) + 1.7, stand.y)
+				var way := Vector3(ahead.x, 0, ahead.y).rotated(Vector3.UP, -deg_to_rad(float(n[2])))
+				main.camera.look_at_from_position(eye, eye + way + Vector3.UP * tan(deg_to_rad(float(n[3]))))
+				main.camera.fov = 65
+				main.car.hide()
+				main.get_node("Screen").hide()
 		# Hold the flashing lights still, so that every picture shows the same moment.
 		main.car.set_process(false)
 		main.car.flash(0.1)

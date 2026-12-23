@@ -1,4 +1,4 @@
-// Everything lying flat: paving, tarmac, painted lines, grass and water. Rain has just stopped.
+// Everything lying flat: paving, tarmac, painted lines, grass and water, from photographs. Rain has just stopped.
 shader_type spatial;
 render_mode cull_disabled;
 
@@ -10,7 +10,14 @@ uniform vec3 paint : source_color = vec3(0.7);
 uniform float puddles = 0.6; // higher means fewer
 uniform float damp = 0.5;
 uniform sampler2D grass_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // for open land
-varying float amount; // of the open land, how much is paved
+uniform float grass_gain = 1.0;
+uniform sampler2D flags_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // old stone flags in the pavements
+uniform sampler2D flags_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float flags_gain = 1.0;
+uniform sampler2D tar_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // and tarmac ones
+uniform sampler2D tar_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tar_gain = 1.0;
+varying float amount; // of the open land, how much is paved; along a road, see alongside() in tools/export/ground.js
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -30,12 +37,23 @@ void tarmac(vec2 v, inout vec3 base, inout vec2 bump) {
 	float dug = step(0.62, hash(plot + 2.0));
 	base *= mix(1.0, 0.55 + 0.5 * hash(plot + 12.0), smoothstep(0.0, 0.03, min(e.x, e.y)) * dug);
 	float seam = smoothstep(0.05, 0.0, abs(min(e.x, e.y))) * dug;
-	float a = fbm(v * 0.9 + fbm(v * 2.3) * 1.2);
-	float crack = smoothstep(0.010, 0.0, abs(a - 0.47)) * smoothstep(0.45, 0.6, broad);
-	float dark = max(seam * 0.7, crack);
-	base *= 1.0 - 0.75 * dark;
-	bump *= 1.0 - 0.5 * dark;
+	base *= 1.0 - 0.5 * seam;
+	bump *= 1.0 - 0.5 * seam;
 	base *= 1.0 - 0.45 * smoothstep(0.66, 0.78, fbm(v * 0.8 + 31.0)); // oil
+}
+
+// The same picture twice, turned and moved, so that it does not repeat where the eye can see.
+vec3 mixed(sampler2D picture, vec2 at, float metres) {
+	vec2 turned = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * at * 0.83 + 0.37;
+	return mix(texture(picture, at / metres).rgb, texture(picture, turned / metres).rgb, smoothstep(0.35, 0.65, noise(at * 0.31)));
+}
+
+// A cast iron cover: [how much of it is here, how much is raised].
+vec2 cover_(vec2 p, bool round_) {
+	float d = round_ ? length(p) - 0.31 : max(abs(p.x) - 0.3, abs(p.y) - 0.22);
+	vec2 stud = abs(fract(mat2(vec2(0.707, 0.707), vec2(-0.707, 0.707)) * p * 16.0) - 0.5);
+	float raised = smoothstep(0.32, 0.22, max(stud.x, stud.y)) * step(d, -0.045) + step(abs(d + 0.022), 0.012);
+	return vec2(smoothstep(0.008, -0.008, d), raised);
 }
 
 void fragment() {
@@ -43,19 +61,46 @@ void fragment() {
 	vec2 at = world.xz;
 	// The walls of the quays.
 	if (n.y < 0.4) at = vec2(dot(world.xz, normalize(vec2(n.z, -n.x) + 1e-5)), world.y * 1.02);
-	vec3 base = texture(surface_colour, vec2(at.x, -at.y) / surface_size).rgb;
-	vec4 detail = texture(surface_detail, vec2(at.x, -at.y) / surface_size);
+	// Along a road, count from its middle and along it.
+	bool beside = amount > 31.0 && kind != LAND;
+	float turn = floor(amount / 64.0) * PI / 256.0;
+	float off = beside ? amount - 64.0 * floor(amount / 64.0) - 32.0 : 100.0;
+	vec2 way = vec2(cos(turn), sin(turn));
+	// Counted from the middle of the map, so that strips that overlap agree.
+	vec2 lane = beside ? vec2(dot(world.xz, way), dot(world.xz, vec2(-way.y, way.x))) : at;
+	bool slabs = kind == PAVING || kind == SETTS || kind == KERB;
+	vec2 spot = vec2(1.0, -1.0) * (slabs && beside ? lane : at);
+	vec3 base = kind == ROAD || kind == GUTTER || kind == PAINT || kind == GRASS || kind == WOOD ? mixed(surface_colour, spot, surface_size.x) : texture(surface_colour, spot / surface_size).rgb;
+	base *= surface_gain;
+	if (kind == PAVING || kind == LAND) base = mix(vec3(dot(base, vec3(0.3, 0.6, 0.1))), base, 0.5); // greyer, as here
+	vec4 detail = texture(surface_detail, spot / surface_size);
+	if (kind == PAVING && beside) {
+		// Pavements change from slabs to old flags or tarmac from one stretch to the next.
+		float stretch = hash(vec2(floor(lane.x / 47.0), floor(lane.y / 31.0)) + turn * 9.0);
+		float old = step(stretch, 0.3);
+		float tar = step(0.62, stretch);
+		if (old > 0.5) {
+			base = texture(flags_colour, spot / 2.0).rgb * flags_gain;
+			base = mix(vec3(dot(base, vec3(0.3, 0.6, 0.1))), base, 0.45);
+			detail = texture(flags_detail, spot / 2.0);
+		} else if (tar > 0.5) {
+			base = mixed(tar_colour, spot, 4.0) * tar_gain * 1.25;
+			detail = texture(tar_detail, spot / 4.0);
+		}
+	}
 	vec2 bump = detail.xy * 2.0 - 1.0;
+	if (slabs && beside) bump = way * bump.x + vec2(-way.y, way.x) * bump.y; // back to the compass
 	float rough = detail.z;
-	float shade = detail.w;
+	float shade = kind == GRAVEL ? detail.w : 1.0;
 	bool wet = true;
 	float film = 0.0;
+	float iron = 0.0; // how much of a drain or a cover is here
 
 	if (kind == LAND) {
 		// Paved near buildings, rough grass elsewhere, rock where it is steep and mud by the tidal river.
 		float ragged = fbm(at * 0.45);
 		float paved = smoothstep(0.42, 0.58, amount + (ragged - 0.5) * 0.5);
-		vec3 grass = texture(grass_colour, at / 3.0).rgb * (0.65 + 0.9 * fbm(at * 0.07));
+		vec3 grass = mixed(grass_colour, at, 2.0) * vec3(0.72, 1.12, 0.6) * grass_gain * (0.65 + 0.9 * fbm(at * 0.07));
 		grass = mix(grass, grass * vec3(1.5, 1.15, 0.7), smoothstep(0.4, 0.7, fbm(at * 0.3 + 20.0)));
 		base *= 0.55 + 0.75 * fbm(at * 0.3);
 		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
@@ -77,8 +122,7 @@ void fragment() {
 		wet = paved > 0.5;
 	} else if (kind == WOOD) {
 		// Fallen leaves over dark earth.
-		float leaf = noise(at * 16.0);
-		base = mix(vec3(0.035, 0.026, 0.016), mix(vec3(0.13, 0.066, 0.022), vec3(0.10, 0.085, 0.03), hash(floor(at * 16.0))), smoothstep(0.4, 0.75, leaf) * smoothstep(0.3, 0.6, fbm(at * 0.6)));
+		base *= 0.5 + fbm(at * 0.6);
 		base = mix(base, vec3(0.04, 0.055, 0.018), smoothstep(0.5, 0.65, fbm(at * 0.4 + 7.0)));
 		rough = 0.8;
 		wet = false;
@@ -86,8 +130,8 @@ void fragment() {
 		base *= 0.55 + 0.75 * fbm(at * 0.3);
 		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
 	} else if (kind == GRASS) {
-		base *= 0.8 + 1.1 * fbm(at * 0.09);
-		base = mix(base, base * vec3(1.5, 1.2, 0.7), smoothstep(0.45, 0.7, fbm(at * 0.5 + 20.0)));
+		base *= vec3(0.72, 1.12, 0.6) * (0.6 + 0.9 * fbm(at * 0.09));
+		base = mix(base, base * vec3(1.35, 1.1, 0.8), smoothstep(0.45, 0.7, fbm(at * 0.5 + 20.0)));
 		rough = 0.85;
 		wet = false;
 	} else if (kind == BED) {
@@ -97,15 +141,39 @@ void fragment() {
 		base *= 0.7 + 0.6 * fbm(at * 0.4);
 	} else if (kind == ROAD || kind == GUTTER || kind == PAINT) {
 		tarmac(at, base, bump);
-		if (kind == GUTTER) base *= 0.5;
+		if (kind == GUTTER) {
+			base *= 0.55;
+			// A drain every so often.
+			vec2 grate = vec2(mod(lane.x, 23.0) - 11.5, off);
+			if (beside && abs(grate.x) < 0.24) {
+				float bar = smoothstep(0.35, 0.2, abs(fract(grate.x / 0.06) - 0.5)) * step(abs(grate.x), 0.21);
+				base = mix(vec3(0.045), vec3(0.004), bar);
+				iron = 1.0;
+			}
+		} else if (beside && kind == ROAD) {
+			// Wheels polish two tracks in each lane, and oil drips between them.
+			float track = smoothstep(0.32, 0.08, abs(abs(abs(off) - 1.55) - 0.75));
+			base *= 1.0 - 0.16 * track * (0.5 + noise(vec2(lane.x * 0.2, off * 2.0)));
+			rough -= 0.07 * track;
+			// Covers over the sewers and cables.
+			float cell = floor(lane.x / 31.0);
+			float who = hash(vec2(cell, turn * 7.0));
+			vec2 middle = vec2(4.0 + 23.0 * who, (hash(vec2(cell, 5.0)) - 0.5) * 3.4);
+			vec2 lid = cover_(vec2(lane.x - cell * 31.0, off) - middle, who < 0.6);
+			base = mix(base, vec3(0.05, 0.046, 0.043) * (0.6 + 0.8 * lid.y), lid.x);
+			rough = mix(rough, 0.42, lid.x);
+			iron = lid.x;
+		}
 		if (kind == PAINT) {
 			float worn = smoothstep(0.37, 0.53, fbm(at * 3.5) * 0.65 + fbm(at * 19.0) * 0.35);
 			base = mix(base, paint * (0.55 + 0.4 * shade), worn);
 		}
 	} else if (kind == QUAY) {
-		base *= 1.35;
+		base *= 1.2;
 	} else if (kind == KERB) {
-		base = vec3(0.21, 0.205, 0.195) * (0.45 + 0.9 * fbm(at * 5.0));
+		// Long stones, end to end.
+		float joint = beside ? smoothstep(0.012, 0.004, abs(mod(lane.x, 0.915) - 0.4575)) : 0.0;
+		base = vec3(0.20, 0.195, 0.185) * (0.45 + 0.9 * fbm(at * 5.0)) * (0.85 + 0.3 * hash(vec2(floor(lane.x / 0.915 + 0.5), 3.0))) * (1.0 - 0.7 * joint);
 		bump *= 0.3;
 	} else if (kind == EDGING) {
 		base *= 0.7;
@@ -121,11 +189,11 @@ void fragment() {
 		shade = 1.0;
 	} else if (wet) {
 		float low = fbm(at * 0.16) * 0.7 + fbm(at * 0.7 + 50.0) * 0.3;
-		float puddle = smoothstep(puddles, puddles + 0.055, low);
+		float puddle = smoothstep(puddles, puddles + 0.055, low) * (1.0 - 0.8 * iron);
 		float wetness = max(puddle, damp * (0.55 + 0.75 * fbm(at * 1.7 + 9.0)));
-		base *= mix(1.0, 0.55, wetness);
+		base *= mix(1.0, 0.58, wetness);
 		// Water fills the hollows between the stones, so the damp parts shine too.
-		rough = mix(mix(rough, 0.13, clamp(wetness * 1.6, 0.0, 1.0)), 0.03, puddle);
+		rough = mix(mix(rough, kind == PAVING || kind == LAND ? 0.3 : 0.2, clamp(wetness * 1.5, 0.0, 1.0)), 0.03, puddle);
 		film = wetness;
 		vec2 shiver = vec2(noise(at * 9.0 + TIME * 0.8), noise(at * 9.0 + 30.0 - TIME * 0.7)) - 0.5;
 		bump = mix(bump * (1.0 - 0.8 * wetness), shiver * 0.012, puddle);
@@ -139,7 +207,7 @@ void fragment() {
 	if (n.y > 0.4) {
 		// Level ground is seen from every side, so its bumps keep to the compass and not to the slope.
 		vec3 east = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
-		n = normalize(east * bump.x + cross(n, east) * bump.y + n * sqrt(max(0.05, 1.0 - dot(bump, bump))));
+		n = normalize(east * bump.x + cross(east, n) * bump.y + n * sqrt(max(0.05, 1.0 - dot(bump, bump))));
 	} else {
 		n = bend(n, bump);
 	}
