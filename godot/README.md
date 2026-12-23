@@ -1,12 +1,12 @@
 # Drive Bristol in Godot
 
-The game in the [Godot](https://godotengine.org) 4.8 engine: the whole Harbourside map with the police
-car, the chase, traffic, traffic lights and sound. New work on the game goes here. The three.js browser
+The game in the [Godot](https://godotengine.org) 4.8 engine: Harbourside, Clifton, the Suspension
+Bridge and Redland on their real hills, with the police car, the chase, traffic, traffic lights and sound. New work on the game goes here. The three.js browser
 game in the rest of this repository is where the streets, buildings and cars are still made:
 `tools/export` copies them out of it, so a change to `map/` or `src/world/` shows up here after a
 new export.
 
-Every street lamp is a real light, the nearest ones with shadows, daylight bounces between the walls
+The street lamps near the player are real lights, the nearest ones with shadows, daylight bounces between the walls
 (SDFGI), mist catches the lamps and headlights, and the wet road uses screen-space reflections.
 
 ## Build it
@@ -27,8 +27,8 @@ godot --headless --path godot --export-release Windows build/DriveBristol.exe
 The last step needs Godot's export templates. `assets/` and `street.tscn` are made by these steps, so
 they are not in the repository.
 
-To move things by hand, open the project in Godot and then `street.tscn`: every tree, lamp and bench is
-its own node. Running `build_street.gd` again overwrites those changes.
+The first import takes about five minutes. Trees, lamps and benches are drawn many at a time, a square of the map
+at a time, so they are moved by changing the map and not by hand in `street.tscn`.
 
 ## Layout
 
@@ -41,6 +41,8 @@ its own node. Running `build_street.gd` again overwrites those changes.
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
 | `people/` | Their figures and movements, made by `tools/people`, and `people.json` with the colours they wear |
+| `scripts/terrain.gd` | How high the ground and the bridges are. Everything moves on a flat plan and asks this for its height |
+| `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
@@ -61,4 +63,4 @@ and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), b
 and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
 export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
 
-Map data © OpenStreetMap contributors, Overture Maps Foundation; see [map/README.md](../map/README.md).
+Map data © OpenStreetMap contributors, Overture Maps Foundation, Environment Agency; see [map/README.md](../map/README.md).

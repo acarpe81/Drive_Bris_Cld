@@ -16,6 +16,7 @@ var player_drives := true
 var scraping := false
 var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 
+var shape: CollisionShape3D
 var body: Node3D
 var look: CarLook
 var lamps := {} # name to material
@@ -26,19 +27,17 @@ var brake_glow: OmniLight3D
 func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 0
-	collision_mask = Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS
-	var shape := CollisionShape3D.new()
+	shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.94, 1.2, 4.8)
 	shape.shape = box
-	shape.position = Vector3(0, 0.9, 0.07)
 	add_child(shape)
 
 	look = CarLook.new("police", {"axle": 1.488, "wheel": WHEEL_RADIUS, "arch": 0.44, "dirt": 0.8}, street.windowBoxes)
 	add_child(look.model)
 	body = look.body
 	lamps = look.lamps
-	add_child(CarLook.spray(0.84, 1.488))
+	look.model.add_child(CarLook.spray(0.84, 1.488))
 	_add_lights()
 
 
@@ -77,12 +76,14 @@ func _add_lights() -> void:
 	body.add_child(brake_glow)
 
 
-func put_at(x: float, z: float, heading: float) -> void:
+## `y` is a height near the surface it should stand on.
+func put_at(x: float, z: float, heading: float, y := 1000.0) -> void:
 	handling = Handling.new()
 	handling.heading = heading
 	handling.pos = Vector2(x, z)
-	position = Vector3(x, 0, z)
-	rotation = Vector3(0, heading, 0)
+	handling.y = y
+	Terrain.settle(handling)
+	_stand()
 	reset_physics_interpolation()
 
 
@@ -101,9 +102,14 @@ func _read_player() -> void:
 func drive(dt: float) -> void:
 	if player_drives:
 		_read_player()
+	var ahead := CarState.facing(handling.heading) * 1.5
+	handling.climb = (Terrain.surface(handling.pos + ahead, handling.y) - Terrain.surface(handling.pos - ahead, handling.y)) / 3
 	handling.step(pedals.throttle, pedals.brake, pedals.steer, pedals.handbrake, dt)
-	position = Vector3(handling.pos.x, 0, handling.pos.y)
+	position = Vector3(handling.pos.x, handling.y, handling.pos.y)
 	rotation.y = handling.heading
+	# Walls stand on the flat plan of the map, so what hits them stays down there.
+	shape.position = Vector3(0, 0.9 - handling.y, 0.07)
+	collision_mask = Walls.facing(handling, Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS)
 	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
 	move_and_slide()
 	scraping = get_slide_collision_count() > 0
@@ -113,15 +119,25 @@ func drive(dt: float) -> void:
 		handling.velocity = Vector2(velocity.x, velocity.z) * (1.0 - 0.8 * dt)
 		handling.yaw_rate *= exp(-8 * dt)
 	handling.pos = Vector2(position.x, position.z)
+	Terrain.settle(handling)
 
 
 ## Shows the car where it ended up, once other cars have pushed it about.
 func show_state(dt: float) -> void:
-	position = Vector3(handling.pos.x, 0, handling.pos.y)
-	rotation.y = handling.heading
+	Terrain.settle(handling)
+	_stand()
 	look.pose(handling.left_accel, handling.forward_accel, handling.wheel_angle, handling.forward_speed(), dt)
-	$Spray.amount_ratio = CarLook.spray_strength(handling.velocity.length())
-	$Spray.emitting = $Spray.amount_ratio > 0
+	var spray: GPUParticles3D = look.model.get_node("Spray")
+	spray.amount_ratio = CarLook.spray_strength(handling.velocity.length())
+	spray.emitting = spray.amount_ratio > 0
+
+
+## Places the model on the slope.
+func _stand() -> void:
+	var stance := Terrain.stance(handling.pos, handling.heading, handling.y, 1.49, 0.84)
+	position = stance.origin
+	rotation = Vector3(0, handling.heading, 0)
+	look.model.basis = basis.inverse() * stance.basis
 
 
 func _process(_dt: float) -> void:

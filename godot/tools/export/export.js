@@ -1,35 +1,44 @@
-// Turns Harbourside, as the browser game draws it, into files that Godot can open.
-// Run by run.mjs, which saves what this page returns.
+// Turns the map, as the browser game draws it, into files that Godot can open, and lays it over the hills.
+// Run by run.mjs, which saves what this page sends to it.
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { Chase } from '@game/chase/chase.js';
-import { closestOnSegment } from '@game/chase/collision.js';
+import { Obstacles, insideShape } from '@game/chase/collision.js';
+import { RoadNetwork } from '@game/chase/roads.js';
 import { bakeSurface } from '@game/look/bake.js';
 import { ASPHALT, FACADES, GRASS, GRAVEL, PAVING, SETTS, SLATE } from '@game/look/surfaces.js';
 import { createBuildings } from '@game/world/buildings.js';
-import { shipsIn } from '@game/world/dressing.js';
-import { createGround } from '@game/world/ground.js';
+import { shipsIn, dress } from '@game/world/dressing.js';
 import { createLamps } from '@game/world/lamps.js';
 import { createLandmarks } from '@game/world/landmarks.js';
 import { loadMap } from '@game/world/loadMap.js';
 import { treePlaces } from '@game/world/mapView.js';
+import { random } from '@game/world/plan.js';
 import { createProps } from '@game/world/props.js';
 import { createSigns } from '@game/world/signs.js';
 import { carParkBays, parkedCars, solidPlaces } from '@game/world/solids.js';
 import { shapeFinder } from '@game/world/plan.js';
+import { RoadIndex } from './roadIndex.js';
 import { createTrees } from '@game/world/trees.js';
 import { findLights } from '@game/traffic/lights.js';
 import { createModel, paintFor } from '@game/traffic/models.js';
 import { createPoliceCar } from '@game/vehicle/model.js';
 import { createSuspectCar } from '@game/vehicle/suspectModel.js';
+import groundFile from '../../../map/data/bristol-ground.bin?url';
+import oldTown from '../../../map/data/harbourside.json';
+import { SUSPENSION, buildBridges, findDecks } from './bridges.js';
+import { buildBarriers } from './barriers.js';
+import { buildClifton } from './clifton.js';
+import { layGround, packSheets } from './ground.js';
+import { Land } from './land.js';
 import { recorded } from './recordScatter.js';
 import { findWalks } from './walks.js';
 
+const PART = 2 ** 24; // bytes sent at once
 const TILE = 160; // metres: big meshes are cut into squares, so that those out of sight cost nothing
 const LAWN_DETAIL = 2.5; // pixels for each metre
-const PLAN_DETAIL = 2;
+const PLAN_DETAIL = 1.5;
 const START = [310, 0]; // Prince Street, as in the browser game
 const KINDS = ['hatch', 'suv', 'taxi', 'van', 'bus'];
 
@@ -56,14 +65,21 @@ function readBack(texture, colour) {
   const flipped = new Uint8Array(raw.length);
   for (let y = 0; y < height; y++) flipped.set(raw.subarray(y * width * 4, (y + 1) * width * 4), (height - 1 - y) * width * 4);
   target.dispose();
-  return { width, height, bytes: base64(flipped) };
+  return { width, height, bytes: flipped };
 }
 
-function base64(bytes) {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-  return btoa(text);
+/** Sends a file to run.mjs. With a size, the bytes are pixels to be made into a PNG. */
+async function save(name, body, { width, height, channels } = {}) {
+  const size = width ? `&width=${width}&height=${height}&channels=${channels}` : '';
+  const whole = new Blob([body]);
+  // In parts, because the browser's controller cannot take a very large message.
+  for (let from = 0; from === 0 || from < whole.size; from += PART) {
+    const last = from + PART >= whole.size;
+    const answer = await fetch(`/save?name=${encodeURIComponent(name)}${size}&last=${last ? 1 : 0}`, { method: 'POST', body: whole.slice(from, from + PART) });
+    if (!answer.ok) throw new Error(`${name} was not saved`);
+  }
 }
+const toBytes = (canvas) => new Promise((done) => canvas.toBlob(done, 'image/png'));
 
 /** Cuts a mesh into squares of the map, and packs the extra values where glTF has room. */
 function* cut(geometry, matrix) {
@@ -73,7 +89,7 @@ function* cut(geometry, matrix) {
   for (let i = 0; i < position.count; i += 3) {
     const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
     const z = (position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
-    const tile = `${Math.floor(x / TILE) + 9}_${Math.floor(z / TILE) + 9}`;
+    const tile = `${Math.floor(x / TILE) + 40}_${Math.floor(z / TILE) + 40}`;
     if (!tiles.has(tile)) tiles.set(tile, []);
     tiles.get(tile).push(i, i + 1, i + 2);
   }
@@ -95,13 +111,18 @@ function pack(flat, keep) {
   take('normal', 'normal');
   take('uv', 'uv');
   take('metres', 'uv');
-  take('wall', 'uv1');
   if (!flat.attributes.tint) take('color', 'color');
-  take('tint', 'color', (v) => Math.sqrt(v / 4)); // Godot keeps vertex colours between 0 and 1
-  if (flat.attributes.fade) {
-    const { array } = flat.attributes.fade;
-    out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(keep.flatMap((i) => [array[i], 0])), 2));
-    out.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(keep.flatMap(() => [0, 1, 0])), 3));
+  else {
+    // How far each corner is above the ground floor and below the eaves; and the building's own number with its colour.
+    const { position, tint, wall, base } = flat.attributes;
+    const [up, colour] = [new Float32Array(keep.length * 2), new Float32Array(keep.length * 4)];
+    keep.forEach((i, n) => {
+      up.set([position.getY(i) - base.getX(i), wall.getX(i) - position.getY(i)], n * 2);
+      for (let k = 0; k < 3; k++) colour[n * 4 + k] = Math.sqrt(tint.array[i * 3 + k] / 4); // Godot keeps vertex colours between 0 and 1
+      colour[n * 4 + 3] = (wall.getY(i) % 256) / 255;
+    });
+    out.setAttribute('uv1', new THREE.BufferAttribute(up, 2));
+    out.setAttribute('color', new THREE.BufferAttribute(colour, 4));
   }
   return mergeVertices(out, 1e-4);
 }
@@ -123,7 +144,7 @@ function plain(material, name) {
 
 const glb = async (object) => {
   object.updateMatrixWorld(true);
-  return base64(new Uint8Array(await new GLTFExporter().parseAsync(object, { binary: true, onlyVisible: false })));
+  return new Uint8Array(await new GLTFExporter().parseAsync(object, { binary: true, onlyVisible: false }));
 };
 
 /** Collects every mesh in a group into one for each name and square, called name~square. */
@@ -192,7 +213,7 @@ function suspectCar() {
 }
 
 /** Saves a car as file.glb, with the pictures of its window openings if it has any. */
-const exportCar = async (files, file, { object, names }) => {
+const exportCar = async (file, { object, names }) => {
   const root = new THREE.Group();
   root.name = 'Car';
   const shell = object.children[0].children.find((o) => o.isMesh);
@@ -217,7 +238,7 @@ const exportCar = async (files, file, { object, names }) => {
             const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
             material.onBeforeCompile(shader);
             for (const [key, { value }] of Object.entries(shader.uniforms)) {
-              if (value?.isTexture) windows[key] = value.image.toDataURL('image/png').split(',')[1];
+              if (value?.isTexture) windows[key] = value.image;
               else windows[key] = value.toArray();
             }
           }
@@ -240,9 +261,9 @@ const exportCar = async (files, file, { object, names }) => {
     hub.name = `Hub${i}`;
     hub.children[0].name = `Tyre${i}`;
   });
-  files[`${file}.glb`] = await glb(root);
+  await save(`${file}.glb`, await glb(root));
   if (!windows.sideWindow) return null;
-  for (const key of ['side', 'top', 'rear']) files[`window_${key}.png`] = windows[`${key}Window`];
+  for (const key of ['side', 'top', 'rear']) await save(`window_${key}.png`, await toBytes(windows[`${key}Window`]));
   return Object.fromEntries(['side', 'top', 'rear'].map((key) => [key, windows[`${key}Box`]]));
 };
 
@@ -261,121 +282,152 @@ function trafficCars() {
   return group;
 }
 
-/** Lines [ax, az, bx, bz] that keep cars out of the water, along the quays and the sides of bridges. */
-function railsFor({ water, roads }) {
-  const onRoad = (x, z, margin) => roads.some(({ points, width }) => points.some(([bx, bz], i) => {
-    if (!i) return false;
-    const [ax, az] = points[i - 1];
-    const reach = width / 2 + margin;
-    if (Math.min(ax, bx) - x > reach || x - Math.max(ax, bx) > reach || Math.min(az, bz) - z > reach || z - Math.max(az, bz) > reach) return false;
-    return closestOnSegment(x, z, ax, az, bx, bz).distance <= reach;
-  }));
-  const inWater = shapeFinder(water);
-  const rails = [];
-  /** Keeps the stretches of a line where wanted(x, z) is true. */
-  const along = ([ax, az], [bx, bz], wanted) => {
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
-    const at = (i) => [ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps];
-    let from = null;
-    for (let i = 0; i <= steps; i++) {
-      const good = i < steps && wanted(...at(i + 0.5));
-      if (good && from === null) from = i;
-      if (!good && from !== null) {
-        rails.push([...at(from), ...at(i)].map((v) => Math.round(v * 100) / 100));
-        from = null;
+/** Trees nobody has mapped: close together in the woods, and here and there in back gardens. */
+function wildTrees({ detail, bounds }, isClear) {
+  const out = [];
+  const scatter = (shapes, spacing, share, from, to, margin, seed) => {
+    const inside = shapeFinder(shapes);
+    let n = seed;
+    for (let x = bounds.minX + 6; x < bounds.maxX - 6; x += spacing) {
+      for (let z = bounds.minZ + 6; z < bounds.maxZ - 6; z += spacing) {
+        n++;
+        if (random(n) > share) continue;
+        const [px, pz] = [x + (random(n + 0.3) - 0.5) * spacing, z + (random(n + 0.6) - 0.5) * spacing];
+        if (inside(px, pz) && isClear(px, pz, margin)) out.push({ x: px, z: pz, size: from + (to - from) * random(n + 0.9) });
       }
     }
   };
-  for (const { outer, holes = [] } of water) {
-    for (const ring of [outer, ...holes]) ring.forEach((p, i) => along(p, ring[(i + 1) % ring.length], (x, z) => !onRoad(x, z, 1)));
-  }
-  for (const { points, width } of roads) {
-    points.slice(1).forEach(([bx, bz], i) => {
-      const [ax, az] = points[i];
-      const long = Math.hypot(bx - ax, bz - az) || 1;
-      for (const side of [-1, 1]) {
-        const [ox, oz] = [((bz - az) / long) * side * (width / 2 + 1), (-(bx - ax) / long) * side * (width / 2 + 1)];
-        along([ax + ox, az + oz], [bx + ox, bz + oz], (x, z) => inWater(x, z) && !onRoad(x, z, 0.9));
-      }
-    });
-  }
-  return rails;
+  scatter(detail.woods, 9, 0.9, 0.5, 0.95, 2.6, 1000);
+  scatter(detail.gardens, 19, 0.5, 0.26, 0.5, 3.2, 500000);
+  return out;
 }
 
-/** The whole map as a flat picture. `paint(ctx, line, fill)` draws it in metres. */
-function planOf({ minX, minZ, maxX, maxZ }, detail, paint) {
+/** Leaves for the far distance: a third as many, and larger. */
+function thinned(geometry) {
+  const { position } = geometry.attributes;
+  const keep = [];
+  for (let i = 0; i < position.count; i += 18) for (let k = 0; k < 6; k++) keep.push(i + k);
+  const out = new THREE.BufferGeometry();
+  for (const [name, { array, itemSize }] of Object.entries(geometry.attributes)) {
+    out.setAttribute(name, new THREE.BufferAttribute(new Float32Array(keep.flatMap((i) => [...array.subarray(i * itemSize, (i + 1) * itemSize)])), itemSize));
+  }
+  const p = out.attributes.position;
+  for (let i = 0; i < p.count; i += 6) {
+    const middle = [0, 1, 2].map((k) => (p.array[i * 3 + k] + p.array[(i + 2) * 3 + k]) / 2);
+    for (let c = i; c < i + 6; c++) for (let k = 0; k < 3; k++) p.array[c * 3 + k] = middle[k] + (p.array[c * 3 + k] - middle[k]) * 1.7;
+  }
+  return out;
+}
+
+/**
+ * Draws the whole map as flat pictures, a strip at a time because it is too large for one. `paint` draws it in
+ * metres; `visit(pixels, y, width, height)` gets each strip as it is done. Returns the size.
+ */
+function planOf({ minX, minZ, maxX, maxZ }, detail, paint, visit) {
+  const [width, height] = [Math.ceil((maxX - minX) * detail), Math.ceil((maxZ - minZ) * detail)];
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil((maxX - minX) * detail);
-  canvas.height = Math.ceil((maxZ - minZ) * detail);
-  const ctx = canvas.getContext('2d');
-  ctx.scale(detail, detail);
-  ctx.translate(-minX, -minZ);
+  canvas.width = width;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const line = (points) => points.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)));
-  const fill = (shapes, colour) => {
-    ctx.fillStyle = colour;
-    for (const { outer, holes = [] } of shapes) {
-      ctx.beginPath();
-      for (const ring of [outer, ...holes]) {
-        line(ring);
-        ctx.closePath();
+  for (let y = 0; y < height; y += canvas.height) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, canvas.height);
+    ctx.setTransform(detail, 0, 0, detail, -minX * detail, -minZ * detail - y);
+    const [top, bottom] = [minZ + y / detail, minZ + (y + canvas.height) / detail];
+    const seen = (points, more) => points.some((p) => p[1] > top - more) && points.some((p) => p[1] < bottom + more);
+    const fill = (shapes, colour) => {
+      ctx.fillStyle = colour;
+      for (const { outer, holes = [] } of shapes) {
+        if (!seen(outer, 1)) continue;
+        ctx.beginPath();
+        for (const ring of [outer, ...holes]) {
+          line(ring);
+          ctx.closePath();
+        }
+        ctx.fill('evenodd');
       }
-      ctx.fill('evenodd');
-    }
-  };
-  const stroke = (lines, colour, extra = 0) => {
-    ctx.strokeStyle = colour;
-    ctx.lineCap = ctx.lineJoin = 'round';
-    for (const { points, width } of lines) {
-      ctx.beginPath();
-      line(points);
-      ctx.lineWidth = width + extra;
-      ctx.stroke();
-    }
-  };
-  ctx.fillStyle = '#000';
-  ctx.fillRect(minX, minZ, maxX - minX, maxZ - minZ);
-  paint({ ctx, fill, stroke });
-  return canvas;
+    };
+    const stroke = (lines, colour, extra = 0) => {
+      ctx.strokeStyle = colour;
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (const { points, width: wide } of lines) {
+        if (wide + extra <= 0 || !seen(points, wide + extra)) continue;
+        ctx.beginPath();
+        line(points);
+        ctx.lineWidth = wide + extra;
+        ctx.stroke();
+      }
+    };
+    paint({ ctx, fill, stroke });
+    const rows = Math.min(canvas.height, height - y);
+    visit(ctx.getImageData(0, 0, width, rows).data, y, width, rows, canvas);
+  }
+  return { width, height };
 }
 
 const since = performance.now();
 const note = (what) => console.info(`${((performance.now() - since) / 1000).toFixed(1)} s: ${what}`);
 
 window.run = async () => {
-  const files = {};
-  const raw = {};
   const surfaces = { asphalt: ASPHALT, paving: PAVING, setts: SETTS, grass: GRASS, gravel: GRAVEL, slate: SLATE };
   FACADES.forEach(({ upper, ground }, i) => Object.assign(surfaces, { [`facade_${i}_upper`]: upper, [`facade_${i}_ground`]: ground }));
   const sizes = {};
   for (const [name, surface] of Object.entries(surfaces)) {
     const baked = bakeSurface(renderer, surface);
-    raw[`${name}_colour`] = readBack(baked.colour, true);
-    raw[`${name}_detail`] = readBack(baked.detail, false);
+    for (const [part, colour] of [['colour', true], ['detail', false]]) {
+      const { width, height, bytes } = readBack(baked[part], colour);
+      await save(`surfaces/${name}_${part}.png`, bytes, { width, height, channels: 4 });
+    }
     sizes[name] = surface.metres;
   }
 
   note('surfaces');
-  const map = await loadMap('harbourside');
+  const map = await loadMap('bristol');
+  map.attribution = { ...map.attribution, text: `${map.attribution.text}, Environment Agency` };
+  const heights = await (await fetch(groundFile)).arrayBuffer();
+  await save('ground.bin', heights);
+  const land = new Land(map, new Int16Array(heights));
+  map.decks = findDecks(map, land);
+  // The towers of the Suspension Bridge stand over the road; clifton.js makes them.
+  map.buildings = map.buildings.filter(({ name }) => !/^(Clifton|Leigh Woods) Tower$/.test(name ?? ''));
   for (const building of shipsIn(map)) building.ship = true;
-  const chase = new Chase(map);
-  const isClear = (x, z) => !chase.buildings.pushCircle(x, z, 0.3) && !chase.water.pushCircle(x, z, 0.3) && !chase.roads.contains(x, z, 0.4);
+  const roads = new RoadIndex(map.roads);
+  const walls = new Obstacles(map.buildings), wet = new Obstacles(map.water);
+  const isClear = (x, z, margin = 0.3) => !walls.pushCircle(x, z, margin) && !wet.pushCircle(x, z, 0.3) && !roads.near(x, z, margin + 0.1).length;
+  const pool = shapeFinder(map.water);
+  map.heightAt = (x, z) => land.at(x, z);
+  map.levelAt = (x, z) => (pool(x, z) ? map.water.find((w) => insideShape(x, z, w)).level : 6.4);
+  /** How high a thing stands: on a bridge if that is the road it belongs to, on the water, or on the ground. */
+  const standAt = (x, z) => {
+    const [road] = roads.near(x, z, 2.2);
+    const deck = road?.road.heights && land.decksAt(x, z).sort((a, b) => a.off - b.off)[0];
+    if (deck) return deck.y;
+    return pool(x, z) ? map.levelAt(x, z) : land.at(x, z);
+  };
+  // The ground floor is level with the ground on the higher side, and the walls go down to the lowest.
+  for (const building of map.buildings) {
+    if (building.ship) {
+      building.base = map.levelAt(...building.outer[0]);
+      continue;
+    }
+    const around = building.outer.flatMap(([ax, az], i) => {
+      const [bx, bz] = building.outer[(i + 1) % building.outer.length];
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 4);
+      return Array.from({ length: n }, (_, k) => land.at(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n));
+    }).sort((a, b) => a - b);
+    building.base = around[Math.floor(around.length * 0.7)];
+    building.footing = Math.max(0.1, building.base - around[0] + 0.3);
+  }
   const bays = carParkBays(map, isClear);
 
-  let layer = 0;
-  const layers = [];
-  const ground = createGround(renderer, map, bays);
-  const heights = new Map();
-  const groundParts = gather(ground, (mesh) => {
-    const y = mesh.position.y.toFixed(4);
-    if (!heights.has(y)) {
-      const key = mesh.material.isShaderMaterial ? 'contact' : mesh.material.customProgramCacheKey().replace(/[^a-z]/g, '') || 'paint';
-      heights.set(y, `ground_${String(layer++).padStart(2, '0')}_${key}${key === 'paint' && mesh.material.customProgramCacheKey().includes('0.31') ? 'yellow' : ''}`);
-      layers.push(heights.get(y));
-    }
-    return heights.get(y);
-  });
+  const sheets = layGround(map, land, bays, oldTown.bounds);
+  const ground = packSheets(sheets);
+  await save('ground_meshes.bin', ground.bytes);
+  note(`ground: ${ground.meshes.length} meshes, ${sheets.map((s) => `${s.name.slice(7)} ${Math.round([...s.tiles.values()].reduce((n, t) => n + t.index.length / 3000, 0))}k`).join(', ')}`);
 
-  note('ground');
   // Which texture each wall uses is found by painting a building set and reading its order.
   const facadeNames = [];
   const buildings = createBuildings(renderer, map.buildings);
@@ -386,6 +438,7 @@ window.run = async () => {
     if (/^facade-\d/.test(key)) facadeNames.push(key.split('-')[1]);
     return textures.get(mesh.material);
   });
+  await save('buildings.glb', await glb(buildingParts));
 
   note('buildings');
   const lampSet = createLamps(map, isClear);
@@ -395,14 +448,45 @@ window.run = async () => {
     mesh.name = ['lamp_post', 'lamp_head'][i];
     lampModel.add(mesh);
   });
+  const lamps = lampSet.lamps.map(({ x, z, armX, armZ }) => ({ x, y: standAt(x, z), z, armX, armZ, deck: 0 })).concat(deckLamps(map.decks));
 
   // Things standing about: record each set of copies.
   recorded.length = 0;
-  createTrees(treePlaces(map, isClear));
+  const trees = [...treePlaces(map, isClear), ...wildTrees(map, isClear)];
+  createTrees(trees);
   const treeCount = recorded.length;
+  for (const { levels } of recorded) {
+    const [, far] = levels;
+    levels.push({ until: 1100, parts: [{ ...far.parts[1], geometry: thinned(far.parts[1].geometry) }] });
+    far.until = 210;
+  }
+  note('trees');
   createProps(map, isClear);
-  const landmarks = gather(createLandmarks(map).group, (mesh) => `landmark_${mesh.material.uuid.slice(0, 8)}`);
-  const signs = gather(createSigns(renderer, map), () => 'signs');
+  note('props');
+  const bridges = buildBridges(map, land, map.decks);
+  const sights = createLandmarks(map).group;
+  const barriers = buildBarriers(map, land, roads);
+  sights.add(bridges.group, barriers.group, buildClifton(map, land, map.decks));
+  const landmarks = gather(sights, (mesh) => {
+    const { masonry, flood = 0 } = mesh.material.userData;
+    if (masonry) {
+      // Rough stone is drawn by a shader of its own, which takes the colour from the corners.
+      const { r, g, b } = mesh.material.color;
+      const n = mesh.geometry.attributes.position.count;
+      mesh.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, () => [Math.sqrt(r), Math.sqrt(g), Math.sqrt(b), flood]).flat()), 4));
+      return 'masonry';
+    }
+    return `landmark_${mesh.material.uuid.slice(0, 8)}`;
+  });
+  note('landmarks');
+  await save('landmarks.glb', await glb(landmarks));
+  await save('signs.glb', await glb(gather(createSigns(renderer, map), () => 'signs')));
+  note('signs');
+  await save('lamp.glb', await glb(lampModel));
+  await save('traffic.glb', await glb(trafficCars()));
+  const windowBoxes = await exportCar('police', policeCar());
+  await exportCar('suspect', suspectCar());
+
   const models = new THREE.Group();
   const places = [];
   // The traffic lights' own lamps are the six sets seen from 420 m: red, amber and green for two groups of streets.
@@ -423,71 +507,113 @@ window.run = async () => {
     });
     places.push({
       set: i, tree: i < treeCount, signal, levels: levels.map((l) => l.until),
-      at: mine.map(({ x, y = 0, z, turn = 0, size = 1, colour }) => ({ x, y, z, turn, size, colour })),
+      at: mine.map(({ x, y = 0, z, turn = 0, size = 1, colour }) => ({ x, y: y + standAt(x, z), z, turn, size, colour })),
     });
   });
+  await save('models.glb', await glb(models));
 
   note('models');
-  const { grass, pathAreas, planting, paths } = map.detail;
-  // Where grass blades grow: white on black.
-  const lawnPlan = planOf(map.bounds, LAWN_DETAIL, ({ fill, stroke }) => {
+  const { grass, gardens, pathAreas, planting, paths } = map.detail;
+  const streets = map.roads.filter((r) => r.cars !== 'none' && r.class !== 'service');
+  // Where grass blades grow, one bit for each place.
+  const lawnSize = [Math.ceil((map.bounds.maxX - map.bounds.minX) * LAWN_DETAIL), Math.ceil((map.bounds.maxZ - map.bounds.minZ) * LAWN_DETAIL)];
+  const lawn = new Uint8Array(Math.ceil((lawnSize[0] * lawnSize[1]) / 8));
+  planOf(map.bounds, LAWN_DETAIL, ({ fill, stroke }) => {
+    fill(gardens, '#fff');
+    stroke(streets, '#000', 4.8);
     fill(grass, '#fff');
-    fill([...pathAreas, ...planting, ...map.buildings, ...map.water], '#000');
+    fill([...pathAreas, ...planting, ...map.detail.carParks, ...map.buildings, ...map.water], '#000');
     stroke(paths, '#000');
-    stroke(map.roads, '#000', 0.8);
+    stroke(map.roads.filter((r) => !r.heights), '#000', 0.8);
+  }, (pixels, y, width, rows) => {
+    for (let i = 0; i < width * rows; i++) if (pixels[i * 4] > 152) lawn[(y * width + i) >> 3] |= 1 << ((y * width + i) & 7);
   });
-  const lawn = new Uint8Array(lawnPlan.width * lawnPlan.height);
-  const pixels = lawnPlan.getContext('2d').getImageData(0, 0, lawnPlan.width, lawnPlan.height).data;
-  for (let i = 0; i < lawn.length; i++) lawn[i] = pixels[i * 4];
+  await save('lawn.bin', lawn);
   // The small map on the screen.
-  const minimap = planOf(map.bounds, PLAN_DETAIL, ({ ctx, fill, stroke }) => {
+  const small = document.createElement('canvas');
+  [small.width, small.height] = [Math.ceil((map.bounds.maxX - map.bounds.minX) * PLAN_DETAIL), Math.ceil((map.bounds.maxZ - map.bounds.minZ) * PLAN_DETAIL)];
+  planOf(map.bounds, PLAN_DETAIL, ({ ctx, fill, stroke }) => {
     ctx.fillStyle = '#2c3530';
-    ctx.fillRect(-2000, -2000, 4000, 4000);
-    fill(grass, '#34463a');
+    ctx.fillRect(-9000, -9000, 18000, 18000);
+    fill([...grass, ...gardens], '#34463a');
+    fill(map.detail.woods, '#2b4031');
     fill(map.water, '#3f7f9f');
     fill(map.buildings, '#59645d');
     stroke(map.roads.filter((r) => r.cars === 'none'), '#8d8f86');
     stroke(map.roads.filter((r) => r.cars !== 'none'), '#d9d6c8');
-  });
-  files['minimap.png'] = minimap.toDataURL('image/png').split(',')[1];
+  }, (_pixels, y, _width, _rows, canvas) => small.getContext('2d').drawImage(canvas, 0, y));
+  await save('minimap.png', await toBytes(small));
 
-  note('lawn');
-  files['ground.glb'] = await glb(groundParts);
-  files['buildings.glb'] = await glb(buildingParts);
-  files['landmarks.glb'] = await glb(landmarks);
-  files['signs.glb'] = await glb(signs);
-  files['lamp.glb'] = await glb(lampModel);
-  files['models.glb'] = await glb(models);
-  files['traffic.glb'] = await glb(trafficCars());
-  const windowBoxes = await exportCar(files, 'police', policeCar());
-  await exportCar(files, 'suspect', suspectCar());
-
-  note('files');
+  note('plans');
   const parked = parkedCars(bays);
-  const clearOfRoads = ({ x, z }) => !chase.roads.contains(x, z, 0.5);
-  const walks = findWalks(map, { lamps: lampSet.lamps, solids: solidPlaces(map), parked, planOf });
+  const clearOfRoads = ({ x, z }) => !roads.near(x, z, 0.5).length;
+  const solids = [...solidPlaces({ detail: { trees: [], guessedTrees: [] } }), ...trees.map(({ x, z, size }) => ({ x, z, radius: 0.2 + 0.2 * size }))];
+  const walks = findWalks(map, { land, roads, lamps, solids: solids.concat(solidPlaces(map)), parked, planOf });
   note('walks');
-  const street = {
+  // Junctions that are on a bridge have a height; the rest are on the ground.
+  const nodeHeights = map.nodes.map(() => null);
+  for (const { heights: ys, from, to } of map.roads) if (ys) [nodeHeights[from], nodeHeights[to]] = [ys[0], ys.at(-1)];
+  const round = (v) => Math.round(v * 100) / 100;
+  // What only tools/build_street.gd needs.
+  await save('build.json', JSON.stringify({
+    sizes, meshes: ground.meshes, places,
+    // Plain walls that hide what is behind them: [bottom, top, x, z, x, z, ...].
+    houses: map.buildings.filter(({ ship, height, outer }) => !ship && height > 4 && outer.length < 40).map(({ outer, base, footing, height, guessed }) => (
+      [base - footing, base + height - (guessed?.includes('height') ? 1.9 : 0.6), ...outer.flat()].map(round))),
+    lamps: lamps.map(({ x, y, z, armX, armZ }) => [x, y, z, Math.atan2(-armZ, armX)].map(round)),
+    parked: parked.map(({ x, z, turn, kind, id }) => {
+      const [nx, ny, nz] = land.normal(x, z);
+      return { x, y: land.at(x, z), z, nx, ny, nz, turn, kind, colour: paintFor(kind, id) };
+    }),
+  }));
+  // What the game reads.
+  await save('street.json', JSON.stringify({
     attribution: map.attribution,
     bounds: map.bounds,
-    start: chase.roads.startNear(...START),
-    layers,
-    sizes,
-    lawn: { width: lawnPlan.width, height: lawnPlan.height, detail: LAWN_DETAIL },
+    start: new RoadNetwork(map).startNear(...START),
+    ground: { step: land.step, across: land.across, down: land.down, metres: map.ground.metres },
+    decks: map.decks.map(({ points, heights: ys, width }) => ({ points: points.map((p) => p.map(round)), heights: ys.map(round), width })),
+    lawn: { width: lawnSize[0], height: lawnSize[1], detail: LAWN_DETAIL },
     windowBoxes,
-    lamps: lampSet.lamps.map(({ x, z, armX, armZ }) => ({ x, z, armX, armZ })),
-    places,
-    parked: parked.map(({ x, z, turn, kind, id }) => ({ x, z, turn, kind, colour: paintFor(kind, id) })),
+    lamps: lamps.map(({ x, y, z, armX, armZ, deck }) => [...[x, y, z, armX, armZ].map(round), deck]),
     paints: Object.fromEntries(KINDS.map((kind) => [kind, Array.from({ length: 24 }, (_, id) => paintFor(kind, id))])),
-    nodes: map.nodes.map(({ x, z }) => [x, z]),
-    roads: map.roads.map(({ name, class: kind, from, to, points, width, cars, oneway, speedMph }) => ({ name, class: kind, from, to, points, width, cars, oneway: Boolean(oneway), speedMph: speedMph ?? 20 })),
+    nodes: map.nodes.map(({ x, z }, id) => (nodeHeights[id] === null ? [x, z] : [x, z, nodeHeights[id]])),
+    roads: map.roads.map(({ name, class: kind, from, to, points, heights: ys, width, cars, oneway, speedMph }) => ({ name, class: kind, from, to, points, heights: ys, width, cars, oneway: Boolean(oneway), speedMph: speedMph ?? 20 })),
     signals: findLights(map).map(({ x, z }) => [x, z]),
-    water: map.water,
-    walls: map.buildings.map(({ outer, holes }) => ({ outer, holes })),
-    rails: railsFor(map),
-    solids: solidPlaces(map).filter(clearOfRoads).map(({ x, z, radius }) => [x, z, radius]),
+    water: map.water.map(({ outer, holes, level }) => ({ outer, holes, level })),
+    walls: map.buildings.flatMap(wallsOf),
+    rails: barriers.rails.map((r) => [...r.map(round), 0]).concat(bridges.rails.map((r) => r.map(round))),
+    solids: solids.filter(clearOfRoads).map(({ x, z, radius }) => [x, z, radius].map(round)),
     walks,
-    parkedSolid: parked.filter(clearOfRoads).map(({ x, z, turn }) => [x, z, turn]),
-  };
-  return { files, raw, lawn: base64(lawn), street };
+    parkedSolid: parked.filter(clearOfRoads).map(({ x, z, turn }) => [x, z, turn].map(round)),
+  }));
+  note('done');
 };
+
+/** What stops a car at a building: its outline, or the shapes drawn in place of that. */
+function wallsOf(building, index) {
+  const { outer, holes } = building;
+  const drawn = dress(building, index, 0);
+  if (!drawn.length || drawn.some((shape) => shape.outer === outer)) return [{ outer, holes }];
+  return drawn.map((shape) => ({ outer: shape.outer, holes: shape.holes ?? [] }));
+}
+
+/** Lamps along the bridges, by turns on each side. */
+function deckLamps(decks) {
+  const out = [];
+  for (const { points, heights, width, footbridge, name } of decks) {
+    if (footbridge || name === SUSPENSION) continue;
+    let next = 14, side = 1;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1], [bx, bz] = points[i];
+      const long = Math.hypot(bx - ax, bz - az);
+      for (; next < long; next += 27, side = -side) {
+        const t = next / long, off = width / 2 + 1.2;
+        const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
+        out.push({ x: ax + ux * next - uz * side * off, y: heights[i - 1] + (heights[i] - heights[i - 1]) * t, z: az + uz * next + ux * side * off, armX: uz * side, armZ: -ux * side, deck: 1 });
+      }
+      next -= long;
+    }
+  }
+  return out;
+}

@@ -40,6 +40,15 @@ class Pieces {
     this.metres = [];
     this.tint = [];
     this.wall = [];
+    this.base = [];
+  }
+  /** Lifts everything added since `from`, a number of corners, to stand on the ground at `height`. */
+  lift(from, height) {
+    for (let i = from; i < this.position.length / 3; i++) {
+      this.position[i * 3 + 1] += height;
+      this.wall[i * 2] += height;
+      this.base[i] = height;
+    }
   }
   triangle(points, normal, metres, tint, wall) {
     points.forEach((p, i) => {
@@ -61,6 +70,7 @@ class Pieces {
     geometry.setAttribute('metres', new THREE.Float32BufferAttribute(this.metres, 2));
     geometry.setAttribute('tint', new THREE.Float32BufferAttribute(this.tint, 3));
     geometry.setAttribute('wall', new THREE.Float32BufferAttribute(this.wall, 2));
+    geometry.setAttribute('base', new THREE.Float32BufferAttribute(this.base, 1));
     return geometry;
   }
 }
@@ -72,10 +82,10 @@ const slopeNormal = (a, b, c) => {
   return n;
 };
 
-function addWalls(ring, height, tint, seed, upper, ground, tall) {
+/** `footing` is how far the walls go down below the ground floor: on a hill, to the lowest ground around. */
+function addWalls(ring, height, tint, seed, upper, ground, tall, footing = 0.1) {
   const floors = Math.max(0, Math.round((height - GROUND_FLOOR) / 3.1));
   const wall = [height, seed];
-  const footing = 0.1; // below ground, so that no sky shows under distant walls
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -92,13 +102,16 @@ function addWalls(ring, height, tint, seed, upper, ground, tall) {
         tint,
         wall,
       );
+    const deep = footing > 0.1;
+    if (deep) strip(tall ? upper : ground, -footing, 0, -footing, 0);
+    const foot = deep ? 0 : footing; // a little below ground, so that no sky shows under distant walls
     if (tall) {
       // One row of tall windows fills the wall from bottom to top.
-      strip(upper, -footing, height, (-footing / height) * GOTHIC_WALL, GOTHIC_WALL * 0.998);
+      strip(upper, -foot, height, (-foot / height) * GOTHIC_WALL, GOTHIC_WALL * 0.998);
       return;
     }
     const split = floors ? Math.min(GROUND_FLOOR, height) : height;
-    strip(ground, -footing, split, (-footing / split) * STOREY, STOREY * 0.995);
+    strip(ground, -foot, split, (-foot / split) * STOREY, STOREY * 0.995);
     if (floors) strip(upper, split, height, 0, floors * STOREY);
   });
 }
@@ -111,6 +124,60 @@ function addFlatRoof(rings, height, roofs) {
     if (slopeNormal(...points).y < 0) points.reverse();
     roofs.triangle(points, [0, 1, 0], points.map((p) => [p[0], p[2]]), [0.62, 0.6, 0.58], [height, 0]);
   }
+}
+
+/** A ring moved inwards by `by` metres, or null where the shape is too narrow for that. */
+function inset(ring, by) {
+  const lines = ring.map((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [nx, nz] = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long];
+    return { x: a[0] + nx * by, z: a[1] + nz * by, ux: (b[0] - a[0]) / long, uz: (b[1] - a[1]) / long };
+  });
+  const out = lines.map((q, i) => {
+    const p = lines[(i + lines.length - 1) % lines.length];
+    const cross = p.ux * q.uz - p.uz * q.ux;
+    if (Math.abs(cross) < 0.05) return null;
+    const t = ((q.x - p.x) * q.uz - (q.z - p.z) * q.ux) / cross;
+    return [p.x + p.ux * t, p.z + p.uz * t];
+  });
+  if (out.some((p) => !p)) return null;
+  // Every side must still run the same way as before.
+  const kept = out.every((a, i) => {
+    const b = out[(i + 1) % out.length];
+    return (b[0] - a[0]) * lines[i].ux + (b[1] - a[1]) * lines[i].uz > 0.15;
+  });
+  return kept ? out : null;
+}
+
+/** Slates rising from every wall to a flat top, for houses that are not plain rectangles. Returns whether it fits. */
+function addHippedRoof(ring, height, tint, seed, roofs, upper) {
+  const by = [3.2, 2.4, 1.6, 1].find((d) => inset(ring, d));
+  if (!by) return false;
+  const top = inset(ring, by);
+  const rise = by * 0.75;
+  ring.forEach((a, i) => {
+    const n = (i + 1) % ring.length;
+    const b = ring[n];
+    const corners = [[b[0], height, b[1]], [a[0], height, a[1]], [top[i][0], height + rise, top[i][1]], [top[n][0], height + rise, top[n][1]]];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const normal = slopeNormal(corners[0], corners[1], corners[2]);
+    if (normal.y < 0) normal.negate();
+    roofs.quad(corners, normal.toArray(), [[0, 0], [long, 0], [long - by, by * 1.25], [by, by * 1.25]], [1, 1, 1], [height, 0]);
+  });
+  addFlatRoof([top], height + rise + 0.5, roofs);
+  // A chimney stack on the longest wall.
+  const far = ring.reduce((best, a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return long > best.long ? { a, b, long } : best;
+  }, { long: 0 });
+  const [ux, uz] = [(far.b[0] - far.a[0]) / far.long, (far.b[1] - far.a[1]) / far.long];
+  const along = far.long * (0.25 + 0.5 * random(seed + 5));
+  const [cx, cz] = [far.a[0] + ux * along - uz * 0.7, far.a[1] + uz * along + ux * 0.7];
+  addBox(upper, [cx, cz], [ux, uz], [0.8, 0.34], height - 0.2, height + rise + 1.5, tint, seed);
+  for (const side of [-0.5, 0, 0.5]) addBox(roofs, [cx + ux * side, cz + uz * side], [ux, uz], [0.1, 0.1], height + rise + 1.5, height + rise + 1.9, [3.2, 1.5, 0.9], seed);
+  return true;
 }
 
 function addPitchedRoof(ring, height, tint, seed, roofs, upper, church) {
@@ -282,12 +349,15 @@ export function createBuildings(renderer, buildings) {
       const rings = [tidy(outer, false), ...holes.map((hole) => tidy(hole, true))].filter((r) => r.length > 2);
       if (!rings.length) continue;
       const { upper, ground } = styles[style];
-      for (const ring of rings) addWalls(ring, height, tint, seed, upper, ground, style === GOTHIC);
+      const { base = 0, footing } = building; // on hilly maps
+      const from = [upper, ground, roofs].map((pieces) => pieces.position.length / 3);
+      for (const ring of rings) addWalls(ring, height, tint, seed, upper, ground, style === GOTHIC, footing);
       const simple = rings.length === 1 && rings[0].length === 4;
-      const small = area < 260 && area > 18 && style !== CONCRETE && style !== GLASS && roof !== 'flat';
+      const small = area < (building.base === undefined ? 260 : 420) && area > 18 && style !== CONCRETE && style !== GLASS && roof !== 'flat';
       if (simple && roof !== 'parapet' && (small || roof === 'gabled')) addPitchedRoof(rings[0], height, tint, seed, roofs, upper, style === GOTHIC);
-      else addFlatRoof(rings, height, roofs);
+      else if (building.base === undefined || !small || rings.length > 1 || roof === 'parapet' || !addHippedRoof(rings[0], height, tint, seed, roofs, upper)) addFlatRoof(rings, height, roofs);
       if (roof === 'parapet' && height > 25) addPinnacles(rings[0], height, tint, seed, upper);
+      [upper, ground, roofs].forEach((pieces, i) => pieces.lift(from[i], base));
     }
   });
 

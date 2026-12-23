@@ -77,7 +77,7 @@ func start(player: CarState) -> void:
 
 
 func _measure(player: CarState) -> void:
-	distance = suspect.pos.distance_to(player.pos)
+	distance = Vector2(suspect.pos.distance_to(player.pos), suspect.y - player.y).length()
 	visible = distance < CLOSE_DISTANCE or (distance < SIGHT_DISTANCE and clear_view.call(player.pos, suspect.pos))
 	if visible:
 		last_seen = suspect.pos

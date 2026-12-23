@@ -30,7 +30,7 @@ func set_up(street: Dictionary, the_chase: Chase) -> void:
 			var box := Rect2(line[0], Vector2.ZERO)
 			for p in line:
 				box = box.expand(p)
-			streets.append({"name": road.name, "line": line, "box": box.grow(STREET_REACH)})
+			streets.append({"name": road.name, "high": road.get("heights") != null, "line": line, "box": box.grow(STREET_REACH)})
 	$Credit.text = street.attribution.text
 	$Credit.uri = street.attribution.url
 	map_look.shader = load("res://shaders/minimap.gdshader")
@@ -58,16 +58,17 @@ func update(car: CarState, time: float) -> void:
 	look.bg_color = Color(0.11, 0.42, 0.23, 0.9) if chase.phase == Chase.Phase.CAUGHT else Color(0.6, 0.2, 0.07, 0.9) if chase.phase == Chase.Phase.ESCAPED else DARK
 	if time > next_look:
 		next_look = time + 0.3
-		var name := street_at(car.pos)
+		var name := street_at(car.pos, car.high)
 		if name: # between streets, keep the last name on screen
 			$Street.text = name
 
 
-func street_at(at: Vector2) -> String:
+## `high` is true for somebody on a bridge.
+func street_at(at: Vector2, high := false) -> String:
 	var best := STREET_REACH
 	var name := ""
 	for street in streets:
-		if not street.box.has_point(at):
+		if not street.box.has_point(at) or (high and not street.high):
 			continue
 		for i in range(1, street.line.size()):
 			var d := Geometry2D.get_closest_point_to_segment(at, street.line[i - 1], street.line[i]).distance_to(at)

@@ -4,6 +4,8 @@ class_name RoadNetwork
 
 var nodes := PackedVector2Array()
 var links: Array[PackedInt32Array] = []
+## The heights of those nodes that are on a bridge.
+var heights: Dictionary[int, float] = {}
 var starts := PackedInt32Array() # each straight goes from starts[i] to ends[i]
 var ends := PackedInt32Array()
 var widths := PackedFloat32Array()
@@ -14,6 +16,8 @@ var on_loop: Array[bool] = []
 
 func _init(street: Dictionary) -> void:
 	for at: Array in street.nodes:
+		if at.size() > 2:
+			heights[nodes.size()] = at[2]
 		nodes.append(Vector2(at[0], at[1]))
 	for road: Dictionary in street.roads:
 		var a := int(road.from)
@@ -21,6 +25,8 @@ func _init(street: Dictionary) -> void:
 			var b := int(road.to)
 			if i < road.points.size() - 1:
 				b = nodes.size()
+				if road.get("heights"):
+					heights[b] = road.heights[i]
 				nodes.append(Vector2(road.points[i][0], road.points[i][1]))
 			starts.append(a)
 			ends.append(b)
@@ -33,6 +39,10 @@ func _init(street: Dictionary) -> void:
 			links[starts[i]].append(ends[i])
 			links[ends[i]].append(starts[i])
 	_find_loops(_largest_network())
+
+
+func height_at(node: int) -> float:
+	return heights[node] if heights.has(node) else Terrain.ground(nodes[node])
 
 
 # Cutting a map out of a city leaves some roads joined to nothing else.

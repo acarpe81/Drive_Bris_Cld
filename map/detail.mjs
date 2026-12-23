@@ -1,15 +1,15 @@
 // Adds what stands between the buildings: grass, trees, paths, lamps, benches, and better building
-// heights. npm run map:detail -- <folder of Overture Maps .geojson files>. See map/README.md.
+// heights. npm run map:detail -- <folder of Overture Maps .geojson files> [area file]. See map/README.md.
 import { readFile, writeFile } from 'node:fs/promises';
 import { pointInRing, projector, ringArea } from './convert.mjs';
 
-const [folder] = process.argv.slice(2);
+const [folder, areaFile = 'area.json'] = process.argv.slice(2);
 if (!folder) {
   console.error('Usage: npm run map:detail -- <folder>. See map/README.md for the downloads.');
   process.exit(1);
 }
 const here = (path) => new URL(path, import.meta.url);
-const area = JSON.parse(await readFile(here('area.json'), 'utf8'));
+const area = JSON.parse(await readFile(here(areaFile), 'utf8'));
 const map = JSON.parse(await readFile(here(`data/${area.id}.json`), 'utf8'));
 const { project, bounds } = projector(area);
 const read = async (type) => JSON.parse(await readFile(`${folder}/${type}.geojson`, 'utf8')).features;
@@ -49,7 +49,13 @@ const [land, landUse, things, segments, buildings, parts] = await Promise.all(
   ['land', 'land_use', 'infrastructure', 'segment', 'building', 'building_part'].map(read),
 );
 
-const grass = [...shapesIn(land, 'grass', 'wood'), ...shapesIn(landUse, 'grass', 'park', 'garden', 'grave_yard', 'cemetery')];
+const woods = shapesIn(land, 'wood', 'forest');
+const grass = [
+  ...shapesIn(land, 'grass', 'wood', 'forest', 'grassland'),
+  ...shapesIn(landUse, 'grass', 'park', 'garden', 'grave_yard', 'cemetery', 'recreation_ground', 'pitch', 'meadow', 'allotments', 'golf_course', 'nature_reserve'),
+];
+// The plots that houses stand on: their gardens are what is left between the streets and the walls.
+const gardens = shapesIn(landUse, 'residential');
 const planting = [...shapesIn(land, 'scrub', 'shrubbery'), ...shapesIn(landUse, 'flowerbed'), ...shapesIn(things, 'hedge')];
 const inside = (p, shapes) => shapes.some(({ outer, holes }) => pointInRing(p, outer) && !holes.some((h) => pointInRing(p, h)));
 // Pedestrian areas that lie in a park are its paths. Elsewhere the ground is paved anyway.
@@ -83,7 +89,11 @@ for (const { geometry, properties: p } of segments) {
 
 // Only some of Queen Square's trees are in OpenStreetMap. The real square is lined with plane trees,
 // so the gaps in the rows are filled in, and listed apart because their places are guesses.
-const trees = pointsOf(land, 'tree');
+const rows = land
+  .filter((f) => f.properties.class === 'tree_row' && f.geometry.type === 'LineString')
+  .flatMap((f) => spaced(f.geometry.coordinates.map(at), 9))
+  .filter(inBounds);
+const trees = sorted([...pointsOf(land, 'tree'), ...rows]);
 const guessedTrees = [];
 const square = landUse.find((f) => f.properties.names?.primary === 'Queen Square' && f.properties.class === 'park');
 if (square) {
@@ -105,6 +115,18 @@ if (square) {
       }
     });
   }
+}
+/** Places every so many metres along a line. */
+function spaced(points, gap) {
+  const out = [];
+  let next = 0;
+  points.slice(1).forEach((b, i) => {
+    const a = points[i];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (; next < long; next += gap) out.push([a[0] + ((b[0] - a[0]) * next) / long, a[1] + ((b[1] - a[1]) * next) / long].map(round));
+    next -= long;
+  });
+  return out;
 }
 function toSegment([x, z], [ax, az], [bx, bz]) {
   const [dx, dz] = [bx - ax, bz - az];
@@ -141,6 +163,8 @@ const detail = {
   version: 1,
   attribution: { text: '© OpenStreetMap contributors, Overture Maps Foundation', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL-1.0' },
   grass,
+  woods,
+  gardens,
   planting,
   pathAreas,
   paths: paths.sort((a, b) => a.points[0][0] - b.points[0][0]),

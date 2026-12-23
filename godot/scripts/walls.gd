@@ -4,9 +4,10 @@ extends StaticBody3D
 ## whether one place can be seen from another looks only at the houses.
 
 const HOUSES := 1
-const RAILS := 2 # along the water and round the edge of the map; nobody sees these
+const RAILS := 2 # along the water, cliffs and the edge of the map; tools/export/barriers.js draws something at each
 const THINGS := 4 # trees, the statue and parked cars
 const LAMPS := 8 # only the player hits lamp posts
+const BRIDGES := 16 # the sides of bridges, for those on them
 
 
 ## Makes the bodies under `parent` from street.json.
@@ -19,8 +20,14 @@ static func build(street: Dictionary, parent: Node) -> void:
 	_solid(parent, "Houses", HOUSES, faces)
 
 	faces = PackedVector3Array()
+	var sides := PackedVector3Array()
 	for rail: Array in street.rails:
-		_upright(faces, [rail[0], rail[1]], [rail[2], rail[3]])
+		# 0 is on the ground, 1 is on a bridge high above it, and 2 is on one not far above it.
+		if rail[4] != 1:
+			_upright(faces, [rail[0], rail[1]], [rail[2], rail[3]])
+		if rail[4] != 0:
+			_upright(sides, [rail[0], rail[1]], [rail[2], rail[3]])
+	_solid(parent, "Bridges", BRIDGES, sides)
 	var b: Dictionary = street.bounds
 	var corners := [[b.minX, b.minZ], [b.maxX, b.minZ], [b.maxX, b.maxZ], [b.minX, b.maxZ]]
 	for i in 4:
@@ -37,8 +44,14 @@ static func build(street: Dictionary, parent: Node) -> void:
 
 	var lamps := _solid(parent, "LampPosts", LAMPS)
 	var post := _post(0.1)
-	for lamp: Dictionary in street.lamps:
-		_add(lamps, post, Transform3D(Basis.IDENTITY, Vector3(lamp.x, 2, lamp.z)))
+	for lamp: Array in street.lamps:
+		if lamp[5] == 0: # those on bridges stand behind the parapet
+			_add(lamps, post, Transform3D(Basis.IDENTITY, Vector3(lamp[0], 2, lamp[2])))
+
+
+## The layers that stop a car: high on a bridge, only its sides do.
+static func facing(car: CarState, layers: int) -> int:
+	return BRIDGES if car.high else layers
 
 
 static func _upright(faces: PackedVector3Array, a: Array, b: Array) -> void:

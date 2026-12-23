@@ -85,6 +85,7 @@ func _add_lane(road: Dictionary, from: int, to: int, line: PackedVector2Array, l
 	points.reverse()
 	points = _trim(points, cut)
 	points.reverse()
+	var ys: Array = road.get("heights", []) if road.get("heights") else []
 	var group := light_group(CarState.heading_to(points[0], points[-1]))
 	var found: Array[Array] = [] # index in the points, place
 	for light: Array in lights:
@@ -107,7 +108,8 @@ func _add_lane(road: Dictionary, from: int, to: int, line: PackedVector2Array, l
 		points.insert(stop[0], stop[1])
 		stops.insert(stop[0], group)
 	lanes.append({
-		"from": from, "to": to, "points": points, "stops": stops, "long": long, "off": off, "width": float(road.width),
+		"from": from, "to": to, "points": points, "stops": stops, "long": long, "off": off,
+		"rise": Vector2(ys[0], ys[-1]) if ys else Vector2.INF, "width": float(road.width),
 		"big": road.class in BIG_ROADS, "speed": minf(road.speedMph, 30) * 0.44704,
 	})
 
@@ -174,6 +176,10 @@ func _spawn(player: CarState, anywhere: bool) -> TrafficCar:
 		car.manner = chance.randf_range(0.85, 1.15)
 		_extend(car)
 		car.follow_path()
+		# On a bridge, start on it and not on the ground below.
+		var rise: Vector2 = lane.rise
+		car.y = lerpf(rise.x, rise.y, 0.5) if rise.is_finite() else Terrain.ground(car.pos)
+		Terrain.settle(car)
 		return car
 	return null
 
@@ -240,7 +246,7 @@ func _limit(car: TrafficCar, others: Array[CarState], give_way: bool) -> float:
 	car.held = false
 	for other in others:
 		var to := other.pos - car.pos
-		if to.length_squared() > 1100 or other == car:
+		if to.length_squared() > 1100 or other == car or absf(other.y - car.y) > Terrain.APART:
 			continue
 		var ahead := to.dot(forward)
 		if ahead < 0 or ahead > 32:
@@ -275,6 +281,8 @@ func _limit(car: TrafficCar, others: Array[CarState], give_way: bool) -> float:
 
 
 static func _must_give_way(car: TrafficCar, to: CarState) -> bool:
+	if absf(car.y - to.y) > Terrain.APART * 2:
+		return false
 	var between := car.pos - to.pos
 	# Once it has gone past, carry on.
 	return between.length() <= HEAR_SIREN and between.dot(CarState.facing(to.heading)) > -5
@@ -302,6 +310,8 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 		else:
 			car.pos += car.velocity * dt
 			car.heading += car.spin * dt
+		if i % TURNS == turn or car.loose > 0:
+			Terrain.settle(car)
 		_bump(car, player)
 		if suspect and _bump(car, suspect):
 			suspect.read_velocity()

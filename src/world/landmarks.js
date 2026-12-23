@@ -293,12 +293,12 @@ function footbridges(add, { detail, water, bounds }) {
 }
 
 /** Floating pontoons. */
-function piers(add, { detail }) {
+function piers(add, { detail, levelAt }) {
   const slabs = detail.piers.map(({ outer, holes }) => {
     const ring = (points) => points.map(([x, z]) => new THREE.Vector2(x, -z));
     const shape = new THREE.Shape(ring(outer));
     shape.holes = holes.map((hole) => new THREE.Path(ring(hole)));
-    return new THREE.ExtrudeGeometry(shape, { depth: 0.35, bevelEnabled: false }).rotateX(-Math.PI / 2);
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.35, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, levelAt?.(...outer[0]) ?? 0, 0);
   });
   if (slabs.length) add(join(slabs), paint(0x3d362c, 0.8));
 }
@@ -401,7 +401,10 @@ function moorings({ water, roads, detail, buildings }) {
 
 export function createLandmarks(map) {
   const group = new THREE.Group();
-  const add = (geometry, material) => {
+  const ground = map.heightAt ?? (() => 0); // hilly maps say how high the ground and the water are
+  const levelAt = map.levelAt ?? (() => 0);
+  const lifted = (y) => (geometry, material) => {
+    geometry.translate(0, y, 0);
     const mesh = new THREE.Mesh(geometry, material);
     geometry.computeBoundingSphere();
     mesh.userData.tile = true; // hidden when far away
@@ -410,14 +413,14 @@ export function createLandmarks(map) {
     group.add(mesh);
   };
   const named = new Set(['way/48859354', 'way/73537773', 'way/90958156']);
-  for (const building of map.buildings) if (building.ship && !named.has(building.osm)) ship(add, building);
+  for (const building of map.buildings) if (building.ship && !named.has(building.osm)) ship(lifted(levelAt(...building.outer[0])), building);
   const outline = (osm) => map.buildings.find((b) => b.osm === osm)?.outer;
-  for (const [osm, build] of [['way/48859354', greatBritain], ['way/73537773', matthew], ['way/90958156', thekla], ['relation/2623669', globe], ['way/15718953', spire], ['way/22751075', cabotTower], ['way/397358060', perosBridge], ['way/397358060', statue]]) {
+  for (const [osm, build, place] of [['way/48859354', greatBritain], ['way/73537773', matthew], ['way/90958156', thekla], ['relation/2623669', globe, [12.4, 47.1]], ['way/15718953', spire, REDCLIFFE.tower], ['way/22751075', cabotTower, [-404.5, -392.8]], ['way/397358060', perosBridge, [194, 35]], ['way/397358060', statue, KING_WILLIAM]]) {
     const ring = outline(osm);
-    if (ring) build(add, ring);
+    if (ring) build(lifted(place ? ground(...place) : levelAt(...ring[0])), ring);
   }
-  footbridges(add, map);
-  piers(add, map);
+  if (!map.heightAt) footbridges(lifted(0), map);
+  piers(lifted(0), map);
   const scatters = [createScatter([{ until: 480, parts: crane() }], cranePlaces(map))];
   const boats = moorings(map);
   const kinds = [narrowboat(0x10151a, 0x1d3f2b), narrowboat(0x14110f, 0x5d1713), narrowboat(0x0e1420, 0x1b2f57), cruiser()];

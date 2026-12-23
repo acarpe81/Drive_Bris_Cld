@@ -23,8 +23,8 @@ function placeLamps(map, isClear) {
     for (const dx of [-13, 0, 13]) for (const dz of [-13, 0, 13]) grid.add(cell(x + dx, z + dz));
     lamps.push({ x, z, armX: (near.x - x) / d, armZ: (near.z - z) / d });
   }
-  for (const { points, width, cars, class: kind } of map.roads) {
-    if (cars === 'none' || kind === 'service') continue;
+  for (const { points, width, cars, class: kind, heights } of map.roads) {
+    if (cars === 'none' || kind === 'service' || heights) continue; // bridges on hilly maps bring their own
     let next = 9;
     let side = 1;
     for (let i = 1; i < points.length; i++) {

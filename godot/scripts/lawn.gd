@@ -6,7 +6,8 @@ const CELL := 10.0
 const REACH := 62.0
 const TUFTS := 1400
 
-var plan: Image
+var plan: PackedByteArray # one bit for each place
+var size: Vector2i
 var detail: float
 var corner: Vector2
 var tuft: Mesh
@@ -15,10 +16,8 @@ var grown: Dictionary[Vector2i, MultiMeshInstance3D] = {} # null where nothing g
 
 func _init(street: Dictionary) -> void:
 	name = "Lawn"
-	plan = (load("res://assets/lawn.png") as Texture2D).get_image()
-	if plan.is_compressed():
-		plan.decompress()
-	plan.clear_mipmaps()
+	plan = FileAccess.get_file_as_bytes("res://assets/lawn.bin")
+	size = Vector2i(street.lawn.width, street.lawn.height)
 	detail = street.lawn.detail
 	corner = Vector2(street.bounds.minX, street.bounds.minZ)
 	tuft = _tuft()
@@ -47,28 +46,33 @@ func grow(at: Vector2, squares := 1) -> void:
 # Returns whether there was any work in it.
 func _grow_square(cell: Vector2i) -> bool:
 	grown[cell] = null
-	var size := int(CELL * detail)
-	var area := Rect2i(cell * size, Vector2i(size, size))
-	if not Rect2i(Vector2i.ZERO, plan.get_size()).encloses(area):
+	var wide := int(CELL * detail)
+	var from := cell * wide
+	if not Rect2i(Vector2i.ZERO, size).encloses(Rect2i(from, Vector2i(wide, wide))):
 		return false
-	var piece := plan.get_region(area)
-	piece.convert(Image.FORMAT_L8)
-	var bytes := piece.get_data()
-	if bytes.count(0) == bytes.size():
+	var some := false
+	for y in wide:
+		var first := (from.y + y) * size.x + from.x
+		for i in range(first >> 3, ((first + wide) >> 3) + 1):
+			some = some or plan[i] != 0
+	if not some:
 		return false
+	var place := corner + Vector2(cell) * CELL
+	var middle := Terrain.ground(place + Vector2(CELL, CELL) / 2)
 	var chance := RandomNumberGenerator.new()
 	chance.seed = hash(cell)
 	var values := PackedFloat32Array()
 	for n in TUFTS:
 		var x := chance.randf() * CELL
 		var z := chance.randf() * CELL
-		if bytes[int(z * detail) * size + int(x * detail)] < 153:
+		var i := (from.y + int(z * detail)) * size.x + from.x + int(x * detail)
+		if not plan[i >> 3] & 1 << (i & 7):
 			continue
 		var angle := chance.randf() * TAU
 		var tall := chance.randf_range(0.7, 1.5)
 		var c := cos(angle) * tall
 		var s := sin(angle) * tall
-		values.append_array([c, 0, s, x, 0, tall, 0, 0, -s, 0, c, z])
+		values.append_array([c, 0, s, x, 0, tall, 0, Terrain.ground(place + Vector2(x, z)) - middle, -s, 0, c, z])
 	if values.is_empty():
 		return true
 	var many := MultiMesh.new()
@@ -78,7 +82,7 @@ func _grow_square(cell: Vector2i) -> bool:
 	many.buffer = values
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = many
-	node.position = Vector3(corner.x + cell.x * CELL, 0, corner.y + cell.y * CELL)
+	node.position = Vector3(place.x, middle, place.y)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	node.visibility_range_end = 60

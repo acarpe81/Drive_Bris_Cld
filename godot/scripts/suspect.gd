@@ -31,6 +31,8 @@ func _init(network: RoadNetwork, random: RandomNumberGenerator) -> void:
 ## Puts the car on the road from one node to a linked one, facing the second.
 func place(from: int, to: int, police: Vector2) -> void:
 	pos = (roads.nodes[from] + roads.nodes[to]) / 2
+	y = (roads.height_at(from) + roads.height_at(to)) / 2
+	Terrain.settle(self)
 	heading = heading_to(roads.nodes[from], roads.nodes[to])
 	speed = 0
 	velocity = Vector2.ZERO

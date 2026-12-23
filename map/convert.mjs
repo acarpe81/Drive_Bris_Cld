@@ -20,10 +20,10 @@ const DEFAULT_SPEED_MPH = 20;
 const round = (n) => Math.round(n * 100) / 100 + 0;
 const same = (a, b) => a[0] === b[0] && a[1] === b[1];
 
-/** Metres from the area's centre: x grows east, z grows south (three.js, y up). */
+/** Metres from the area's centre, or from its `origin`: x grows east, z grows south (three.js, y up). */
 export function projector(area) {
-  const lat0 = (area.south + area.north) / 2;
-  const lon0 = (area.west + area.east) / 2;
+  const lat0 = area.origin?.lat ?? (area.south + area.north) / 2;
+  const lon0 = area.origin?.lon ?? (area.west + area.east) / 2;
   const phi = (lat0 * Math.PI) / 180;
   const perLat = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
   const perLon = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi);
@@ -301,8 +301,9 @@ export function convert(osm, area, { madeUp = false } = {}) {
   const water = [];
   const buildings = [];
 
+  const nameOf = (e) => e.osm ?? `${e.type}/${e.id}`;
   // Sorted so that the same data always gives the same file.
-  const elements = [...new Map(osm.elements.map((e) => [`${e.type}/${e.id}`, e])).values()].sort(
+  const elements = [...new Map(osm.elements.map((e) => [e.key ?? nameOf(e), e])).values()].sort(
     (a, b) => a.type.localeCompare(b.type) || a.id - b.id,
   );
   // An outline way is skipped when a relation already draws the same thing.
@@ -316,7 +317,7 @@ export function convert(osm, area, { madeUp = false } = {}) {
   for (const e of elements) {
     const tags = e.tags ?? {};
     const covered = (kind) => e.type === 'way' && drawn[kind].has(e.id);
-    const osmId = `${e.type}/${e.id}`;
+    const osmId = nameOf(e);
     if (e.type === 'way' && Object.hasOwn(ROAD_CLASSES, tags.highway ?? '')) {
       if (tags.area !== 'yes' && e.geometry?.length > 1) ways.push(e);
     } else if (isWater(tags) && !covered('water')) {

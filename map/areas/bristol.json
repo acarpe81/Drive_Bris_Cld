@@ -1,0 +1,9 @@
+{
+  "id": "bristol",
+  "name": "Harbourside, Clifton and Redland",
+  "south": 51.4455,
+  "west": -2.638,
+  "north": 51.4745,
+  "east": -2.589,
+  "origin": { "lat": 51.4505, "lon": -2.601 }
+}

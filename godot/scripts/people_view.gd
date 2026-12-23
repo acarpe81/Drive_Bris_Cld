@@ -108,7 +108,7 @@ func show_people(watcher: Vector2, dt: float, ahead: float) -> void:
 			new.node.show()
 		var figure := shown[w]
 		var at := w.pos + w.velocity * ahead
-		figure.node.transform = Transform3D(Basis(Vector3.UP, w.heading), Vector3(at.x, _hop(w), at.y))
+		figure.node.transform = Transform3D(Basis(Vector3.UP, w.heading), Vector3(at.x, Terrain.surface(at, w.y) + _hop(w), at.y))
 		_act(figure, w)
 		# Far-off people move in fewer, larger steps.
 		figure.owed += dt
