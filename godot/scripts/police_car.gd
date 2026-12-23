@@ -216,9 +216,9 @@ func flash(time: float) -> void:
 	for side in 2:
 		var mine := lights_on and (turn < 0.5) == (side == 0)
 		var quick := strobe if lights_on and (beat < 0.5) == (side == 0) else 0.0
-		_shine(["lamp_left", "lamp_right"][side], lamp * 26 if mine else 0.0)
-		_shine("strobe_%d" % side, quick * 20)
-		_shine("red_%d" % side, quick * 12)
+		_shine(["lamp_left", "lamp_right"][side], lamp * 20 if mine else 0.0)
+		_shine("strobe_%d" % side, quick * 14)
+		_shine("red_%d" % side, quick * 9)
 		_shine("head_%d" % side, 12.0 if mine else 0.0)
 		beacons[side].light_energy = 9.0 * sin(PI * half) if mine else 0.0
 	lamps.brake.set_shader_parameter("glow", 9.0 if handling.braking else 0.0)

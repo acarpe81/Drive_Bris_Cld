@@ -30,7 +30,6 @@ func _init() -> void:
 	add_plain("signs", "Signs")
 	add_lamps()
 	add_models()
-	add_probes()
 	var packed := PackedScene.new()
 	packed.pack(root_node)
 	var problem := ResourceSaver.save(packed, "res://street.tscn")
@@ -206,18 +205,3 @@ func add_models() -> void:
 					thing.add_child(node)
 					node.owner = root_node
 
-
-## Pictures of the street that fill in reflections of things out of view.
-func add_probes() -> void:
-	var number := 0
-	for spot in [[448, -76, 165, 40], [441, 68, 165, 40], [518, -2, 40, 120], [360, -2, 40, 120]]:
-		number += 1
-		var probe := ReflectionProbe.new()
-		probe.name = "Probe%d" % number
-		probe.position = Vector3(spot[0], 2.5, spot[1])
-		probe.size = Vector3(spot[2], 40, spot[3])
-		probe.max_distance = 250
-		probe.enable_shadows = true
-		probe.blend_distance = 8
-		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-		put(probe, "Probes")

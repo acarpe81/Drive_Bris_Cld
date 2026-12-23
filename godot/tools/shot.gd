@@ -44,8 +44,6 @@ func _setting(name: String, otherwise: int) -> int:
 
 ## Leaves out costly parts, to see what each one adds.
 func _lighten(main: Node3D, without: PackedStringArray) -> void:
-	if "probes" in without:
-		main.get_node("Street/Probes").free()
 	for folder in ["Trees", "Lamps", "Ground", "Buildings"]:
 		if folder.to_lower() in without:
 			main.get_node("Street/" + folder).free()
