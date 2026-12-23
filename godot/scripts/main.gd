@@ -3,10 +3,10 @@ extends Node3D
 
 ## Best looking first. The trial steps down by itself if it runs slowly.
 const DETAIL := [
-	{"name": "Best", "scale": 1.0, "gi": true, "fog": true, "ssr": 96},
-	{"name": "High", "scale": 0.77, "gi": true, "fog": true, "ssr": 64},
-	{"name": "Medium", "scale": 0.67, "gi": false, "fog": true, "ssr": 48},
-	{"name": "Fast", "scale": 0.5, "gi": false, "fog": false, "ssr": 24},
+	{"name": "Best", "scale": 1.0, "gi": true, "fog": true, "ssr": 96, "people": 72},
+	{"name": "High", "scale": 0.77, "gi": true, "fog": true, "ssr": 64, "people": 72},
+	{"name": "Medium", "scale": 0.67, "gi": false, "fog": true, "ssr": 48, "people": 56},
+	{"name": "Fast", "scale": 0.5, "gi": false, "fog": false, "ssr": 24, "people": 36},
 ]
 
 var street: Dictionary
@@ -15,6 +15,8 @@ var chase: Chase
 var suspect_car := SuspectCar.new()
 var traffic: Traffic
 var traffic_view: TrafficView
+var people: People
+var people_view: PeopleView
 var lawn: Lawn
 var sounds := Sounds.new()
 var time := 0.0
@@ -39,6 +41,10 @@ func _ready() -> void:
 	traffic = Traffic.new(street, clear_view)
 	traffic_view = TrafficView.new(traffic, street.paints)
 	add_child(traffic_view)
+	var book: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://people/people.json"))
+	people = People.new(street, book.cast, clear_view, func() -> PhysicsDirectSpaceState3D: return get_world_3d().direct_space_state)
+	people_view = PeopleView.new(people, book)
+	add_child(people_view)
 	car.name = "PoliceCar"
 	car.street = street
 	add_child(car)
@@ -48,6 +54,7 @@ func _ready() -> void:
 	add_child(sounds)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
+	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
 	hud.set_up(street, chase)
 	reset()
 	set_detail(0)
@@ -76,6 +83,7 @@ func put_player(x: float, z: float, heading: float) -> void:
 	yaw = heading
 	pull = 0
 	traffic.cars.clear()
+	people.clear()
 	lawn.grow(Vector2(x, z), 1000)
 
 
@@ -87,6 +95,7 @@ func set_detail(level: int) -> void:
 	environment.sdfgi_enabled = d.gi
 	environment.volumetric_fog_enabled = d.fog
 	environment.ssr_max_steps = d.ssr
+	people.count = d.people
 	settling = 2.0
 	slow_for = 0.0
 
@@ -129,7 +138,10 @@ func _physics_process(dt: float) -> void:
 	car.drive(dt)
 	chase.update(dt, car.handling, suspect_car.move)
 	var chasing := chase.phase == Chase.Phase.CHASING
-	traffic.update(dt, car.handling, chase.suspect if chasing else null, car.lights_on or sounds.siren_on, slide)
+	var suspect: Suspect = chase.suspect if chasing else null
+	var alarm := car.lights_on or sounds.siren_on
+	traffic.update(dt, car.handling, suspect, alarm, slide, people.in_the_road())
+	people.update(dt, car.handling, suspect, traffic.cars, alarm)
 	car.show_state(dt)
 	if chasing or chase.phase == Chase.Phase.CAUGHT:
 		suspect_car.show_state(dt)
@@ -159,6 +171,7 @@ func _process(dt: float) -> void:
 	# The other cars are drawn as far behind the last step as the player's car is.
 	var ahead := (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second
 	traffic_view.show_cars(car.handling.pos, time, ahead)
+	people_view.show_people(car.handling.pos, dt, ahead)
 	for streets in 2:
 		var on := Traffic.light_at(streets, traffic.time)
 		for light in ["red", "amber", "green"]:

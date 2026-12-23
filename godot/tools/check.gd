@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic sound game
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic people sound game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -32,7 +32,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "sound", "game"]:
+	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -238,6 +238,89 @@ func check_traffic() -> void:
 	for i in int(5 / STEP):
 		traffic.update(STEP, car.handling, null, false, main.slide)
 	expect("a hard hit knocks a car loose and it comes to rest", hit.loose < 0 and not in_house(hit.pos), hit.loose)
+
+
+## Steps the people and the traffic together, as the game does.
+func stroll(seconds: float, siren := false, each := Callable()) -> void:
+	for i in int(seconds / STEP):
+		main.traffic.update(STEP, car.handling, null, siren, main.slide, main.people.in_the_road())
+		main.people.update(STEP, car.handling, null, main.traffic.cars, siren)
+		if each:
+			each.call(i)
+
+
+func check_people() -> void:
+	var people: People = main.people
+	people.chance.seed = 5
+	main.traffic.chance.seed = 5
+	main.put_player(main.street.start.x, main.street.start.z, main.street.start.heading)
+	# Nobody drives the police car: it is parked in the road.
+	var tally := {"looks": 0, "road": 0, "wall": 0, "water": 0, "crossed": {}, "knocks": 0, "jumps": 0, "walked": 0.0}
+	var before := {}
+	var knock := func(_speed: float, _at: Vector2) -> void: tally.knocks += 1
+	people.hit.connect(knock)
+	stroll(75, false, func(i: int) -> void:
+		for w in people.walkers:
+			if before.has(w) and w.pos.distance_to(before[w]) > 0.12:
+				tally.jumps += 1
+			before[w] = w.pos
+			if w.doing == Walker.Doing.CROSSING:
+				tally.crossed[w] = true
+		if i % 240 == 0:
+			for w in people.walkers:
+				tally.looks += 1
+				tally.road += int(not w.on_road() and on_carriageway(w.pos))
+				tally.wall += int(in_house(w.pos))
+				tally.water += int(in_water(w.pos)))
+	var moving := people.walkers.filter(func(w: Walker) -> bool: return w.speed > 0.5).size()
+	expect("people about", people.walkers.size() >= People.COUNT - 6, people.walkers.size())
+	expect("most of them are walking", moving > people.walkers.size() * 0.5, moving)
+	expect("share standing in the road", float(tally.road) / tally.looks < 0.015, float(tally.road) / tally.looks)
+	expect("share in walls or water", float(tally.wall + tally.water) / tally.looks < 0.01, [tally.wall, tally.water, tally.looks])
+	expect("people cross roads", tally.crossed.size() >= 3, tally.crossed.size())
+	expect("ordinary traffic hits nobody", tally.knocks == 0, tally.knocks)
+	expect("nobody jumps from place to place", tally.jumps == 0, tally.jumps)
+
+	var since := Time.get_ticks_usec()
+	for i in 1200:
+		people.update(STEP, car.handling, null, main.traffic.cars, false)
+	var cost := (Time.get_ticks_usec() - since) / 1200000.0
+	expect("milliseconds for each step of people", cost < 1.2, cost)
+
+	# Driving at somebody, from far enough off to be seen and then from too close.
+	for test: Array in [["from 30 m at 10 m/s", 30.0, 10.0, false], ["from 5 m at 16 m/s", 5.0, 16.0, true]]:
+		tally.knocks = 0
+		var target: Walker = people.walkers.filter(func(w: Walker) -> bool:
+			return w.doing == Walker.Doing.WALKING and w.friend == null and w.speed > 0.8 and people.clear_view.call(w.pos, w.pos - CarState.facing(w.heading) * 32))[0]
+		target.phone = false
+		target.nerve = 0.3
+		car.handling.heading = target.heading
+		car.handling.pos = target.pos - CarState.facing(target.heading) * test[1]
+		var reached := [false]
+		for i in int(4 / STEP):
+			car.handling.velocity = CarState.facing(car.handling.heading) * test[2] if i * STEP * test[2] < test[1] + 6 else Vector2.ZERO
+			car.handling.pos += car.handling.velocity * STEP
+			people.update(STEP, car.handling, null, [] as Array[TrafficCar], false)
+			reached[0] = reached[0] or target.doing == Walker.Doing.FALLING
+		expect("driving at someone %s knocks them over: %s" % [test[0], test[3]], reached[0] == test[3], reached[0])
+		if reached[0]:
+			car.handling.velocity = Vector2.ZERO
+			for i in int(16 / STEP):
+				people.update(STEP, car.handling, null, [] as Array[TrafficCar], false)
+			expect("they get up again, clear of the walls", target.on_feet() and not in_house(target.pos), [target.doing, target.pos])
+	people.hit.disconnect(knock)
+
+
+func on_carriageway(at: Vector2) -> bool:
+	for road: Dictionary in main.street.roads:
+		if road.cars == "none" or road.class == "service":
+			continue
+		for i in range(1, road.points.size()):
+			var a := Vector2(road.points[i - 1][0], road.points[i - 1][1])
+			var b := Vector2(road.points[i][0], road.points[i][1])
+			if Geometry2D.get_closest_point_to_segment(at, a, b).distance_to(at) < road.width / 2 - 0.4:
+				return true
+	return false
 
 
 func check_sound() -> void:

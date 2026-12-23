@@ -39,10 +39,26 @@ its own node. Running `build_street.gd` again overwrites those changes.
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
+| `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
+| `people/` | Their figures and movements, made by `tools/people`, and `people.json` with the colours they wear |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
 | `tools/` | Export from the browser game, scene and sound builders, driving check, pictures |
+
+## The people
+
+`people/*.glb` are kept in the repository, so they only need making again after a change to `tools/people`:
+
+```sh
+pip install bpy==5.3.1 scipy
+python3 godot/tools/people/build.py path/to/makehuman/makehuman/data path/to/mpfb2/src/mpfb/data/rigs/standard
+```
+
+The bodies are shaped from the base figure of [MakeHuman](https://github.com/makehumancommunity/makehuman)
+and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), both CC0. Clothes, hair, bags
+and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
+export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation; see [map/README.md](../map/README.md).
