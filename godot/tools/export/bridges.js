@@ -158,7 +158,7 @@ export function buildBridges(map, land, decks) {
         if (!footbridge) {
           const reach = suspended ? 3.3 : half - 0.15;
           const [c, d] = [at(i - 1, way * reach, 0), at(i, way * reach, 0)];
-          rails.push([c[0], c[2], d[0], d[2], clear > 4.5 ? 1 : 2]);
+          rails.push([c[0], c[2], d[0], d[2], clear > 3 ? 1 : 2]);
         }
       }
       since += long;

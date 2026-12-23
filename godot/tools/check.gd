@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets walls water chase traffic people sound game
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets pavements walls water chase traffic people sound game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -34,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "hills", "streets", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
+	for part: String in ["rules", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -204,6 +204,45 @@ func check_streets() -> void:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
 	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 2, blocked) # one lane squeezes past the corner of a house
+
+
+## Looks along every pavement, path and street for barriers that nobody could see: those along the water, the
+## cliffs and the edge of the map must not cross them.
+func check_pavements() -> void:
+	var walks: Dictionary = main.street.walks
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var inside := Rect2(main.street.bounds.minX, main.street.bounds.minZ, main.street.bounds.maxX - main.street.bounds.minX, main.street.bounds.maxZ - main.street.bounds.minZ).grow(-1)
+	# The low ends of bridges have parapets that can be seen.
+	var parapets: Array = main.street.rails.filter(func(r: Array) -> bool: return r[4] == 2)
+	var found := []
+	var looks := [0]
+	var look := func(a: Vector2, b: Vector2) -> void:
+		if not inside.has_point(a) or not inside.has_point(b) or a.is_equal_approx(b):
+			return
+		looks[0] += 1
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(a.x, 1, a.y), Vector3(b.x, 1, b.y), Walls.RAILS))
+		if hit:
+			var at := Vector2(hit.position.x, hit.position.z)
+			if not parapets.any(func(r: Array) -> bool: return Geometry2D.get_closest_point_to_segment(at, Vector2(r[0], r[1]), Vector2(r[2], r[3])).distance_to(at) < 0.1):
+				found.append(at.round())
+	for link: Array in walks.links:
+		var a: Array = walks.points[link[0]]
+		var b: Array = walks.points[link[1]]
+		if a.size() == 3 and b.size() == 3:
+			look.call(Vector2(a[0], a[1]), Vector2(b[0], b[1]))
+	# A few by the Portway end at the foot of the rock.
+	expect("%d stretches of pavement and path are open, but not" % looks[0], found.size() < 15, [found.size(), found.slice(0, 25)])
+	found = []
+	looks[0] = 0
+	for road: Dictionary in main.street.roads:
+		if road.get("heights"):
+			continue
+		var line := _line(road.points)
+		for i in range(1, line.size()):
+			var side: Vector2 = (line[i] - line[i - 1]).normalized().orthogonal() * float(road.width) * 0.42
+			for off: Vector2 in [Vector2.ZERO, side, -side]:
+				look.call(line[i - 1] + off, line[i] + off)
+	expect("%d stretches of street are open, but not" % looks[0], found.is_empty(), [found.size(), found.slice(0, 25)])
 
 
 func _through_house(way: PackedVector2Array) -> bool:
@@ -470,6 +509,8 @@ func check_sound() -> void:
 	car.handling.velocity = CarState.facing(car.handling.heading + 0.5) * 15
 	expect("tyres are quiet when gripping and loud when sliding", skid < 0.05 and Sounds.slip(car) > 0.8, [skid, Sounds.slip(car)])
 	var playing := func() -> int: return sounds.crashes.filter(func(p: AudioStreamPlayer3D) -> bool: return p.playing).size()
+	for p: AudioStreamPlayer3D in sounds.crashes:
+		p.stop() # any left from earlier parts
 	sounds.quiet_for = 0
 	sounds.crash(0.5, Vector2.ZERO)
 	var soft: int = playing.call()
