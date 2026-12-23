@@ -7,11 +7,11 @@ const PHOTOS := "res://photos/"
 const TILE := 160.0 # metres, as in the export
 const GROUND := {
 	# name in the export: [shader kind, texture, puddles, damp]
-	"paving": [0, "paving", 0.63, 0.34], "edging": [11, "paving", 0.63, 0.34], "grass": [1, "grass", 0.6, 0.4],
+	"paving": [0, "paving", 0.65, 0.34], "edging": [11, "paving", 0.63, 0.34], "grass": [1, "grass", 0.6, 0.4],
 	"gravel": [2, "gravel", 0.6, 0.35], "bed": [3, "grass", 0.6, 0.4], "road": [4, "asphalt", 0.552, 0.62],
 	"paint": [5, "asphalt", 0.6, 0.55], "paintyellow": [5, "asphalt", 0.6, 0.55], "water": [6, "paving", 0.6, 0.4],
 	"quay": [7, "setts", 0.62, 0.4], "setts": [8, "setts", 0.6, 0.6], "kerb": [9, "paving", 0.7, 0.35],
-	"gutter": [10, "asphalt", 0.47, 0.75], "wood": [12, "leaves", 0.6, 0.4], "land": [13, "paving", 0.63, 0.34],
+	"gutter": [10, "asphalt", 0.47, 0.75], "wood": [12, "leaves", 0.6, 0.4], "land": [13, "paving", 0.68, 0.34],
 }
 ## Metres to the edge of a tile beyond which it is too thin to see.
 const SEEN := {"contact": 90, "paint": 200, "paintyellow": 170, "kerb": 330, "gutter": 330, "edging": 200, "bed": 400, "quay": 700, "setts": 500}

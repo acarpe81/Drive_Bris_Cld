@@ -100,8 +100,8 @@ void fragment() {
 		// Paved near buildings, rough grass elsewhere, rock where it is steep and mud by the tidal river.
 		float ragged = fbm(at * 0.45);
 		float paved = smoothstep(0.42, 0.58, amount + (ragged - 0.5) * 0.5);
-		vec3 grass = mixed(grass_colour, at, 2.0) * vec3(0.72, 1.12, 0.6) * grass_gain * (0.65 + 0.9 * fbm(at * 0.07));
-		grass = mix(grass, grass * vec3(1.5, 1.15, 0.7), smoothstep(0.4, 0.7, fbm(at * 0.3 + 20.0)));
+		vec3 grass = mixed(grass_colour, at, 2.0) * vec3(0.55, 1.1, 0.45) * grass_gain * (0.65 + 0.9 * fbm(at * 0.07));
+		grass = mix(grass, grass * vec3(1.25, 1.1, 0.8), smoothstep(0.4, 0.7, fbm(at * 0.3 + 20.0)));
 		base *= 0.55 + 0.75 * fbm(at * 0.3);
 		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
 		float steep = smoothstep(0.80, 0.68, n.y + (ragged - 0.5) * 0.3);
@@ -130,7 +130,7 @@ void fragment() {
 		base *= 0.55 + 0.75 * fbm(at * 0.3);
 		base = mix(base, vec3(0.05, 0.055, 0.03), 0.6 * smoothstep(0.6, 0.75, fbm(at * 1.1 + 3.0)));
 	} else if (kind == GRASS) {
-		base *= vec3(0.72, 1.12, 0.6) * (0.6 + 0.9 * fbm(at * 0.09));
+		base *= vec3(0.55, 1.1, 0.45) * (0.6 + 0.9 * fbm(at * 0.09));
 		base = mix(base, base * vec3(1.35, 1.1, 0.8), smoothstep(0.45, 0.7, fbm(at * 0.5 + 20.0)));
 		rough = 0.85;
 		wet = false;

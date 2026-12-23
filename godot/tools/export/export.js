@@ -9,7 +9,7 @@ import { RoadNetwork } from '@game/chase/roads.js';
 import { bakeSurface } from '@game/look/bake.js';
 import { ASPHALT, FACADES, GRASS, GRAVEL, PAVING, SETTS, SLATE } from '@game/look/surfaces.js';
 import { createBuildings } from '@game/world/buildings.js';
-import { shipsIn } from '@game/world/dressing.js';
+import { shipsIn, dress } from '@game/world/dressing.js';
 import { createLamps } from '@game/world/lamps.js';
 import { createLandmarks } from '@game/world/landmarks.js';
 import { loadMap } from '@game/world/loadMap.js';
@@ -28,6 +28,7 @@ import { createSuspectCar } from '@game/vehicle/suspectModel.js';
 import groundFile from '../../../map/data/bristol-ground.bin?url';
 import oldTown from '../../../map/data/harbourside.json';
 import { SUSPENSION, buildBridges, findDecks } from './bridges.js';
+import { buildBarriers } from './barriers.js';
 import { buildClifton } from './clifton.js';
 import { frontGardens } from './gardens.js';
 import { isLined, layGround, packSheets } from './ground.js';
@@ -288,70 +289,6 @@ function trafficCars() {
   return group;
 }
 
-/** Lines [ax, az, bx, bz] that keep cars out of the water and off the cliffs. */
-function railsFor({ water }, land, roads) {
-  // Where a road crosses low over the water, its own parapets take over.
-  const low = (x, z) => land.decksAt(x, z).some(({ deck, y, off }) => !deck.footbridge && off < 1 && y - land.at(x, z) <= 3);
-  // Where a bridge sets off from the top of a cliff, cars must be able to drive on to it.
-  const setsOff = (x, z) => land.decksAt(x, z).some(({ deck, off }) => !deck.footbridge && off < 1 && [0, -1].some((end) => Math.hypot(deck.points.at(end)[0] - x, deck.points.at(end)[1] - z) < 28));
-  const open = (x, z) => roads.near(x, z, 1).some(({ road }) => !road.heights) || low(x, z);
-  const rails = [];
-  /** Keeps the stretches of a line that are not open. */
-  const along = ([ax, az], [bx, bz]) => {
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
-    const at = (i) => [ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps];
-    let from = null;
-    for (let i = 0; i <= steps; i++) {
-      const good = i < steps && !open(...at(i + 0.5));
-      if (good && from === null) from = i;
-      if (!good && from !== null) {
-        rails.push([...at(from), ...at(i)]);
-        from = null;
-      }
-    }
-  };
-  for (const { outer, holes = [] } of water) {
-    for (const ring of [outer, ...holes]) ring.forEach((p, i) => along(p, ring[(i + 1) % ring.length]));
-  }
-  // Squares of ground too steep to drive on, in patches big enough to matter.
-  const { across, down, step } = land;
-  const steep = new Uint8Array(across * down);
-  for (let j = 0; j < down - 1; j++) {
-    for (let i = 0; i < across - 1; i++) {
-      const [x, z] = [land.x + (i + 0.5) * step, land.z + (j + 0.5) * step];
-      if (land.slope(x, z) > 0.55 && !low(x, z) && !setsOff(x, z) && !roads.near(x, z, step * 0.8).some(({ road }) => !road.heights)) steep[j * across + i] = 1;
-    }
-  }
-  const seen = new Uint8Array(across * down);
-  for (let n = 0; n < steep.length; n++) {
-    if (!steep[n] || seen[n]) continue;
-    const patch = [n];
-    seen[n] = 1;
-    for (const m of patch) for (const o of [m - 1, m + 1, m - across, m + across]) if (steep[o] && !seen[o]) {
-      seen[o] = 1;
-      patch.push(o);
-    }
-    if (patch.length < 6) for (const m of patch) steep[m] = 0;
-  }
-  // One rail for each run of edges between steep ground and the rest.
-  for (const [outer, inner, side, next] of [[down, across, across, 1], [across, down, 1, across]]) {
-    for (let a = 1; a < outer; a++) {
-      let from = null;
-      for (let b = 0; b < inner; b++) {
-        const n = a * side + b * next;
-        const edge = steep[n] !== steep[n - side];
-        if (edge && from === null) from = b;
-        if ((!edge || b === inner - 1) && from !== null) {
-          const line = side === across ? [from, a, b, a] : [a, from, a, b];
-          rails.push(line.map((v, k) => (k % 2 ? land.z : land.x) + v * step));
-          from = null;
-        }
-      }
-    }
-  }
-  return rails.map((rail) => rail.map((v) => Math.round(v * 100) / 100));
-}
-
 /** Trees nobody has mapped: close together in the woods, and here and there in back gardens. */
 function wildTrees({ detail, bounds }, isClear) {
   const out = [];
@@ -565,7 +502,8 @@ window.run = async () => {
   note('props');
   const bridges = buildBridges(map, land, map.decks);
   const sights = createLandmarks(map).group;
-  sights.add(fronts.group, bridges.group, buildClifton(map, land, map.decks));
+  const barriers = buildBarriers(map, land, roads);
+  sights.add(fronts.group, bridges.group, barriers.group, buildClifton(map, land, map.decks));
   const landmarks = gather(sights, (mesh) => {
     const { masonry, hedge, flood = 0 } = mesh.material.userData;
     if (hedge) return 'hedge';
@@ -629,6 +567,8 @@ window.run = async () => {
     fill([...pathAreas, ...planting, ...map.detail.carParks, ...map.buildings, ...map.water], '#000');
     stroke(paths, '#000');
     stroke(map.roads.filter((r) => !r.heights), '#000', 0.8);
+    stroke([...parking.bays, ...fronts.pavements], '#000', 0.4);
+    stroke(parking.bays, '#000', 4); // and the pavement behind the parked cars
   }, (pixels, y, width, rows) => {
     for (let i = 0; i < width * rows; i++) if (pixels[i * 4] > 152) lawn[(y * width + i) >> 3] |= 1 << ((y * width + i) & 7);
   });
@@ -685,8 +625,8 @@ window.run = async () => {
     roads: map.roads.map(({ name, class: kind, from, to, points, heights: ys, width, cars, oneway, speedMph }) => ({ name, class: kind, from, to, points, heights: ys, width, cars, oneway: Boolean(oneway), speedMph: speedMph ?? 20 })),
     signals: findLights(map).map(({ x, z }) => [x, z]),
     water: map.water.map(({ outer, holes, level }) => ({ outer, holes, level })),
-    walls: map.buildings.map(({ outer, holes }) => ({ outer, holes })),
-    rails: railsFor(map, land, roads).map((r) => [...r, 0]).concat(bridges.rails.map((r) => r.map(round))),
+    walls: map.buildings.flatMap(wallsOf),
+    rails: barriers.rails.map((r) => [...r.map(round), 0]).concat(bridges.rails.map((r) => r.map(round))),
     solids: solids.filter(clearOfRoads).map(({ x, z, radius }) => [x, z, radius].map(round)),
     walks,
     gardenWalls: fronts.lines,
@@ -694,6 +634,14 @@ window.run = async () => {
   }));
   note('done');
 };
+
+/** What stops a car at a building: its outline, or the shapes drawn in place of that. */
+function wallsOf(building, index) {
+  const { outer, holes } = building;
+  const drawn = dress(building, index, 0);
+  if (!drawn.length || drawn.some((shape) => shape.outer === outer)) return [{ outer, holes }];
+  return drawn.map((shape) => ({ outer: shape.outer, holes: shape.holes ?? [] }));
+}
 
 /** Lamps along the bridges, by turns on each side. */
 function deckLamps(decks) {

@@ -114,9 +114,10 @@ void fragment() {
 	soot += 0.6 * smoothstep(0.42, 0.75, blotch) + 0.35 * smoothstep(0.55, 0.9, streak);
 	base *= mix(vec3(1.0), tint, max(1.0 - mask.b, 1.0 - photo_share)) * mix(vec3(1.06), vec3(0.42, 0.40, 0.37), clamp(soot, 0.0, 1.0));
 	base = mix(base, base * vec3(0.62, 0.75, 0.5), smoothstep(0.7, 0.05, up + blotch * 0.8 - 0.4) * (1.0 - glass) * (1.0 - 0.6 * smoothstep(0.0, -0.6, up)));
-	float cornice = step(below, 0.38) * step(0.0, below) * (1.0 - glass);
+	float cornice = step(below, 0.38) * step(0.0, below) * (1.0 - glass) * (1.0 - photo_share); // photographed walls have real ones
 	base = mix(base, vec3(0.2, 0.185, 0.155) * (0.6 + 0.7 * blotch), cornice * 0.85);
-	base *= 1.0 - 0.55 * smoothstep(0.62, 0.38, below) * step(0.38, below);
+	base *= 1.0 - 0.55 * smoothstep(0.62, 0.38, below) * step(0.38, below) * (1.0 - 0.6 * photo_share);
+	if (footing) base *= 0.55; // as dark as the plinth above it
 
 	if (glass > 0.02) {
 		vec2 room = vec2(floor(at.x / 3.0), floor(at.y / 3.0 + 0.001));

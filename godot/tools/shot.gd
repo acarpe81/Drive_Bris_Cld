@@ -19,11 +19,15 @@ func run() -> void:
 	main.set_detail(_setting("DETAIL", 0))
 	main.car.player_drives = false
 	_lighten(main, OS.get_environment("WITHOUT").split(","))
+	var fov: float = main.camera.fov
 	for shot in args.slice(1):
 		var bits := shot.split(",")
 		var heading := deg_to_rad(float(bits[3]))
 		main.put_player(float(bits[1]), float(bits[2]), heading)
 		main.car.lights_on = "lights" in bits
+		main.car.show()
+		main.get_node("Screen").show()
+		main.camera.fov = fov
 		if "chase" in bits:
 			main.chase.start(main.car.handling)
 		# Let the traffic settle, then hold everything still.

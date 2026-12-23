@@ -4,7 +4,7 @@ extends StaticBody3D
 ## whether one place can be seen from another looks only at the houses.
 
 const HOUSES := 1
-const RAILS := 2 # along the water and round the edge of the map; nobody sees these
+const RAILS := 2 # along the water, cliffs and the edge of the map; tools/export/barriers.js draws something at each
 const THINGS := 4 # trees, the statue, parked cars and garden walls
 const LAMPS := 8 # only the player hits lamp posts
 const BRIDGES := 16 # the sides of bridges, for those on them
