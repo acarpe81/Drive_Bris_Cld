@@ -1,0 +1,46 @@
+# Drive Bristol in Godot
+
+The game in the [Godot](https://godotengine.org) 4.8 engine: the whole Harbourside map with the police
+car, the chase, traffic, traffic lights and siren. New work on the game goes here. The three.js browser
+game in the rest of this repository is where the streets, buildings and cars are still made:
+`tools/export` copies them out of it, so a change to `map/` or `src/world/` shows up here after a
+new export.
+
+Every street lamp is a real light, the nearest ones with shadows, daylight bounces between the walls
+(SDFGI), mist catches the lamps and headlights, and the wet road uses screen-space reflections.
+
+## Build it
+
+You need Node.js 22.12 or newer, Playwright with Chromium, and Godot 4.8 as `godot`.
+
+```sh
+npm install
+node godot/tools/export/run.mjs                                    # copies the pieces into assets/
+godot --headless --path godot --import                             # errors about street.tscn are expected here
+godot --headless --path godot --script res://tools/build_street.gd # makes street.tscn
+godot --path godot                                                 # play
+godot --headless --path godot --script res://tools/check.gd # tests the rules and the driving
+godot --headless --path godot --export-release Windows build/DriveBristol.exe
+```
+
+The last step needs Godot's export templates. `assets/` and `street.tscn` are made by these steps, so
+they are not in the repository.
+
+To move things by hand, open the project in Godot and then `street.tscn`: every tree, lamp and bench is
+its own node. Running `build_street.gd` again overwrites those changes.
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
+| `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
+| `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
+| `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
+| `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
+| `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
+| `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
+| `tools/` | Export from the browser game, scene builder, driving check, pictures |
+
+Map data © OpenStreetMap contributors, Overture Maps Foundation; see [map/README.md](../map/README.md).

@@ -1,0 +1,147 @@
+class_name PoliceCar
+extends CharacterBody3D
+## The BMW X5 from the browser game, with real headlights and blue lights.
+
+const WHEEL_RADIUS := 0.385
+
+var handling := Handling.new()
+var lights_on := false
+var street: Dictionary
+## Turned off while something else, such as a test, is steering.
+var player_drives := true
+var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+
+var body: Node3D
+var look: CarLook
+var lamps := {} # name to material
+var beacons: Array[OmniLight3D] = []
+var brake_glow: OmniLight3D
+
+
+func _ready() -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = 0
+	collision_mask = Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.94, 1.2, 4.8)
+	shape.shape = box
+	shape.position = Vector3(0, 0.9, 0.07)
+	add_child(shape)
+
+	look = CarLook.new("police", {"axle": 1.488, "wheel": WHEEL_RADIUS, "arch": 0.44, "dirt": 0.8}, street.windowBoxes)
+	add_child(look.model)
+	body = look.body
+	lamps = look.lamps
+	add_child(CarLook.spray(0.84, 1.488))
+	_add_lights()
+
+
+func _add_lights() -> void:
+	for side in [-1, 1]:
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(side * 0.68, 0.9, -2.42)
+		beam.rotation = Vector3(-0.075, side * -0.03, 0)
+		beam.light_color = Color(0.9, 0.94, 1)
+		beam.light_energy = 9
+		beam.light_size = 0.04
+		beam.light_specular = 0.08 # or it glares back from every window
+		beam.light_volumetric_fog_energy = 0.35
+		beam.spot_range = 55
+		beam.spot_angle = 33
+		beam.spot_attenuation = 0.9
+		beam.spot_angle_attenuation = 1.6
+		beam.shadow_enabled = true
+		body.add_child(beam)
+
+		var blue := OmniLight3D.new()
+		blue.position = Vector3(side * 0.85, 2.15, 0.28)
+		blue.light_color = Color(0.06, 0.2, 1)
+		blue.light_energy = 0
+		blue.omni_range = 40
+		blue.omni_attenuation = 1.0
+		blue.light_volumetric_fog_energy = 0.5
+		blue.shadow_enabled = true
+		body.add_child(blue)
+		beacons.append(blue)
+	brake_glow = OmniLight3D.new()
+	brake_glow.position = Vector3(0, 0.95, 2.85)
+	brake_glow.light_color = Color(1, 0.07, 0.03)
+	brake_glow.omni_range = 9
+	brake_glow.light_energy = 0.25
+	body.add_child(brake_glow)
+
+
+func put_at(x: float, z: float, heading: float) -> void:
+	handling = Handling.new()
+	handling.heading = heading
+	handling.pos = Vector2(x, z)
+	position = Vector3(x, 0, z)
+	rotation = Vector3(0, heading, 0)
+	reset_physics_interpolation()
+
+
+func _read_player() -> void:
+	var key := func(a: Key, b: Key) -> float: return 1.0 if Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b) else 0.0
+	var stick := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	if absf(stick) < 0.12:
+		stick = 0
+	pedals.throttle = maxf(key.call(KEY_W, KEY_UP), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
+	pedals.brake = maxf(key.call(KEY_S, KEY_DOWN), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
+	pedals.steer = key.call(KEY_A, KEY_LEFT) - key.call(KEY_D, KEY_RIGHT) - stick
+	pedals.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+
+
+## Moves the car for one step and stops it at walls.
+func drive(dt: float) -> void:
+	if player_drives:
+		_read_player()
+	handling.step(pedals.throttle, pedals.brake, pedals.steer, pedals.handbrake, dt)
+	position = Vector3(handling.pos.x, 0, handling.pos.y)
+	rotation.y = handling.heading
+	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
+	move_and_slide()
+	if get_slide_collision_count() > 0:
+		# Scraping along a wall costs speed and stops the car spinning.
+		handling.velocity = Vector2(velocity.x, velocity.z) * (1.0 - 0.8 * dt)
+		handling.yaw_rate *= exp(-8 * dt)
+	handling.pos = Vector2(position.x, position.z)
+
+
+## Shows the car where it ended up, once other cars have pushed it about.
+func show_state(dt: float) -> void:
+	position = Vector3(handling.pos.x, 0, handling.pos.y)
+	rotation.y = handling.heading
+	look.pose(handling.left_accel, handling.forward_accel, handling.wheel_angle, handling.forward_speed(), dt)
+	$Spray.amount_ratio = CarLook.spray_strength(handling.velocity.length())
+	$Spray.emitting = $Spray.amount_ratio > 0
+
+
+func _process(_dt: float) -> void:
+	flash(Time.get_ticks_msec() / 1000.0)
+
+
+## Sets every lamp for a time in seconds, with the browser game's pattern (src/vehicle/beacons.js).
+func flash(time: float) -> void:
+	var turn := fposmod(time, 0.8) / 0.8
+	var half := fposmod(turn * 2, 1)
+	var lamp := 1.0 if half < 0.3 or (half > 0.45 and half < 0.75) else 0.0
+	var beat := fposmod(time, 0.56) / 0.56
+	var t := fposmod(beat * 2, 1)
+	var strobe := 1.0 if t < 0.18 or (t > 0.28 and t < 0.46) or (t > 0.56 and t < 0.74) else 0.0
+	for side in 2:
+		var mine := lights_on and (turn < 0.5) == (side == 0)
+		var quick := strobe if lights_on and (beat < 0.5) == (side == 0) else 0.0
+		_shine(["lamp_left", "lamp_right"][side], lamp * 20 if mine else 0.0)
+		_shine("strobe_%d" % side, quick * 14)
+		_shine("red_%d" % side, quick * 9)
+		_shine("head_%d" % side, 12.0 if mine else 0.0)
+		beacons[side].light_energy = 9.0 * sin(PI * half) if mine else 0.0
+	lamps.brake.set_shader_parameter("glow", 9.0 if handling.braking else 0.0)
+	lamps.brake.set_shader_parameter("colour", Color(1, 1, 1, 1 if handling.braking else 0))
+	brake_glow.light_energy = 1.6 if handling.braking else 0.25
+
+
+func _shine(name: String, energy: float) -> void:
+	if lamps.has(name):
+		lamps[name].emission_energy_multiplier = energy

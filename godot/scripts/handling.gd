@@ -1,0 +1,114 @@
+class_name Handling
+extends CarState
+## The browser game's car handling (src/vehicle/physics.js), so that both versions drive the same.
+## A "bicycle" model: one front and one rear tyre, each with limited grip. Distances are in metres,
+## heading 0 faces -Z and positive turns left.
+
+const MASS := 1700.0
+const YAW_INERTIA := 2200.0
+const AXLE_DISTANCE := 1.35
+const ENGINE_POWER := 160_000.0
+const MAX_DRIVE_FORCE := 9000.0
+const REVERSE_FORCE := 5000.0
+const MAX_REVERSE_SPEED := 11.0
+const FRONT_GRIP := 1.3
+const REAR_GRIP := 1.43
+const TYRE_STIFFNESS := 11.0
+const BRAKE_SHARE := 0.85
+const STABILITY := 5.0
+const HANDBRAKE_SIDE_GRIP := 0.45
+const DRAG := 0.6
+const COAST_FORCE := 900.0
+const MAX_STEER := 0.6
+const STEER_RATE := 5.5
+const GRAVITY := 9.81
+const MAX_STEP := 1.0 / 240.0
+
+var yaw_rate := 0.0
+var steer := 0.0
+var wheel_angle := 0.0
+var forward_accel := 0.0
+var left_accel := 0.0
+var braking := false
+
+
+func forward_speed() -> float:
+	return -velocity.x * sin(heading) - velocity.y * cos(heading)
+
+
+func left_speed() -> float:
+	return -velocity.x * cos(heading) + velocity.y * sin(heading)
+
+
+## Changes velocity and heading over dt seconds. Moving the car is up to whoever calls this.
+func step(throttle: float, brake: float, steering: float, handbrake: bool, dt: float) -> void:
+	var steps := ceili(dt / MAX_STEP)
+	for i in steps:
+		_step(throttle, brake, steering, handbrake, dt / steps)
+
+
+func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: float) -> void:
+	var forward := forward_speed()
+	var left := left_speed()
+	var speed := velocity.length()
+
+	steer = move_toward(steer, clampf(steering, -1, 1), STEER_RATE * dt)
+	wheel_angle = steer * _steer_limit(forward, left)
+
+	var drive := 0.0
+	var brake_share := 0.0
+	if brake > 0:
+		if forward > 0.3 or throttle > 0:
+			brake_share = brake
+		else:
+			drive = -brake * REVERSE_FORCE * clampf((MAX_REVERSE_SPEED + forward) / 2, 0, 1)
+	elif throttle > 0:
+		if forward < -0.3:
+			brake_share = throttle
+		else:
+			drive = throttle * minf(MAX_DRIVE_FORCE, ENGINE_POWER / maxf(forward, 1))
+	braking = brake_share > 0
+
+	var axle_load := MASS * GRAVITY / 2
+	var coast := COAST_FORCE if drive == 0 else 0.0
+	var front := _tyre(forward, left + AXLE_DISTANCE * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,
+		drive / 2, brake_share * BRAKE_SHARE * FRONT_GRIP * axle_load + coast / 2, dt)
+	var rear := _tyre(forward, left - AXLE_DISTANCE * yaw_rate, 0.0, REAR_GRIP * axle_load, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
+		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * REAR_GRIP * axle_load + coast / 2, dt)
+
+	forward_accel = (front.x + rear.x - DRAG * speed * forward) / MASS
+	left_accel = (front.y + rear.y - DRAG * speed * left) / MASS
+	velocity.x += (-forward_accel * sin(heading) - left_accel * cos(heading)) * dt
+	velocity.y += (-forward_accel * cos(heading) + left_accel * sin(heading)) * dt
+	yaw_rate += AXLE_DISTANCE * (front.y - rear.y) / YAW_INERTIA * dt
+
+	if not handbrake:
+		var limit := FRONT_GRIP * GRAVITY / maxf(speed, 1)
+		var asked := clampf(forward * tan(wheel_angle) / (2 * AXLE_DISTANCE), -limit, limit)
+		var excess := yaw_rate - asked
+		if excess * yaw_rate > 0:
+			yaw_rate -= excess * minf(STABILITY * dt, 1)
+
+	if drive == 0 and velocity.length() < 0.1:
+		velocity = Vector2.ZERO
+		yaw_rate = 0
+	heading += yaw_rate * dt
+
+
+func _steer_limit(forward: float, left: float) -> float:
+	var cornering := 2 * AXLE_DISTANCE * FRONT_GRIP * GRAVITY / maxf(forward * forward, 1)
+	var slide := atan2(left, forward) if forward > 3 else 0.0
+	var catching := absf(slide) if signf(steer) == signf(slide) else 0.0
+	return minf(MAX_STEER, atan(cornering) + 0.06 + catching)
+
+
+## Force from one axle in the car's frame: x forwards, y to the left.
+func _tyre(along: float, across: float, angle: float, grip: float, side_grip: float, drive: float, resist: float, dt: float) -> Vector2:
+	var rolling := along * cos(angle) + across * sin(angle)
+	var sliding := -along * sin(angle) + across * cos(angle)
+	var stopping := absf(rolling) * MASS / 2 / dt
+	var lengthways := clampf(drive - signf(rolling) * minf(resist, stopping), -grip, grip)
+	var spare := sqrt(grip * grip - lengthways * lengthways) * side_grip
+	var slip := atan2(sliding, maxf(absf(rolling), 3))
+	var sideways := -spare * sin(1.4 * atan(TYRE_STIFFNESS * slip))
+	return Vector2(lengthways * cos(angle) - sideways * sin(angle), lengthways * sin(angle) + sideways * cos(angle))

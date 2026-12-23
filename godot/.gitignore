@@ -1,0 +1,7 @@
+# Made by the steps in README.md
+.godot/
+assets/
+street.tscn
+build/
+*.import
+*.uid

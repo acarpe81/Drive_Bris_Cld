@@ -1,0 +1,199 @@
+extends Node3D
+## Joins the streets, the cars, the chase, the evening light and the camera together.
+
+## Best looking first. The trial steps down by itself if it runs slowly.
+const DETAIL := [
+	{"name": "Best", "scale": 1.0, "gi": true, "fog": true, "ssr": 96},
+	{"name": "High", "scale": 0.77, "gi": true, "fog": true, "ssr": 64},
+	{"name": "Medium", "scale": 0.67, "gi": false, "fog": true, "ssr": 48},
+	{"name": "Fast", "scale": 0.5, "gi": false, "fog": false, "ssr": 24},
+]
+
+var street: Dictionary
+var car := PoliceCar.new()
+var chase: Chase
+var suspect_car := SuspectCar.new()
+var traffic: Traffic
+var traffic_view: TrafficView
+var lawn: Lawn
+var siren := AudioStreamPlayer.new()
+var siren_on := false
+var time := 0.0
+var yaw := 0.0
+var pull := 0.0
+var detail := 0
+var slow_for := 0.0
+var settling := 4.0
+var automatic := true
+
+@onready var environment: Environment = $World.environment
+@onready var camera: Camera3D = $Camera
+@onready var hud: Hud = $Screen
+
+
+func _ready() -> void:
+	street = JSON.parse_string(FileAccess.get_file_as_string("res://assets/street.json"))
+	Walls.build(street, self)
+	lawn = Lawn.new(street)
+	add_child(lawn)
+	chase = Chase.new(RoadNetwork.new(street), clear_view)
+	traffic = Traffic.new(street, clear_view)
+	traffic_view = TrafficView.new(traffic, street.paints)
+	add_child(traffic_view)
+	car.name = "PoliceCar"
+	car.street = street
+	add_child(car)
+	suspect_car.name = "Suspect"
+	suspect_car.suspect = chase.suspect
+	add_child(suspect_car)
+	siren.stream = load("res://assets/built/siren.res")
+	siren.volume_linear = 0
+	add_child(siren)
+	hud.set_up(street, chase)
+	reset()
+	set_detail(0)
+
+
+## Whether no building stands between two places.
+func clear_view(from: Vector2, to: Vector2) -> bool:
+	if from.is_equal_approx(to):
+		return true
+	return _look(from, to).is_empty()
+
+
+func _look(from: Vector2, to: Vector2) -> Dictionary:
+	return get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(Vector3(from.x, 2, from.y), Vector3(to.x, 2, to.y), Walls.HOUSES))
+
+
+func reset() -> void:
+	put_player(street.start.x, street.start.z, street.start.heading)
+	if chase.phase != Chase.Phase.WAITING:
+		chase.start(car.handling)
+
+
+func put_player(x: float, z: float, heading: float) -> void:
+	car.put_at(x, z, heading)
+	yaw = heading
+	pull = 0
+	traffic.cars.clear()
+	lawn.grow(Vector2(x, z), 1000)
+
+
+func set_siren(on: bool) -> void:
+	siren_on = on
+	if on and not siren.playing:
+		siren.play()
+	create_tween().tween_property(siren, "volume_linear", 0.16 if on else 0.0, 0.12)
+
+
+func set_detail(level: int) -> void:
+	detail = level
+	var d: Dictionary = DETAIL[level]
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+	get_viewport().scaling_3d_scale = d.scale
+	environment.sdfgi_enabled = d.gi
+	environment.volumetric_fog_enabled = d.fog
+	environment.ssr_max_steps = d.ssr
+	settling = 2.0
+	slow_for = 0.0
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.pressed or event.echo:
+		return
+	match event.physical_keycode:
+		KEY_E: car.lights_on = not car.lights_on
+		KEY_Q: set_siren(not siren_on)
+		KEY_N: chase.start(car.handling)
+		KEY_R: reset()
+		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
+		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
+		KEY_G:
+			automatic = false
+			set_detail((detail + 1) % DETAIL.size())
+			$Screen/Rate.visible = true
+		KEY_F11:
+			var full := DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		KEY_ESCAPE: get_tree().quit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is not InputEventJoypadButton or not event.pressed:
+		return
+	match event.button_index:
+		JOY_BUTTON_B: chase.start(car.handling)
+		JOY_BUTTON_X: set_siren(not siren_on)
+		JOY_BUTTON_Y: car.lights_on = not car.lights_on
+		JOY_BUTTON_START: reset()
+
+
+func _physics_process(dt: float) -> void:
+	car.drive(dt)
+	chase.update(dt, car.handling, suspect_car.move)
+	var chasing := chase.phase == Chase.Phase.CHASING
+	traffic.update(dt, car.handling, chase.suspect if chasing else null, car.lights_on or siren_on, slide)
+	car.show_state(dt)
+	if chasing or chase.phase == Chase.Phase.CAUGHT:
+		suspect_car.show_state(dt)
+	else:
+		suspect_car.hide()
+
+
+## Moves a car that is sliding out of control, and turns it back at walls.
+func slide(other: CarState, dt: float) -> void:
+	var way := other.velocity * dt
+	if way.is_zero_approx():
+		return
+	var hit := _look(other.pos, other.pos + way + way.normalized() * 1.3)
+	if hit:
+		var out := Vector2(hit.normal.x, hit.normal.z)
+		if out.dot(way) > 0:
+			out = -out
+		other.velocity = other.velocity.slide(out) * 0.7 + out * 0.4
+		way = other.velocity * dt
+	other.pos += way
+
+
+func _process(dt: float) -> void:
+	time += dt
+	_follow(minf(dt, 0.1))
+	lawn.grow(car.handling.pos)
+	# The other cars are drawn as far behind the last step as the player's car is.
+	var ahead := (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second
+	traffic_view.show_cars(car.handling.pos, time, ahead)
+	for streets in 2:
+		var on := Traffic.light_at(streets, traffic.time)
+		for light in ["red", "amber", "green"]:
+			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
+	hud.update(car.handling, time)
+	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), DETAIL[detail].name]
+	_watch_speed(dt)
+
+
+## Steps the detail down after three slow seconds, ignoring stalls such as loading.
+func _watch_speed(dt: float) -> void:
+	settling -= dt
+	if not automatic or settling > 0 or dt > 0.25 or detail == DETAIL.size() - 1:
+		return
+	slow_for = maxf(0.0, slow_for + (dt if dt > 1.0 / 40 else -dt * 2))
+	if slow_for > 3:
+		set_detail(detail + 1)
+
+
+## The browser game's chase camera (src/chaseCamera.js).
+func _follow(dt: float) -> void:
+	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
+	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
+	var at := car.get_global_transform_interpolated().origin
+	var back := Vector3(sin(yaw), 0, cos(yaw))
+	var distance := 6.7 + 2.6 * pull
+	# Move in closer instead of looking at the inside of a building.
+	var from := Vector2(at.x, at.z)
+	var hit := _look(from, from + Vector2(back.x, back.z) * (distance + 0.5))
+	if hit:
+		distance = maxf(1.5, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5)
+	camera.position = at + back * distance + Vector3(0, 2.75 + 0.5 * pull, 0)
+	camera.look_at(at - back * 3 + Vector3(0, 1.25, 0))
+	camera.fov = 58 + 14 * pull

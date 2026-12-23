@@ -1,0 +1,106 @@
+class_name Hud
+extends CanvasLayer
+## Everything written over the picture: the chase, the small map, speed and street name.
+
+const MAP_SIZE := 230.0
+const REACH := 130.0
+const STREET_REACH := 14.0 # metres from the middle of a street that still count as in it
+const DARK := Color(0.063, 0.094, 0.118, 0.8)
+
+var streets: Array[Dictionary] = []
+var next_look := 0.0
+var player: CarState
+var chase: Chase
+var map_look := ShaderMaterial.new()
+var marks := Control.new()
+
+@onready var status: Label = $Chase/Status
+@onready var bars: Control = $Chase/Bars
+@onready var arrest: ProgressBar = $Chase/Bars/Arrest
+@onready var escape: ProgressBar = $Chase/Bars/Escape
+
+
+func set_up(street: Dictionary, the_chase: Chase) -> void:
+	chase = the_chase
+	for road: Dictionary in street.roads:
+		if road.name:
+			var line := PackedVector2Array()
+			for p: Array in road.points:
+				line.append(Vector2(p[0], p[1]))
+			var box := Rect2(line[0], Vector2.ZERO)
+			for p in line:
+				box = box.expand(p)
+			streets.append({"name": road.name, "line": line, "box": box.grow(STREET_REACH)})
+	$Credit.text = street.attribution.text
+	$Credit.uri = street.attribution.url
+	map_look.shader = load("res://shaders/minimap.gdshader")
+	map_look.set_shader_parameter("plan", load("res://assets/minimap.png"))
+	var b: Dictionary = street.bounds
+	map_look.set_shader_parameter("bounds", Vector4(b.minX, b.minZ, b.maxX, b.maxZ))
+	map_look.set_shader_parameter("reach", REACH)
+	$Map.material = map_look
+	marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	marks.draw.connect(_draw_marks)
+	$Map.add_child(marks)
+
+
+func update(car: CarState, time: float) -> void:
+	player = car
+	map_look.set_shader_parameter("middle", car.pos)
+	map_look.set_shader_parameter("heading", car.heading)
+	marks.queue_redraw()
+	$Speed.text = "%d mph" % roundi(car.velocity.length() * 2.23694)
+	bars.visible = chase.phase != Chase.Phase.WAITING
+	arrest.value = chase.arrest
+	escape.value = chase.escape
+	status.text = _message()
+	var look: StyleBoxFlat = status.get_theme_stylebox("normal")
+	look.bg_color = Color(0.11, 0.42, 0.23, 0.9) if chase.phase == Chase.Phase.CAUGHT else Color(0.6, 0.2, 0.07, 0.9) if chase.phase == Chase.Phase.ESCAPED else DARK
+	if time > next_look:
+		next_look = time + 0.3
+		var name := street_at(car.pos)
+		if name: # between streets, keep the last name on screen
+			$Street.text = name
+
+
+func street_at(at: Vector2) -> String:
+	var best := STREET_REACH
+	var name := ""
+	for street in streets:
+		if not street.box.has_point(at):
+			continue
+		for i in range(1, street.line.size()):
+			var d := Geometry2D.get_closest_point_to_segment(at, street.line[i - 1], street.line[i]).distance_to(at)
+			if d < best:
+				best = d
+				name = street.name
+	return name
+
+
+func _message() -> String:
+	var metres := "%d m" % roundi(chase.distance)
+	match chase.phase:
+		Chase.Phase.CAUGHT:
+			return "Suspect arrested in %d seconds. Press N for another chase." % roundi(chase.elapsed)
+		Chase.Phase.ESCAPED:
+			return "The suspect got away. Press N to try again."
+		Chase.Phase.CHASING:
+			if not chase.visible:
+				return "Out of sight! Head for the orange marker."
+			if chase.distance < Chase.CATCH_DISTANCE:
+				return "Stay close, or ram them off the road! " + metres
+			return "Catch the red car. " + metres
+	return "Press N to start a chase."
+
+
+func _draw_marks() -> void:
+	if not player:
+		return
+	var middle := marks.size / 2
+	if chase.phase != Chase.Phase.WAITING:
+		var at := (chase.suspect.pos if chase.visible else chase.last_seen) - player.pos
+		# Hold a far-off marker at the edge of the map.
+		at = at.limit_length(REACH - 12).rotated(player.heading) * middle.x / REACH
+		marks.draw_circle(middle + at, 7, Color(0, 0, 0, 0.5), true, -1, true)
+		marks.draw_circle(middle + at, 5.5, Color(0.88, 0.19, 0.23) if chase.visible else Color(0.91, 0.64, 0.24), true, -1, true)
+	marks.draw_colored_polygon(PackedVector2Array([middle + Vector2(0, -10), middle + Vector2(7, 8), middle + Vector2(-7, 8)]), Color(0.17, 0.42, 1))
