@@ -16,7 +16,7 @@ const inBox = ([x, z], [x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1
 const PAINTED_TERRACES = [[-834, -330, -340, -18], [496, 228, 735, 300]];
 
 /** Buildings drawn by landmarks.js instead. They still stop a car. */
-const MODELLED = new Set(['relation/2623669']);
+const MODELLED = new Set(['relation/2623669', 'way/98503059']);
 
 /** OpenStreetMap lists ships that never move as buildings. These are the ones lying in the water. */
 export function shipsIn({ buildings, water }) {
@@ -37,6 +37,10 @@ const LANDMARKS = {
   'relation/1660675': { style: STONE, tint: [1.2, 1.15, 1.05], height: 17 }, // Lloyds amphitheatre
   'way/22751064': { style: STONE, tint: PALE_STONE, height: 17 }, // Central Library
   'way/123964058': { style: STONE, tint: PALE_STONE, height: 13 }, // Bristol Old Vic
+  'way/39019573': { style: STONE, tint: PALE_STONE, height: 13 }, // Victoria Rooms
+  'way/36990873': { style: STONE, tint: PALE_STONE, height: 17 }, // Museum & Art Gallery
+  'way/91186164': { style: STONE, tint: PALE_STONE, height: 13 }, // Royal West of England Academy
+  'way/4315318': { style: CONCRETE, tint: [1.25, 1.15, 1.1], height: 10 }, // Clifton Cathedral
   'way/541580046': { style: GLASS, tint: [0.9, 0.95, 1], height: 14 }, // We The Curious
 };
 
@@ -48,6 +52,10 @@ export function strip([x, z], [ux, uz], long, wide) {
 
 /** The way St Mary Redcliffe lies, and the middle of its tower. */
 export const REDCLIFFE = { tower: [769, 233.6], along: [0.987, 0.16] };
+
+/** The towers at the top of Park Street and on Clifton Down: the middle of each, and the way it lies. */
+export const WILLS = { at: [-251.8, -622], along: [0.949, 0.316] };
+export const CHRIST_CHURCH = { at: [-1307, -790.5], along: [0.956, -0.293] };
 
 /** Draws one building as one or more simple ones: { outer, holes, height, style, tint, roof }. */
 function special(building) {
@@ -66,6 +74,26 @@ function special(building) {
       { outer: strip(over(-6, 11), [ux, uz], 62, 9.5), holes: [], height: 21, roof: 'gabled', ...more },
       { outer: strip(over(30, -5), [-uz, ux], 32, 9), holes: [], height: 20.5, roof: 'gabled', ...more },
       { outer: strip([tx - ux * 5, tz - uz * 5], [ux, uz], 10, 10), holes: [], height: 37, roof: 'parapet', ...more },
+    ];
+  }
+  if (osm === 'way/175488942') {
+    // The Wills Memorial Building: long halls and the tower at the top of Park Street, with its lantern.
+    const { at: [x, z], along } = WILLS;
+    const more = { style: GOTHIC, tint: PALE_STONE, holes: [], roof: 'parapet' };
+    return [
+      { ...more, outer, holes: building.holes ?? [], height: 17 },
+      { ...more, outer: strip([x - along[0] * 8, z - along[1] * 8], along, 16, 16), height: 46 },
+      { ...more, outer: octagon([x, z], 6.2, Math.atan2(along[1], along[0]) + Math.PI / 8), height: 59 },
+    ];
+  }
+  if (osm === 'way/79848361') {
+    // Christ Church on Clifton Down: the nave, and the tower that carries its spire.
+    const { at: [x, z], along } = CHRIST_CHURCH;
+    const more = { style: GOTHIC, tint: [1.0, 0.95, 0.86], holes: [] };
+    return [
+      { ...more, outer, height: 11, roof: 'parapet' },
+      { ...more, outer: strip([-1336, -796], [0.956, -0.293], 38, 10), height: 18, roof: 'gabled' },
+      { ...more, outer: strip([x - along[0] * 4, z - along[1] * 4], along, 8, 8), height: 29, roof: 'parapet' },
     ];
   }
   if (osm === 'way/22751075') {
@@ -91,6 +119,24 @@ function special(building) {
   }
   return null;
 }
+
+// Bath stone and cream paint in Clifton; dark local stone and red brick in Redland and Cotham.
+const CREAMS = [[1.25, 1.13, 0.92], [1.18, 1.08, 0.9], [1.3, 1.24, 1.12], [1.12, 1.0, 0.8], [1.2, 1.2, 1.16], [1.28, 1.16, 0.88]];
+const VILLAS = [[1.02, 0.86, 0.76], [0.92, 0.84, 0.78], [1.1, 0.98, 0.84], [0.85, 0.8, 0.78]];
+const HARBOURSIDE = [-834, -556, 834, 556];
+
+/** The look of the streets up the hill, or null for the rest of the town. */
+function uphill({ outer: [[x, z]], kind }, area, height, r, seed) {
+  if (inBox([x, z], HARBOURSIDE) || area > 900 || height > 19 || ['industrial', 'warehouse', 'office', 'commercial'].includes(kind)) return null;
+  const tone = 0.82 + 0.3 * random(seed + 2);
+  const pick = (list) => list[Math.floor(random(seed + 4) * list.length)].map((c) => c * tone);
+  if (x < -640 && z < -60 && z > -1500) return r < 0.62 ? { style: RENDER, tint: pick(CREAMS) } : r < 0.92 ? { style: STONE, tint: pick(CREAMS) } : { style: BRICK, tint: pick(VILLAS) };
+  if (z < -700) return r < 0.6 ? { style: STONE, tint: pick(VILLAS) } : r < 0.85 ? { style: BRICK, tint: pick(VILLAS) } : { style: RENDER, tint: pick(CREAMS) };
+  return null;
+}
+
+/** Eight sides round a point. */
+const octagon = ([x, z], r, turn) => Array.from({ length: 8 }, (_, i) => [x + r * Math.cos(turn + (i * Math.PI) / 4), z + r * Math.sin(turn + (i * Math.PI) / 4)]);
 
 const CHURCH = new Set(['church', 'cathedral', 'chapel', 'religious']);
 
@@ -118,13 +164,14 @@ export function dress(building, index, area) {
   const guessed = building.guessed?.includes('height');
   let height = known.height ?? Math.max(3.2, building.height + (guessed ? (random(seed + 9) - 0.5) * 2.4 : 0));
   if (guessed && CHURCH.has(building.kind)) height = Math.max(height, 12);
-  let style = known.style ?? pickStyle(building, area, height, random(seed + 0.5));
+  const local = known.style === undefined && !CHURCH.has(building.kind) && !building.material ? uphill(building, area, height, random(seed + 0.5), seed) : null;
+  let style = known.style ?? local?.style ?? pickStyle(building, area, height, random(seed + 0.5));
   const tone = 0.75 + 0.45 * random(seed + 2);
-  let tint = known.tint ?? [tone, tone * (0.95 + 0.08 * random(seed + 6)), tone * 0.97];
+  let tint = known.tint ?? local?.tint ?? [tone, tone * (0.95 + 0.08 * random(seed + 6)), tone * 0.97];
   if (!known.tint && area < 260 && PAINTED_TERRACES.some((box) => inBox(building.outer[0], box)) && random(seed + 11) < 0.75) {
     style = RENDER;
     tint = TERRACE_TINTS[Math.floor(random(seed + 4) * TERRACE_TINTS.length)].map((c) => c * (0.85 + 0.3 * random(seed + 2)));
-  } else if (style === RENDER && !known.tint) {
+  } else if (style === RENDER && !known.tint && !local) {
     tint = RENDER_TINTS[Math.floor(random(seed + 4) * RENDER_TINTS.length)].map((c) => c * tone);
   }
   return [{ outer: building.outer, holes: building.holes ?? [], height, style, tint, seed, roof: building.roof }];

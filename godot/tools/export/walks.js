@@ -1,28 +1,29 @@
 // Works out where people can walk: points along the pavements, footpaths and squares, joined up.
-import { closestOnSegment } from '@game/chase/collision.js';
-
 const DETAIL = 4; // pixels for each metre
 const STEP = 3; // metres between points
 const BODY = 0.35; // half a person's width
 const FREE = 0, BLOCKED = 1, ROAD = 2;
 
-/** `planOf` paints the map (export.js). Returns { points: [x, z, room], links: [a, b, crossing], stops: [x, z, turn] }. */
-export function findWalks(map, { lamps, solids, parked, planOf }) {
+/**
+ * `planOf` paints the map (export.js). Returns { points: [x, z, room], links: [a, b, crossing], stops: [x, z, turn] }.
+ * Points on a footbridge have its height as well.
+ */
+export function findWalks(map, { land, roads: index, lamps, solids, parked, planOf }) {
   const { detail, roads, bounds } = map;
   const driven = roads.filter((r) => r.cars !== 'none');
+  const footbridges = map.decks.filter((d) => d.footbridge);
   const walked = [...roads.filter((r) => r.cars === 'none'), ...detail.paths];
   const line = (points, width = 0.2) => ({ points, width });
   const dot = (x, z, radius) => line([[x, z], [x, z + 0.01]], radius * 2);
   // Red is what nobody can walk through, green is where cars drive.
-  const paint = (all) => planOf(bounds, DETAIL, ({ ctx, fill, stroke }) => {
-    if (all) {
-      fill(map.water, '#f00');
-      stroke(map.water.flatMap(({ outer, holes = [] }) => [outer, ...holes].map((ring) => line([...ring, ring[0]]))), '#f00', BODY * 2);
-      stroke(walked, '#000', -BODY * 2); // footbridges and quays
-      ctx.globalCompositeOperation = 'lighten';
-    }
+  const [width, height] = ['X', 'Z'].map((k) => Math.ceil((bounds[`max${k}`] - bounds[`min${k}`]) * DETAIL));
+  const pixels = new Uint8Array(width * height);
+  planOf(bounds, DETAIL, ({ ctx, fill, stroke }) => {
+    fill(map.water, '#f00');
+    stroke(map.water.flatMap(({ outer, holes = [] }) => [outer, ...holes].map((ring) => line([...ring, ring[0]]))), '#f00', BODY * 2);
+    stroke(footbridges, '#000', -BODY * 2);
+    ctx.globalCompositeOperation = 'lighten';
     stroke(driven, '#0f0');
-    if (!all) return;
     fill([...map.buildings, ...detail.planting], '#f00');
     stroke(map.buildings.flatMap(({ outer, holes = [] }) => [outer, ...holes].map((ring) => line([...ring, ring[0]]))), '#f00', BODY * 2);
     stroke([...detail.walls, ...detail.fences].map((points) => line(points)), '#f00', BODY * 2);
@@ -32,15 +33,13 @@ export function findWalks(map, { lamps, solids, parked, planOf }) {
       ...[...detail.bins, ...detail.bollards, ...detail.postBoxes].map(([x, z]) => dot(x, z, 0.3)),
       ...parked.map(({ x, z, turn }) => line([[x - Math.sin(turn) * 1.3, z - Math.cos(turn) * 1.3], [x + Math.sin(turn) * 1.3, z + Math.cos(turn) * 1.3]], 1.9)),
     ], '#f00', BODY * 2);
+  }, (colours, y) => {
+    for (let i = 0; i < colours.length / 4; i++) pixels[y * width + i] = colours[i * 4] > 127 ? BLOCKED : colours[i * 4 + 1] > 127 ? ROAD : FREE;
   });
-  const canvas = paint(true);
-  const { width, height } = canvas;
-  const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
   const at = (x, z) => {
     const px = Math.floor((x - bounds.minX) * DETAIL), pz = Math.floor((z - bounds.minZ) * DETAIL);
     if (px < 8 || pz < 8 || px >= width - 8 || pz >= height - 8) return BLOCKED;
-    const i = (pz * width + px) * 4;
-    return pixels[i] > 127 ? BLOCKED : pixels[i + 1] > 127 ? ROAD : FREE;
+    return pixels[pz * width + px];
   };
   /** The worst thing on a straight line. */
   const between = ([ax, az], [bx, bz]) => {
@@ -104,7 +103,7 @@ export function findWalks(map, { lamps, solids, parked, planOf }) {
   const lights = map.nodes && detail.signals;
   const crossings = [];
   for (const road of driven) {
-    if (road.class === 'service') continue;
+    if (road.class === 'service' || road.heights) continue;
     const places = along(road.points);
     const sides = [-1, 1].map((side) => places.map(([x, z, dx, dz]) => {
       // As far from the kerb as the pavement allows.
@@ -156,9 +155,15 @@ export function findWalks(map, { lamps, solids, parked, planOf }) {
   }
 
   // Over the mouths of side streets.
-  const all = [...new Set(ends)];
-  for (const id of all) {
-    all.map((other) => [Math.hypot(points[other][0] - points[id][0], points[other][1] - points[id][1]), other])
+  const byPlace = new Map();
+  for (const id of new Set(ends)) {
+    const key = cell(points[id][0], points[id][1]);
+    byPlace.set(key, [...(byPlace.get(key) ?? []), id]);
+  }
+  for (const id of new Set(ends)) {
+    const around = [];
+    for (const dx of [-20, -10, 0, 10, 20]) for (const dz of [-20, -10, 0, 10, 20]) around.push(...(byPlace.get(cell(points[id][0] + dx, points[id][1] + dz)) ?? []));
+    around.map((other) => [Math.hypot(points[other][0] - points[id][0], points[other][1] - points[id][1]), other])
       .filter(([d, other]) => d > 3 && d < 17 && between(points[id], points[other]) === ROAD)
       .sort((a, b) => a[0] - b[0]).slice(0, 1).forEach(([, other]) => join(id, other, true));
   }
@@ -187,12 +192,8 @@ export function findWalks(map, { lamps, solids, parked, planOf }) {
   // People wait beside bus stops, looking at the road.
   const stops = [];
   for (const [x, z] of detail.busStops) {
-    let best = null;
-    for (const { points: p } of driven) for (let i = 1; i < p.length; i++) {
-      const c = closestOnSegment(x, z, ...p[i - 1], ...p[i]);
-      if (!best || c.distance < best.distance) best = c;
-    }
-    if (!best || best.distance > 14) continue;
+    const [best] = index.near(x, z, 11).filter(({ road }) => road.cars !== 'none' && !road.heights);
+    if (!best) continue;
     const turn = Math.atan2(x - best.x, z - best.z);
     for (const along of [-3.4, -2.5, 2.4, 3.3]) {
       const p = [x + Math.cos(turn) * along, z - Math.sin(turn) * along];
@@ -201,7 +202,10 @@ export function findWalks(map, { lamps, solids, parked, planOf }) {
   }
   console.info(`walks: ${kept.length} of ${points.length} points, groups ${sizes.filter((s) => s >= 25).sort((a, b) => b - a).slice(0, 8)}, ${crossings.length} crossings, ${stops.length} places at bus stops`);
   return {
-    points: kept.map((p) => p.slice(0, 3).map(round)),
+    points: kept.map(([x, z, room]) => {
+      const [bridge] = land.decksAt(x, z).filter(({ deck, off }) => deck.footbridge && off < 0.1);
+      return (bridge ? [x, z, room, bridge.y] : [x, z, room]).map(round);
+    }),
     links: links.filter(([a, b]) => number.has(a) && number.has(b)).map(([a, b, c]) => [number.get(a), number.get(b), c]),
     stops,
   };

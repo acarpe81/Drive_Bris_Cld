@@ -37,19 +37,39 @@ function png(bytes, width, height, channels) {
 }
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const server = await createServer({ configFile: `${here}vite.config.js` });
+await mkdir(`${out}surfaces`, { recursive: true });
+/** Takes the files that the page sends, some of them in parts. */
+const waiting = new Map();
+const receiver = {
+  name: 'receive-files',
+  configureServer({ middlewares }) {
+    middlewares.use('/save', async (request, response) => {
+      const asked = new URL(request.url, 'http://localhost').searchParams;
+      const name = asked.get('name');
+      const parts = waiting.get(name) ?? [];
+      for await (const part of request) parts.push(part);
+      waiting.set(name, parts);
+      if (asked.get('last') !== '1') {
+        response.end();
+        return;
+      }
+      waiting.delete(name);
+      const body = Buffer.concat(parts);
+      const [width, height, channels] = ['width', 'height', 'channels'].map((key) => Number(asked.get(key)));
+      response.statusCode = /^[\w/]+\.\w+$/.test(name) ? 200 : 400;
+      if (response.statusCode === 200) await writeFile(out + name, width ? png(body, width, height, channels) : body);
+      response.end();
+    });
+  },
+};
+const server = await createServer({ configFile: `${here}vite.config.js`, plugins: [receiver] });
 await server.listen();
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--max-old-space-size=8192'] });
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.error(e));
 page.on('console', (m) => ['error', 'info'].includes(m.type()) && console.log(m.text()));
 await page.goto(server.resolvedUrls.local[0]);
 await page.waitForFunction(() => window.run, null, { polling: 200 });
-const { files, raw, lawn, street } = await page.evaluate(() => window.run());
-await mkdir(`${out}surfaces`, { recursive: true });
-for (const [name, text] of Object.entries(files)) await writeFile(out + name, Buffer.from(text, 'base64'));
-for (const [name, { width, height, bytes }] of Object.entries(raw)) await writeFile(`${out}surfaces/${name}.png`, png(Buffer.from(bytes, 'base64'), width, height, 4));
-await writeFile(`${out}lawn.png`, png(Buffer.from(lawn, 'base64'), street.lawn.width, street.lawn.height, 1));
-await writeFile(`${out}street.json`, JSON.stringify(street));
+await page.evaluate(() => window.run());
 await browser.close();
 await server.close();
