@@ -11,15 +11,16 @@ var chance := RandomNumberGenerator.new()
 func _init() -> void:
 	chance.seed = 12
 	DirAccess.make_dir_recursive_absolute(FOLDER)
-	# The four tones that UK police siren amplifiers carry. The Metropolitan Police fit RSG's MCS32, whose
-	# tones are wail, yelp, two-tone and pulsar. RSG does not publish pitches, so these were measured from
-	# the sample recordings of Haztec, another siren maker (haztec.uk/pages/siren-tones). The wail's and the
-	# two-tone's timing also agree with Catchpole and McKeown, "A framework for the design of ambulance
-	# sirens". Each takes a share of the way through its repeat, 0 to 1, and gives a pitch in hertz.
-	save("siren_wail", siren(5.4, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
-	save("siren_yelp", siren(0.42, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
+	# The four tones that UK police siren amplifiers carry: wail, yelp, two-tone and pulsar. The wail and the
+	# yelp follow a recording of a British police car (freesound.org/s/706296): how the pitch curves, how
+	# long it takes, and how strong each overtone is. A police car recorded in Mill Hill, London
+	# (freesound.org/s/69644) has a wail of the same shape. The two-tone, the horn and the pulsar's speed were
+	# measured from samples by Haztec, a siren maker (haztec.uk/pages/siren-tones).
+	# Each takes a share of the way through its repeat, 0 to 1, and gives a pitch in hertz.
+	save("siren_wail", siren(4.63, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
+	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
-	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
+	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("horn", air_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
@@ -67,9 +68,13 @@ func noise(seconds: float) -> PackedFloat32Array:
 	return sound
 
 
-## Up and down once at a steady rate, from 0 to 1 and back.
-func swing(t: float) -> float:
-	return 1 - absf(2 * t - 1)
+## Up and down once, from 0 to 1 and back. The pitch shoots up and levels off, then drops quickly and
+## levels off again.
+func climb(t: float) -> float:
+	const RISE := 0.483 # share of the time spent going up
+	if t < RISE:
+		return (1 - exp(-2.8 * t / RISE)) / (1 - exp(-2.8))
+	return (exp(-1.96 * (t - RISE) / (1 - RISE)) - exp(-1.96)) / (1 - exp(-1.96))
 
 
 ## Keeps the part of a sound near a pitch. It goes round twice, so that a loop's ends still meet.
@@ -97,7 +102,19 @@ func band(sound: PackedFloat32Array, pitch: float, sharp: float) -> PackedFloat3
 	return made
 
 
-## A siren's tone: mostly one clear note, with a little of the edge that a horn speaker driven hard adds.
+## How loud each overtone of a siren is, in decibels, at pitches from 750 Hz in steps of 150 Hz.
+const OVERTONES := [
+	[31, 39, 32, 33, 28, 25, 20, 19],
+	[37, 36, 35, 30, 24, 22, 19, 18],
+	[41, 30, 34, 27, 25, 21, 19, 17],
+	[42, 32, 32, 26, 21, 20, 18, 18],
+	[37, 40, 31, 24, 21, 19, 18, 16],
+	[37, 40, 28, 23, 23, 22, 17, 14],
+	[40, 39, 34, 28, 26, 24, 16, 13],
+]
+
+
+## A siren's tone, with the overtones of a real one heard through its horn speaker.
 func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	# Short ones are repeated, so that a loop is never shorter than half a second.
 	var repeats := ceili(0.5 / seconds)
@@ -113,8 +130,11 @@ func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	var phase := 0.0
 	for i in count:
 		phase = fposmod(phase + pitches[i] * tune / RATE, 1)
-		var turn := TAU * phase
-		sound[i] = sin(turn) + 0.14 * sin(2 * turn) + 0.18 * sin(3 * turn) + 0.05 * sin(4 * turn) + 0.06 * sin(5 * turn)
+		var place := clampf((pitches[i] - 750) / 150, 0, OVERTONES.size() - 1.001)
+		var row := int(place)
+		for n in 8:
+			var loudness := lerpf(OVERTONES[row][n], OVERTONES[row + 1][n], place - row)
+			sound[i] += db_to_linear(loudness - 40) * sin(TAU * (n + 1) * phase)
 	return sound
 
 
