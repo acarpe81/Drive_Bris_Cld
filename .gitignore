@@ -2,3 +2,4 @@ node_modules/
 dist/
 .DS_Store
 *.osm.pbf
+__pycache__/

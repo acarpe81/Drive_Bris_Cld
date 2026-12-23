@@ -281,8 +281,8 @@ static func _must_give_way(car: TrafficCar, to: CarState) -> bool:
 
 
 ## `suspect` may be null. `siren` is true while the police want to be let past. `collide(car, dt)`
-## moves a sliding car and keeps it out of walls.
-func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide: Callable) -> void:
+## moves a sliding car and keeps it out of walls. `walkers` are people in the road.
+func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide: Callable, walkers: Array[CarState] = []) -> void:
 	time += dt
 	turn = (turn + 1) % TURNS
 	if turn == 0:
@@ -290,6 +290,7 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 	var others: Array[CarState] = []
 	others.assign(cars)
 	others.append(player)
+	others.append_array(walkers)
 	if suspect:
 		others.append(suspect)
 	for i in cars.size():

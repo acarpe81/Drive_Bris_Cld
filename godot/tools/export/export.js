@@ -25,6 +25,7 @@ import { createModel, paintFor } from '@game/traffic/models.js';
 import { createPoliceCar } from '@game/vehicle/model.js';
 import { createSuspectCar } from '@game/vehicle/suspectModel.js';
 import { recorded } from './recordScatter.js';
+import { findWalks } from './walks.js';
 
 const TILE = 160; // metres: big meshes are cut into squares, so that those out of sight cost nothing
 const LAWN_DETAIL = 2.5; // pixels for each metre
@@ -464,6 +465,8 @@ window.run = async () => {
   note('files');
   const parked = parkedCars(bays);
   const clearOfRoads = ({ x, z }) => !chase.roads.contains(x, z, 0.5);
+  const walks = findWalks(map, { lamps: lampSet.lamps, solids: solidPlaces(map), parked, planOf });
+  note('walks');
   const street = {
     attribution: map.attribution,
     bounds: map.bounds,
@@ -483,6 +486,7 @@ window.run = async () => {
     walls: map.buildings.map(({ outer, holes }) => ({ outer, holes })),
     rails: railsFor(map),
     solids: solidPlaces(map).filter(clearOfRoads).map(({ x, z, radius }) => [x, z, radius]),
+    walks,
     parkedSolid: parked.filter(clearOfRoads).map(({ x, z, turn }) => [x, z, turn]),
   };
   return { files, raw, lawn: base64(lawn), street };
