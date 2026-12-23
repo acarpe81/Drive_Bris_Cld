@@ -9,6 +9,9 @@ Turns [OpenStreetMap](https://www.openstreetmap.org) data into map files the gam
 | `convert.mjs` | Turns the box into a game map |
 | `build.mjs` | Runs both and writes the file in `data/` |
 | `detail.mjs` | Adds what stands between the buildings |
+| `bristol.mjs`, `areas/bristol.json` | Builds the larger map with hills: Harbourside, Clifton, the Suspension Bridge and Redland |
+| `overture.mjs`, `heights.mjs` | Its streets and buildings from Overture Maps, and its ground heights |
+| `data/bristol.json`, `bristol-ground.bin`, `bristol-detail.json` | The larger map, which the Godot game uses |
 | `data/harbourside.json` | Bristol Harbourside, made by `npm run map` |
 | `data/harbourside-detail.json` | Its trees, grass and street furniture, made by `npm run map:detail` |
 | `data/sample.json` | A small **made-up** town for tests. It is not Bristol |
@@ -38,12 +41,28 @@ npm run map:detail -- overture
 
 The file in the repository uses release 2026-12-16.0.
 
-In the game, use `loadMap('harbourside')` from `src/world/loadMap.js`.
+## The larger map
+
+The Godot game uses `data/bristol.json`. It needs the Overture downloads above for
+`--bbox=-2.645,51.441,-2.582,51.479`, with `water` as an extra type, and ground heights: the zoom 15 PNGs of the
+[Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) in the "terrarium" form, from
+`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/{x}/{y}.png`, saved as `{x}_{y}.png`
+for x 16143 to 16149 and y 10900 to 10906. In Bristol these hold the Environment Agency's laser survey.
+
+```sh
+npm run map:bristol -- overture heights
+npm run map:detail -- overture areas/bristol.json
+```
+
+`heights.mjs` levels the ground across each street, keeps the slope along it even, fills the docks up to
+their quays and works out the height of every bridge.
+
+In the browser game, use `loadMap('harbourside')` from `src/world/loadMap.js`.
 
 ## Format
 
 Distances are metres from the centre of the area. `x` grows east and `z` grows south, matching
-the game's axes. Every point is `[x, z]`. The map is flat: there are no ground heights.
+the game's axes. Every point is `[x, z]`. Harbourside is flat. The larger map has a height for the ground every 5 m.
 
 | Field | Meaning |
 | --- | --- |
@@ -56,6 +75,7 @@ the game's axes. Every point is `[x, z]`. The map is flat: there are no ground h
 | `nodes` | Where road pieces meet or end: `x`, `z`, and `edge`, true where the area cuts a road |
 | `roads` | Road pieces, see below |
 | `water`, `buildings` | Shapes: an `outer` ring and `holes`. The last point is not a repeat of the first |
+| `ground` | Larger map only: `file` holds a grid of 16-bit heights, `across` × `down`, `step` metres apart, row by row from the north-west. Multiply by `metres` |
 
 Roads are split at junctions, so `roads` and `nodes` form a graph for route finding:
 
@@ -67,6 +87,7 @@ Roads are split at junctions, so `roads` and `nodes` form a graph for route find
 | `oneway` | `true` when traffic runs only from `from` to `to` |
 | `cars` | `open`, `restricted` (private or buses only) or `none` (pedestrian street) |
 | `bridge`, `tunnel`, `layer` | Bridges cross water, so check roads before stopping a car at a water edge |
+| `heights` | Larger map only: the height of each point of a road on a bridge |
 | `name`, `ref`, `class`, `osm` | From OpenStreetMap |
 
 Footpaths, cycle paths and steps are left out.
@@ -101,4 +122,5 @@ ground up, so a car would hit them there. No street on the Queen Square loop is 
 available under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/1-0/). The detail file also uses data from the Overture
 Maps Foundation. See
 <https://www.openstreetmap.org/copyright>. The game must show “© OpenStreetMap contributors” with
-that link. The made-up sample contains no OpenStreetMap data.
+that link. The larger map's files come from the same sources, and its ground heights contain Environment Agency information © Environment
+Agency and database right, under the [Open Government Licence](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). The made-up sample contains no OpenStreetMap data.
