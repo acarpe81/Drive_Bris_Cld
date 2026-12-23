@@ -1,7 +1,7 @@
 # Drive Bristol in Godot
 
 The game in the [Godot](https://godotengine.org) 4.8 engine: the whole Harbourside map with the police
-car, the chase, traffic, traffic lights and siren. New work on the game goes here. The three.js browser
+car, the chase, traffic, traffic lights and sound. New work on the game goes here. The three.js browser
 game in the rest of this repository is where the streets, buildings and cars are still made:
 `tools/export` copies them out of it, so a change to `map/` or `src/world/` shows up here after a
 new export.
@@ -18,6 +18,7 @@ npm install
 node godot/tools/export/run.mjs                                    # copies the pieces into assets/
 godot --headless --path godot --import                             # errors about street.tscn are expected here
 godot --headless --path godot --script res://tools/build_street.gd # makes street.tscn
+godot --headless --path godot --script res://tools/build_sounds.gd # makes the sounds
 godot --path godot                                                 # play
 godot --headless --path godot --script res://tools/check.gd # tests the rules and the driving
 godot --headless --path godot --export-release Windows build/DriveBristol.exe
@@ -40,7 +41,8 @@ its own node. Running `build_street.gd` again overwrites those changes.
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
+| `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
-| `tools/` | Export from the browser game, scene builder, driving check, pictures |
+| `tools/` | Export from the browser game, scene and sound builders, driving check, pictures |
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation; see [map/README.md](../map/README.md).

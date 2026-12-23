@@ -177,6 +177,18 @@ offset_top = -358.0
 offset_right = -28.0
 offset_bottom = -128.0
 
+[node name="Siren" type="Label" parent="Screen"]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -528.0
+offset_top = -394.0
+offset_right = -28.0
+offset_bottom = -364.0
+horizontal_alignment = 2
+label_settings = SubResource("small")
+
 [node name="Street" type="Label" parent="Screen"]
 anchor_left = 1.0
 anchor_top = 1.0
@@ -217,8 +229,8 @@ offset_left = 24.0
 offset_top = -84.0
 offset_right = 900.0
 offset_bottom = -44.0
-text = "W A S D or arrows: drive    Space: handbrake    N: start a chase    E: blue lights    Q: siren    R: back to the start
-F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"
+text = "W A S D or arrows: drive    Space: handbrake    N: start a chase    E: blue lights    R: back to the start
+Q: siren    1 2 3 4: choose a siren    B: horn    M: mute    F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"
 label_settings = SubResource("small")
 
 [node name="Credit" type="LinkButton" parent="Screen"]

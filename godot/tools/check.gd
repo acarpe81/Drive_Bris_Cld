@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic game
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic sound game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -32,7 +32,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "game"]:
+	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "sound", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -240,6 +240,34 @@ func check_traffic() -> void:
 	expect("a hard hit knocks a car loose and it comes to rest", hit.loose < 0 and not in_house(hit.pos), hit.loose)
 
 
+func check_sound() -> void:
+	var sounds: Sounds = main.sounds
+	sounds.choose(2)
+	var named := sounds.siren_name()
+	sounds.choose(2)
+	expect("choosing a siren sounds it, choosing it again stops it", named == "Siren: Two-tone" and not sounds.siren_on, named)
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	main.chase.phase = Chase.Phase.WAITING
+	car.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+	var highest := 0.0
+	var gears := {}
+	for i in 720:
+		car.handling.step(1, 0, 0, false, STEP)
+		sounds.update(STEP, car, main.chase, main.traffic)
+		highest = maxf(highest, sounds.rpm)
+		gears[sounds.gear] = true
+	expect("the engine works up through the gears", gears.size() >= 4 and highest < 4400 and highest > 3000, [gears.keys(), roundi(highest)])
+	var skid := Sounds.slip(car)
+	car.handling.velocity = CarState.facing(car.handling.heading + 0.5) * 15
+	expect("tyres are quiet when gripping and loud when sliding", skid < 0.05 and Sounds.slip(car) > 0.8, [skid, Sounds.slip(car)])
+	var playing := func() -> int: return sounds.crashes.filter(func(p: AudioStreamPlayer3D) -> bool: return p.playing).size()
+	sounds.quiet_for = 0
+	sounds.crash(0.5, Vector2.ZERO)
+	var soft: int = playing.call()
+	sounds.crash(12, Vector2.ZERO)
+	expect("a hard hit is heard and a touch is not", soft == 0 and playing.call() == 1, [soft, playing.call()])
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -258,7 +286,7 @@ func check_game() -> void:
 	press(KEY_Q)
 	await process_frame
 	await process_frame
-	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.siren_on, main.chase.phase)
+	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
 	var from: Vector2 = car.handling.pos
 	var most := 0.0
 	var until := Time.get_ticks_msec() + 12000
