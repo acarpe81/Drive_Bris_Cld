@@ -4,11 +4,12 @@ A GTA-inspired browser game about driving a police car around Bristol, UK.
 
 The engine is [three.js](https://threejs.org), built with [Vite](https://vite.dev).
 
-So far there is one police car, modelled on a BMW X5, and one repeating chase. The browser version covers Bristol's
-Harbourside, starting in Prince Street, with everyday traffic and landmarks; the Godot version adds Clifton and Redland.
+So far there is one police car and one repeating chase. The browser version has a BMW X5 and covers Bristol's
+Harbourside, starting in Prince Street, with everyday traffic and landmarks; the Godot version has a Volvo XC60 and
+adds Clifton and Redland.
 
 The game is moving to the Godot engine: see [godot/README.md](godot/README.md) for the Windows version, where new
-work goes. The browser version described below is still the source of its map, buildings and cars.
+work goes. The browser version described below is still the source of its map, buildings and other cars.
 
 ## Run it
 

@@ -23,7 +23,6 @@ import { RoadIndex } from './roadIndex.js';
 import { createTrees } from '@game/world/trees.js';
 import { findLights } from '@game/traffic/lights.js';
 import { createModel, paintFor } from '@game/traffic/models.js';
-import { createPoliceCar } from '@game/vehicle/model.js';
 import { createSuspectCar } from '@game/vehicle/suspectModel.js';
 import groundFile from '../../../map/data/bristol-ground.bin?url';
 import oldTown from '../../../map/data/harbourside.json';
@@ -180,27 +179,6 @@ const glowOf = (object) => {
   return found;
 };
 
-function policeCar() {
-  const police = createPoliceCar();
-  const off = { strobes: [0, 0], heads: [0, 0], left: 0, right: 0, leftGlow: 0, rightGlow: 0 };
-  const names = new Map();
-  police.update(still, 0, off, 0.001);
-  const before = glowOf(police.object);
-  // Switch each set of lamps on in turn to find out which material it is.
-  for (const [name, on] of Object.entries({
-    lamp_left: { left: 1 }, lamp_right: { right: 1 }, strobe_0: { strobes: [1, 0] }, strobe_1: { strobes: [0, 1] }, head_0: { heads: [1, 0] }, head_1: { heads: [0, 1] },
-  })) {
-    police.update(still, 0, { ...off, ...on }, 0.001);
-    for (const [material, value] of glowOf(police.object)) {
-      if (value > (before.get(material) ?? 0)) names.set(material, material.emissive.r > 0.8 && material.emissive.g < 0.3 ? name.replace('strobe', 'red') : name);
-    }
-  }
-  police.update({ ...still, braking: true }, 0, off, 0.001);
-  for (const [material, value] of glowOf(police.object)) if (value > (before.get(material) ?? 0)) names.set(material, 'brake');
-  police.update(still, 0, off, 0.001);
-  return { object: police.object, names };
-}
-
 function suspectCar() {
   const suspect = createSuspectCar();
   suspect.update({ ...still, vz: -10 }, 0.001);
@@ -212,13 +190,12 @@ function suspectCar() {
   return { object: suspect.object, names };
 }
 
-/** Saves a car as file.glb, with the pictures of its window openings if it has any. */
+/** Saves a car as file.glb. */
 const exportCar = async (file, { object, names }) => {
   const root = new THREE.Group();
   root.name = 'Car';
   const shell = object.children[0].children.find((o) => o.isMesh);
   let count = 0;
-  const windows = {};
   const copies = new Map();
   const convert = (from, to) => {
     for (const child of from.children) {
@@ -234,14 +211,6 @@ const exportCar = async (file, { object, names }) => {
           else if (child === shell) name = 'shell';
           else if (material.isMeshPhysicalMaterial) name = 'panel';
           copies.set(material, plain(material, name ?? `part_${count++}`));
-          if (name === 'shell') {
-            const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
-            material.onBeforeCompile(shader);
-            for (const [key, { value }] of Object.entries(shader.uniforms)) {
-              if (value?.isTexture) windows[key] = value.image;
-              else windows[key] = value.toArray();
-            }
-          }
         }
         made = new THREE.Mesh(child.geometry, copies.get(material));
       }
@@ -262,9 +231,6 @@ const exportCar = async (file, { object, names }) => {
     hub.children[0].name = `Tyre${i}`;
   });
   await save(`${file}.glb`, await glb(root));
-  if (!windows.sideWindow) return null;
-  for (const key of ['side', 'top', 'rear']) await save(`window_${key}.png`, await toBytes(windows[`${key}Window`]));
-  return Object.fromEntries(['side', 'top', 'rear'].map((key) => [key, windows[`${key}Box`]]));
 };
 
 /** The everyday cars: one body, wheels and lamps for each kind. */
@@ -484,7 +450,6 @@ window.run = async () => {
   note('signs');
   await save('lamp.glb', await glb(lampModel));
   await save('traffic.glb', await glb(trafficCars()));
-  const windowBoxes = await exportCar('police', policeCar());
   await exportCar('suspect', suspectCar());
 
   const models = new THREE.Group();
@@ -574,7 +539,6 @@ window.run = async () => {
     ground: { step: land.step, across: land.across, down: land.down, metres: map.ground.metres },
     decks: map.decks.map(({ points, heights: ys, width }) => ({ points: points.map((p) => p.map(round)), heights: ys.map(round), width })),
     lawn: { width: lawnSize[0], height: lawnSize[1], detail: LAWN_DETAIL },
-    windowBoxes,
     lamps: lamps.map(({ x, y, z, armX, armZ, deck }) => [...[x, y, z, armX, armZ].map(round), deck]),
     paints: Object.fromEntries(KINDS.map((kind) => [kind, Array.from({ length: 24 }, (_, id) => paintFor(kind, id))])),
     nodes: map.nodes.map(({ x, z }, id) => (nodeHeights[id] === null ? [x, z] : [x, z, nodeHeights[id]])),

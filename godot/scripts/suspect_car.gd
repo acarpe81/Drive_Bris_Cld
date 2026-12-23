@@ -19,9 +19,10 @@ func _ready() -> void:
 	box.size = Vector3(1.8, 1.2, 4)
 	shape.shape = box
 	add_child(shape)
-	look = CarLook.new("suspect", {"axle": 1.27, "wheel": 0.32, "arch": 0.388, "dirt": 1.15})
+	look = CarLook.new("res://assets/suspect.glb", {"axle": 1.27, "wheel": 0.32, "arch": 0.388, "dirt": 1.15})
 	add_child(look.model)
 	look.model.add_child(CarLook.spray(0.74, 1.27))
+	look.model.add_child(CarLook.ground_shade(Vector2(0.86, 1.98), 0.74, 1.27))
 	for side in [-1, 1]:
 		var beam := SpotLight3D.new()
 		beam.position = Vector3(side * 0.58, 0.7, -2.05)

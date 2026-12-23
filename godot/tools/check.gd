@@ -550,6 +550,8 @@ func check_game() -> void:
 	press(KEY_Q)
 	await process_frame
 	await process_frame
+	var dark := ["lamp_left", "lamp_right", "strobe_0", "strobe_1", "red_0", "red_1", "head_0", "head_1", "brake"].filter(func(n: String) -> bool: return not car.lamps.has(n))
+	expect("the police car has all its lamps, but not", dark.is_empty(), dark)
 	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
 	var from: Vector2 = car.handling.pos
 	var most := 0.0

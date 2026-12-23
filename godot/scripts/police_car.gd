@@ -1,15 +1,16 @@
 class_name PoliceCar
 extends CharacterBody3D
-## The BMW X5 from the browser game, with real headlights and blue lights.
+## The player's car, a marked police Volvo XC60 made by tools/police_car, with real headlights and blue lights.
 
 ## The car hit something solid, losing this much speed in m/s.
 signal bumped(speed: float, at: Vector2)
 
-const WHEEL_RADIUS := 0.385
+const AXLE := 1.4325 # metres from the middle to each axle
+const TRACK := 0.815 # and to each wheel
+const WHEEL_RADIUS := 0.37
 
 var handling := Handling.new()
 var lights_on := false
-var street: Dictionary
 ## Turned off while something else, such as a test, is steering.
 var player_drives := true
 ## Whether it is rubbing along something solid.
@@ -21,7 +22,7 @@ var body: Node3D
 var look: CarLook
 var lamps := {} # name to material
 var beacons: Array[OmniLight3D] = []
-var brake_glow: OmniLight3D
+var brake_glow: SpotLight3D
 
 
 func _ready() -> void:
@@ -29,22 +30,23 @@ func _ready() -> void:
 	collision_layer = 0
 	shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.94, 1.2, 4.8)
+	box.size = Vector3(1.9, 1.2, 4.7)
 	shape.shape = box
 	add_child(shape)
 
-	look = CarLook.new("police", {"axle": 1.488, "wheel": WHEEL_RADIUS, "arch": 0.44, "dirt": 0.8}, street.windowBoxes)
+	look = CarLook.new("res://police_car/car.glb", {"axle": AXLE, "wheel": WHEEL_RADIUS, "arch": 0.43, "dirt": 0.55})
 	add_child(look.model)
 	body = look.body
 	lamps = look.lamps
-	look.model.add_child(CarLook.spray(0.84, 1.488))
+	look.model.add_child(CarLook.spray(TRACK, AXLE))
+	look.model.add_child(CarLook.ground_shade(Vector2(0.93, 2.33), TRACK, AXLE))
 	_add_lights()
 
 
 func _add_lights() -> void:
 	for side in [-1, 1]:
 		var beam := SpotLight3D.new()
-		beam.position = Vector3(side * 0.68, 0.9, -2.42)
+		beam.position = Vector3(side * 0.66, 0.82, -2.3)
 		beam.rotation = Vector3(-0.075, side * -0.03, 0)
 		beam.light_color = Color(0.9, 0.94, 1)
 		beam.light_energy = 9
@@ -59,7 +61,7 @@ func _add_lights() -> void:
 		body.add_child(beam)
 
 		var blue := OmniLight3D.new()
-		blue.position = Vector3(side * 0.85, 2.15, 0.28)
+		blue.position = Vector3(side * 0.7, 2.05, 0.335)
 		blue.light_color = Color(0.06, 0.2, 1)
 		blue.light_energy = 0
 		blue.omni_range = 40
@@ -68,11 +70,14 @@ func _add_lights() -> void:
 		blue.shadow_enabled = true
 		body.add_child(blue)
 		beacons.append(blue)
-	brake_glow = OmniLight3D.new()
-	brake_glow.position = Vector3(0, 0.95, 2.85)
+	# Shines backwards and down, so that it colours the road behind and not the car itself.
+	brake_glow = SpotLight3D.new()
+	brake_glow.position = Vector3(0, 0.95, 2.4)
+	brake_glow.rotation = Vector3(-0.35, PI, 0)
 	brake_glow.light_color = Color(1, 0.07, 0.03)
-	brake_glow.omni_range = 9
-	brake_glow.light_energy = 0.25
+	brake_glow.spot_range = 9
+	brake_glow.spot_angle = 68
+	brake_glow.spot_angle_attenuation = 0.8
 	body.add_child(brake_glow)
 
 
@@ -108,7 +113,7 @@ func drive(dt: float) -> void:
 	position = Vector3(handling.pos.x, handling.y, handling.pos.y)
 	rotation.y = handling.heading
 	# Walls stand on the flat plan of the map, so what hits them stays down there.
-	shape.position = Vector3(0, 0.9 - handling.y, 0.07)
+	shape.position = Vector3(0, 0.9 - handling.y, 0.045)
 	collision_mask = Walls.facing(handling, Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS)
 	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
 	move_and_slide()
@@ -134,7 +139,7 @@ func show_state(dt: float) -> void:
 
 ## Places the model on the slope.
 func _stand() -> void:
-	var stance := Terrain.stance(handling.pos, handling.heading, handling.y, 1.49, 0.84)
+	var stance := Terrain.stance(handling.pos, handling.heading, handling.y, AXLE, TRACK)
 	position = stance.origin
 	rotation = Vector3(0, handling.heading, 0)
 	look.model.basis = basis.inverse() * stance.basis
@@ -160,8 +165,7 @@ func flash(time: float) -> void:
 		_shine("red_%d" % side, quick * 9)
 		_shine("head_%d" % side, 12.0 if mine else 0.0)
 		beacons[side].light_energy = 9.0 * sin(PI * half) if mine else 0.0
-	lamps.brake.set_shader_parameter("glow", 9.0 if handling.braking else 0.0)
-	lamps.brake.set_shader_parameter("colour", Color(1, 1, 1, 1 if handling.braking else 0))
+	_shine("brake", 6.0 if handling.braking else 0.0)
 	brake_glow.light_energy = 1.6 if handling.braking else 0.25
 
 
