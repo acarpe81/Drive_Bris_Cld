@@ -1,0 +1,58 @@
+config_version=5
+
+[application]
+
+config/name="Drive Bristol: Queen Square in Godot"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+boot_splash/bg_color=Color(0.04, 0.045, 0.05, 1)
+boot_splash/show_image=false
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/mode=3
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[importer_defaults]
+
+texture={
+"compress/high_quality": true,
+"compress/mode": 2,
+"detect_3d/compress_to": 0,
+"mipmaps/generate": true,
+"process/fix_alpha_border": false
+}
+scene={
+"meshes/ensure_tangents": false,
+"meshes/force_disable_compression": true,
+"meshes/generate_lods": false
+}
+
+[physics]
+
+common/physics_ticks_per_second=120
+common/physics_interpolation=true
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+rendering_device/driver.windows="vulkan"
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/use_debanding=true
+environment/screen_space_reflection/half_size=false
+environment/volumetric_fog/volume_size=128
+environment/volumetric_fog/volume_depth=96
+environment/ssao/quality=3
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
+lights_and_shadows/positional_shadow/atlas_size=8192
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/positional_shadow/atlas_quadrant_0_subdiv=2
+lights_and_shadows/positional_shadow/atlas_quadrant_1_subdiv=2
+lights_and_shadows/positional_shadow/atlas_quadrant_2_subdiv=3
+lights_and_shadows/positional_shadow/atlas_quadrant_3_subdiv=3
+reflections/reflection_atlas/reflection_count=16
+global_illumination/sdfgi/probe_ray_count=2
+reflections/specular_occlusion/enabled=false

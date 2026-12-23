@@ -1,0 +1,65 @@
+extends SceneTree
+## Saves pictures of the street for checking by eye:
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights] ...
+## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
+
+func _init() -> void:
+	run.call_deferred()
+
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	print("picture size ", root.size)
+	var main: Node3D = (load("res://main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	print("loaded at ", Time.get_ticks_msec() / 1000, " s")
+	main.automatic = false
+	main.set_detail(_setting("DETAIL", 0))
+	main.car.player_drives = false
+	_lighten(main, OS.get_environment("WITHOUT").split(","))
+	for shot in args.slice(1):
+		var bits := shot.split(",")
+		var heading := deg_to_rad(float(bits[3]))
+		main.car.put_at(float(bits[1]), float(bits[2]), heading)
+		main.yaw = heading
+		main.car.lights_on = bits.size() > 4
+		main.get_node("Screen/Keys").visible = false
+		# Hold the flashing lights still, so that every picture shows the same moment.
+		main.car.set_process(false)
+		main.car.flash(0.1)
+		# Lighting settles over a number of frames.
+		for i in _setting("FRAMES", 40):
+			await process_frame
+			if OS.has_environment("TIMES"):
+				print("frame ", i, " at ", Time.get_ticks_msec() / 1000, " s")
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("%s/%s.png" % [args[0], bits[0]])
+		print(bits[0], " saved, ", Engine.get_frames_drawn(), " frames, ", Time.get_ticks_msec() / 1000, " s")
+	quit()
+
+
+func _setting(name: String, otherwise: int) -> int:
+	return int(OS.get_environment(name)) if OS.has_environment(name) else otherwise
+
+
+## Leaves out costly parts, to see what each one adds.
+func _lighten(main: Node3D, without: PackedStringArray) -> void:
+	if "probes" in without:
+		main.get_node("Street/Probes").free()
+	for folder in ["Trees", "Lamps", "Ground", "Buildings"]:
+		if folder.to_lower() in without:
+			main.get_node("Street/" + folder).free()
+	if "lawn" in without:
+		main.get_node("Lawn").free()
+	if "sharpening" in without:
+		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		root.scaling_3d_scale = 1.0
+	if "shadows" in without:
+		RenderingServer.viewport_set_positional_shadow_atlas_size(root.get_viewport_rid(), 2048)
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		for light: Light3D in main.find_children("*", "Light3D", true, false):
+			light.distance_fade_shadow = 20
+	if "corners" in without:
+		main.environment.ssao_enabled = false
+	if "reflections" in without:
+		main.environment.ssr_enabled = false
