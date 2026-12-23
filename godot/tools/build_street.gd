@@ -200,10 +200,16 @@ func scatter(mesh: Mesh, name: String, folder: String, list: Array, until: float
 		many.use_colors = colours
 		many.mesh = mesh
 		many.instance_count = mine.size()
-		for i in mine.size():
-			many.set_instance_transform(i, Transform3D(mine[i][0].basis, mine[i][0].origin - middle))
+		# All in one go: places set one at a time are lost on saving when there is no screen.
+		var values := PackedFloat32Array()
+		for entry: Array in mine:
+			var t: Basis = entry[0].basis
+			var o: Vector3 = entry[0].origin - middle
+			values.append_array([t.x.x, t.y.x, t.z.x, o.x, t.x.y, t.y.y, t.z.y, o.y, t.x.z, t.y.z, t.z.z, o.z])
 			if colours:
-				many.set_instance_color(i, mine[i][1])
+				var c: Color = entry[1]
+				values.append_array([c.r, c.g, c.b, c.a])
+		many.buffer = values
 		var node := MultiMeshInstance3D.new()
 		node.name = "%s~%d_%d" % [name, tile.x + 100, tile.y + 100]
 		node.multimesh = many
