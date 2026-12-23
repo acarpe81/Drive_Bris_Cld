@@ -402,6 +402,10 @@ window.run = async () => {
   // The towers of the Suspension Bridge stand over the road; clifton.js makes them.
   map.buildings = map.buildings.filter(({ name }) => !/^(Clifton|Leigh Woods) Tower$/.test(name ?? ''));
   for (const building of shipsIn(map)) building.ship = true;
+  // Wide stretches of scrub are rough grass; only small beds are bare soil.
+  const wide = ({ outer }) => Math.abs(outer.reduce((sum, [x, z], i) => sum + x * outer[(i + 1) % outer.length][1] - z * outer[(i + 1) % outer.length][0], 0)) / 2 > 100;
+  map.detail.gardens = [...map.detail.gardens, ...map.detail.planting.filter(wide)];
+  map.detail.planting = map.detail.planting.filter((shape) => !wide(shape));
   const roads = new RoadIndex(map.roads);
   const walls = new Obstacles(map.buildings), wet = new Obstacles(map.water);
   const isClear = (x, z, margin = 0.3) => !walls.pushCircle(x, z, margin) && !wet.pushCircle(x, z, 0.3) && !roads.near(x, z, margin + 0.1).length;

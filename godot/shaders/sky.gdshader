@@ -16,7 +16,7 @@ void sky() {
 	vec3 c = seen * seen * white * brightness;
 	// Grey it a little towards a wet British evening.
 	float light = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	c = mix(vec3(light), c, 0.5) * vec3(0.93, 1.0, 1.05) / (1.0 + 0.9 * light);
+	c = mix(vec3(light), c, 0.35) * vec3(0.92, 1.0, 1.04) / (1.0 + 0.9 * light);
 	float west = pow(max(dot(flat_, normalize(vec3(-1.0, 0.0, 0.25))), 0.0), 3.0);
 	COLOR = mix(haze + vec3(0.30, 0.14, 0.05) * west * 0.35, c, smoothstep(0.0, 0.16, h));
 }
