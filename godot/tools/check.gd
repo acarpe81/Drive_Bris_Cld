@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets pavements walls water chase traffic people sound game
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets pavements walls water chase traffic people sound music game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -34,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
+	for part: String in ["rules", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -516,6 +516,53 @@ func check_sound() -> void:
 	var soft: int = playing.call()
 	sounds.crash(12, Vector2.ZERO)
 	expect("a hard hit is heard and a touch is not", soft == 0 and playing.call() == 1, [soft, playing.call()])
+
+
+func check_music() -> void:
+	var music: Music = main.music
+	var chase: Chase = main.chase
+	music.remembers = false
+	music.on = true
+	music.volume = 6
+	var play := func(seconds: float) -> void:
+		for i in int(seconds * 60):
+			music.update(1.0 / 60, chase)
+	chase.phase = Chase.Phase.WAITING
+	play.call(3)
+	expect("a quiet tune plays before a chase", music.cruise.volume_linear == 1 and music.pursuit.volume_linear == 0, music.words)
+	var quiet := music.tune
+	music.next()
+	expect("the next tune is a different one", music.tune != quiet and music.cruise.stream == music.streams[Music.CRUISING[music.tune][0]], music.words)
+	chase.start(car.handling)
+	chase.visible = true
+	play.call(1)
+	var first := music.words
+	expect("a chase has its own tune, and the quiet one waits", music.pursuit.volume_linear == 1 and music.cruise.stream_paused and music.pursuit.stream.loop, first)
+	chase.visible = false
+	play.call(3)
+	var muffled := music.filter.cutoff_hz
+	chase.visible = true
+	play.call(2)
+	expect("the tune is muffled while the suspect is out of sight, in hertz", muffled < 700 and music.filter.cutoff_hz > 19000, [roundi(muffled), roundi(music.filter.cutoff_hz)])
+	chase.elapsed = 5
+	play.call(0.1)
+	chase.start(car.handling)
+	play.call(0.1)
+	expect("another chase has another tune", music.words != first, music.words)
+	chase.phase = Chase.Phase.CAUGHT
+	play.call(1)
+	expect("an arrest stops the chase's tune and has its own ending", music.pursuit.volume_linear == 0 and music.ending.stream == music.streams.arrested and music.cruise.volume_linear == 0, music.ending.stream.get_length())
+	music.ending.stop()
+	play.call(3)
+	expect("then the quiet tune carries on", music.cruise.volume_linear == 1 and not music.cruise.stream_paused, music.cruise.get_playback_position())
+	music.switch()
+	var silent := AudioServer.is_bus_mute(music.bus)
+	music.turn(1)
+	expect("music can be turned off, and turning it up brings it back", silent and not AudioServer.is_bus_mute(music.bus) and music.volume == 7, music.words)
+	for file: String in Music.CHASING.map(func(t: Array) -> String: return t[0]):
+		var stream: AudioStreamOggVorbis = music.streams[file]
+		expect("%s goes round without its opening, in seconds" % file, stream.loop_offset > 2 and stream.get_length() - stream.loop_offset > 60, [stream.loop_offset, stream.get_length()])
+	chase.phase = Chase.Phase.WAITING
 
 
 func press(key: Key) -> void:

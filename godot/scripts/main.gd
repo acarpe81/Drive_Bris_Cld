@@ -22,6 +22,7 @@ var trees := Trees.new()
 var lamps: Lamps
 var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
+var music := Music.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -59,6 +60,7 @@ func _ready() -> void:
 	suspect_car.suspect = chase.suspect
 	add_child(suspect_car)
 	add_child(sounds)
+	add_child(music)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
@@ -119,6 +121,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_Q: sounds.set_siren(not sounds.siren_on)
 		KEY_1, KEY_2, KEY_3, KEY_4: sounds.choose(event.physical_keycode - KEY_1)
 		KEY_M: sounds.mute()
+		KEY_T: music.next()
+		KEY_O: music.switch()
+		KEY_MINUS, KEY_KP_SUBTRACT: music.turn(-1)
+		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
 		KEY_N: chase.start(car.handling)
 		KEY_R: reset()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
@@ -141,6 +147,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		JOY_BUTTON_X: sounds.set_siren(not sounds.siren_on)
 		JOY_BUTTON_DPAD_RIGHT: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
 		JOY_BUTTON_DPAD_LEFT: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
+		JOY_BUTTON_DPAD_UP: music.next()
+		JOY_BUTTON_DPAD_DOWN: music.switch()
 		JOY_BUTTON_Y: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
 
@@ -192,6 +200,9 @@ func _process(dt: float) -> void:
 	hud.update(car.handling, time)
 	$Screen/Siren.text = sounds.siren_name()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
+	music.update(minf(dt, 0.1), chase)
+	$Screen/Music.text = music.words
+	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
 	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), DETAIL[detail].name]
 	_watch_speed(dt)
 
