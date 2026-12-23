@@ -13,6 +13,7 @@
     "test": "node --test",
     "map": "node map/build.mjs",
     "map:detail": "node map/detail.mjs",
+    "map:bristol": "node map/bristol.mjs",
     "map:sample": "node map/sample/make-sample.mjs && node map/build.mjs --sample"
   },
   "dependencies": {
@@ -20,6 +21,8 @@
   },
   "devDependencies": {
     "osm-pbf-parser-node": "^1.1.4",
+    "pngjs": "^7.0.0",
+    "polygon-clipping": "^0.15.7",
     "vite": "^8.4.5"
   }
 }
