@@ -5,7 +5,7 @@ import { PAVEMENT, isQuiet } from './ground.js';
 import { BAY_WIDTH } from './parking.js';
 
 const THICK = 0.24;
-const STONES = [0x6f6258, 0x7a5a4a, 0x8a7c66, 0x64605c].map((c) => new THREE.Color(c));
+const STONES = [0x5c554e, 0x634f45, 0x726a5b, 0x55524f].map((c) => new THREE.Color(c));
 
 /** Collects boxes that follow the ground, for one material. */
 class Boxes {
