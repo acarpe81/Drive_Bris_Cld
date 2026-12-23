@@ -132,3 +132,11 @@ test('blue lights take turns, and both sides flash', () => {
   assert.ok(samples.every((s) => s.left === 0 || s.right === 0));
   assert.ok(samples.some((s) => s.left === 1) && samples.some((s) => s.right === 1));
 });
+
+test('the smaller lamps and the headlamps also flash in turn', () => {
+  const samples = Array.from({ length: 200 }, (_, i) => beaconPattern(i / 100));
+  for (const group of ['strobes', 'heads']) {
+    assert.ok(samples.every((s) => s[group][0] === 0 || s[group][1] === 0));
+    assert.ok([0, 1].every((i) => samples.some((s) => s[group][i] === 1)));
+  }
+});
