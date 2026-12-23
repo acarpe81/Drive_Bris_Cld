@@ -4,7 +4,7 @@ extends Node
 ## themselves are made by tools/build_sounds.gd.
 
 const FOLDER := "res://assets/built/"
-const SIRENS := [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_hilo", "Two-tone"], ["siren_piercer", "Piercer"]]
+const SIRENS := [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_twotone", "Two-tone"], ["siren_pulsar", "Pulsar"]]
 const ENGINE_SPEEDS := [800.0, 1700.0, 3200.0] # turns a minute, one loop for each
 const GEARS := [348.0, 223.0, 149.0, 120.0, 92.0, 70.0, 57.0, 45.0] # turns a minute for each m/s
 const SHIFT_SECONDS := 0.45
