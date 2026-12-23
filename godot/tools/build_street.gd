@@ -229,15 +229,15 @@ func scatter(mesh: Mesh, name: String, folder: String, list: Array, until: float
 		many.use_colors = colours
 		many.mesh = mesh
 		many.instance_count = mine.size()
-		# All at once: with --headless, places set one at a time are lost when the scene is saved.
+		# All in one go: places set one at a time are lost on saving when there is no screen.
 		var values := PackedFloat32Array()
 		for entry: Array in mine:
-			var turn: Basis = entry[0].basis
-			var at: Vector3 = entry[0].origin - middle
-			values.append_array([turn.x.x, turn.y.x, turn.z.x, at.x, turn.x.y, turn.y.y, turn.z.y, at.y, turn.x.z, turn.y.z, turn.z.z, at.z])
+			var t: Basis = entry[0].basis
+			var o: Vector3 = entry[0].origin - middle
+			values.append_array([t.x.x, t.y.x, t.z.x, o.x, t.x.y, t.y.y, t.z.y, o.y, t.x.z, t.y.z, t.z.z, o.z])
 			if colours:
-				var paint: Color = entry[1]
-				values.append_array([paint.r, paint.g, paint.b, paint.a])
+				var c: Color = entry[1]
+				values.append_array([c.r, c.g, c.b, c.a])
 		many.buffer = values
 		var node := MultiMeshInstance3D.new()
 		node.name = "%s~%d_%d" % [name, tile.x + 100, tile.y + 100]

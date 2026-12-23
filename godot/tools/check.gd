@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules driving hills streets pavements walls water chase traffic people sound game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -34,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -90,6 +90,20 @@ func check_rules() -> void:
 	var closing := CarState.collide(a, b)
 	expect("ramming from behind pushes the other car on", closing == 10 and a.velocity.y > -20 and b.velocity.y < -10, [closing, a.velocity, b.velocity])
 	expect("street name at the start", main.hud.street_at(Vector2(main.street.start.x, main.street.start.z)) == "Prince Street", main.hud.street_at(Vector2(main.street.start.x, main.street.start.z)))
+
+
+## Whatever the car runs into has to be drawn.
+func check_drawn() -> void:
+	for folder in ["Lamps", "Props", "Parked", "FarTrees"]:
+		var all := 0
+		var lost := 0
+		for node: MultiMeshInstance3D in main.get_node("Street/" + folder).get_children():
+			var values := node.multimesh.buffer
+			all += node.multimesh.instance_count
+			for i in node.multimesh.instance_count:
+				var at := i * (16 if node.multimesh.use_colors else 12)
+				lost += int(at + 11 >= values.size() or (values[at] == 0 and values[at + 2] == 0))
+		expect("%s have a place and a size, but not" % folder, all > 0 and lost == 0, [lost, all])
 
 
 func check_driving() -> void:
