@@ -70,7 +70,7 @@ export function createLamps(map, isClear) {
   );
   // Brightens what is already there, so the tarmac keeps its texture.
   const pools = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2).translate(1.36, 0.016, 0),
+    new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2).translate(1.36, 0.045, 0),
     new THREE.ShaderMaterial({
       vertexShader: `varying vec2 vUv; varying float vFar; void main() { vUv = uv * 2.0 - 1.0;
         vec4 eye = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vFar = -eye.z; gl_Position = projectionMatrix * eye; }`,

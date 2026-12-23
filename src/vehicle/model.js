@@ -115,12 +115,12 @@ export function createPoliceCar() {
 
   const beacons = addBeacons(body, add, trim, onBody);
 
-  // Dipped headlights on the road ahead.
-  const beam = new THREE.SpotLight(0xe8f0ff, 190, 52, 0.62, 0.75, 1.5);
+  // Dipped headlights on the road ahead. The low decay stops the near edge of the pool of light
+  // from burning out into a hard curve.
+  const beam = new THREE.SpotLight(0xe8f0ff, 15, 52, 0.66, 1, 0.65);
   beam.position.set(0, 0.92, -2.3);
   beam.target.position.set(0, -0.6, -18);
   body.add(beam, beam.target);
-  const shafts = addLightShafts(body);
   const spray = createSpray({ track: 0.84, axle: AXLE });
 
   /** Matches the model to the physics state. `pattern` comes from beaconPattern, or null when off. */
@@ -133,7 +133,7 @@ export function createPoliceCar() {
   }
 
   // Spray hangs in the air behind the car, so it belongs to the street and not to the car.
-  return { object, update, spray: spray.object, mist: [shafts, spray.object] };
+  return { object, update, spray: spray.object, mist: [spray.object] };
 }
 
 /** Seats, dashboard, wheel and an officer driving, seen through the glass. */
@@ -209,32 +209,6 @@ function addBrightwork({ add, addTrim, onBody, trim }) {
   for (const line of both([[0.3, -2.2], [0.44, -1.8], [0.55, -1.2]])) addTrim('top', line, 0.006, new THREE.MeshStandardMaterial({ color: 0xb9bcbd, roughness: 0.35 }), { out: -0.003 });
 }
 
-/** Faint cones where the headlights catch the damp air. */
-function addLightShafts(body) {
-  const group = new THREE.Group();
-  const cone = new THREE.CylinderGeometry(0.06, 1.5, 7.5, 28, 1, true).translate(0, -3.75, 0).rotateX(Math.PI / 2 + 0.05);
-  const material = new THREE.ShaderMaterial({
-    vertexShader: `varying vec3 vNormal_; varying vec3 vEye; varying float vAlong;
-      void main() { vec4 eye = modelViewMatrix * vec4(position, 1.0); vEye = -normalize(eye.xyz); vNormal_ = normalize(normalMatrix * normal);
-        vAlong = uv.y; gl_Position = projectionMatrix * eye; }`,
-    fragmentShader: `varying vec3 vNormal_; varying vec3 vEye; varying float vAlong;
-      void main() { float soft = pow(abs(dot(normalize(vNormal_), vEye)), 2.0);
-        gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * soft * pow(vAlong, 3.5) * 0.07, 1.0); }`,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  for (const side of [-1, 1]) {
-    const mesh = new THREE.Mesh(cone, material);
-    mesh.position.set(side * 0.68, 0.91, -2.32);
-    mesh.renderOrder = 50;
-    group.add(mesh);
-  }
-  body.add(group);
-  return group;
-}
-
 function addBeacons(body, add, trim, onBody) {
   // Low roof bar: a black tray, a blue lens and a row of LED blocks inside each half.
   const oval = (width, depth) => {
@@ -268,21 +242,63 @@ function addBeacons(body, add, trim, onBody) {
       for (const face of [-1, 1]) add(new THREE.BoxGeometry(0.105, 0.036, 0.02), blue, [side * (0.17 + i * 0.125), y, z + face * 0.1]);
     }
     add(new THREE.BoxGeometry(0.02, 0.036, 0.1), blue, [side * 0.635, y, z]).rotation.y = side * 0.1;
-    // Repeaters in the grille, front wings and rear window.
-    add(new THREE.BoxGeometry(0.12, 0.03, 0.02), blue, onBody('front', [-side * 0.19, 0.77], 0.018).toArray());
-    add(new THREE.BoxGeometry(0.02, 0.03, 0.12), blue, onBody(side > 0 ? 'right' : 'left', [2.02, 0.7], 0.004).toArray());
     add(new THREE.BoxGeometry(0.2, 0.03, 0.02), blue, [side * 0.38, 1.53, 2.1]);
     const glow = new THREE.PointLight(0x1f4bff, 0, 34, 1.5);
     glow.position.set(side * 1.15, 2.2, z);
     body.add(glow);
     glows.push(glow);
   }
+
+  // Smaller lamps all round, flashing in two groups. Each sits in a black surround on the bodywork.
+  const red = () => new THREE.MeshStandardMaterial({ color: 0x2a0605, emissive: 0xff1206, emissiveIntensity: 0, roughness: 0.3 });
+  const white = () => new THREE.MeshStandardMaterial({ color: 0x8e979c, emissive: 0xeaf2ff, emissiveIntensity: 0, roughness: 0.2 });
+  const strobes = [lamp(), lamp()];
+  const rears = [red(), red()];
+  const heads = [white(), white()];
+  const place = (view, at, [w, h], material) => {
+    const spin = { front: 0, rear: 0, left: Math.PI / 2, right: Math.PI / 2 }[view];
+    const box = (grow, out, skin) => {
+      const mesh = add(new THREE.BoxGeometry(w + grow, h + grow, 0.022), skin, onBody(view, at, out).toArray());
+      mesh.rotation.y = spin;
+    };
+    box(0.018, 0, trim);
+    box(0, 0.008, material);
+  };
+  for (const [index, side] of [-1, 1].entries()) {
+    const [a, b] = [strobes[index], strobes[1 - index]];
+    const flank = side < 0 ? 'left' : 'right';
+    place('front', [side * 0.19, 0.84], [0.15, 0.036], a); // grille
+    place('front', [side * 0.19, 0.7], [0.15, 0.036], b);
+    place('front', [side * 0.56, 0.47], [0.16, 0.036], b); // bumper
+    place(flank, [2.02, 0.72], [0.13, 0.036], a); // wings and sills
+    place(flank, [0.7, 0.42], [0.18, 0.032], b);
+    place(flank, [-0.7, 0.42], [0.18, 0.032], a);
+    place(flank, [-2.1, 0.62], [0.13, 0.036], b);
+    place('rear', [side * 0.36, 0.78], [0.13, 0.036], a); // either side of the number plate
+    place('rear', [side * 0.66, 0.56], [0.2, 0.036], b); // rear bumper
+    place('rear', [side * 0.5, 0.56], [0.09, 0.036], rears[index]);
+    add(new THREE.BoxGeometry(0.16, 0.03, 0.02), rears[1 - index], [side * 0.2, 1.53, 2.1]);
+    // Under the mirrors, facing forwards.
+    const [x, , ahead] = onBody(flank, [0.8, 1.0], 0.1).toArray();
+    add(new THREE.BoxGeometry(0.12, 0.026, 0.02), a, [x, 1.065, ahead - 0.07]);
+    // The outer headlamps flash in turn.
+    const [lensX, lensY, radius] = LENSES[LENSES.length - 1];
+    const lens = add(new THREE.CylinderGeometry(radius * 0.8, radius * 0.8, 0.012, 24).rotateX(Math.PI / 2), heads[index], onBody('front', [side * lensX, lensY], 0.004).toArray());
+    lens.rotation.y = -side * 0.35;
+  }
+
   return {
     update(pattern) {
+      for (const i of [0, 1]) {
+        const on = pattern?.strobes[i] ?? 0;
+        strobes[i].emissiveIntensity = on * 24;
+        rears[i].emissiveIntensity = on * 14;
+        heads[i].emissiveIntensity = (pattern?.heads[i] ?? 0) * 12;
+      }
       left.emissiveIntensity = (pattern?.left ?? 0) * 26;
       right.emissiveIntensity = (pattern?.right ?? 0) * 26;
-      glows[0].intensity = (pattern?.leftGlow ?? 0) * 40;
-      glows[1].intensity = (pattern?.rightGlow ?? 0) * 40;
+      glows[0].intensity = (pattern?.leftGlow ?? 0) * 48;
+      glows[1].intensity = (pattern?.rightGlow ?? 0) * 48;
     },
   };
 }
