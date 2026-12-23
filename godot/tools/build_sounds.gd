@@ -12,17 +12,15 @@ func _init() -> void:
 	chance.seed = 12
 	DirAccess.make_dir_recursive_absolute(FOLDER)
 	# The four tones that UK police siren amplifiers carry. The Metropolitan Police fit RSG's MCS32, whose
-	# tones are wail, yelp, two-tone and pulsar. RSG does not publish pitches, so these come from:
-	#   wail and two-tone: Catchpole and McKeown, "A framework for the design of ambulance sirens"
-	#     (500 to 1800 Hz, 11 a minute; 670 and 1100 Hz, 55 a minute);
-	#   yelp: the wail's range every 0.32 s, Howard and others, Acoustics Australia 39(2);
-	#   pulsar: nothing published, so its speed is a guess.
-	# Each takes a share of the way through its repeat, 0 to 1, and gives a pitch in hertz.
-	save("siren_wail", siren(60.0 / 11, func(t: float) -> float: return lerpf(500, 1800, climb(t, 0.42))))
-	save("siren_yelp", siren(0.32, func(t: float) -> float: return lerpf(500, 1800, climb(t, 0.51))))
-	save("siren_twotone", siren(60.0 / 55, func(t: float) -> float: return lerpf(670, 1100, clampf((0.5 - absf(t - 0.5) - 0.24) * 80, 0, 1))))
-	save("siren_pulsar", siren(0.07, func(t: float) -> float: return lerpf(700, 1800, climb(t, 0.5))))
-	save("horn", siren(0.5, func(_t: float) -> float: return 236, 900))
+	# tones are wail, yelp, two-tone and pulsar. RSG does not publish pitches, so these were measured from
+	# the sample recordings of Haztec, another siren maker (haztec.uk/pages/siren-tones). The wail's and the
+	# two-tone's timing also agree with Catchpole and McKeown, "A framework for the design of ambulance
+	# sirens". Each takes a share of the way through its repeat, 0 to 1, and gives a pitch in hertz.
+	save("siren_wail", siren(5.4, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
+	save("siren_yelp", siren(0.42, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
+	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
+	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(680, 1460, swing(t))))
+	save("horn", air_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
 	save("tyres", tyres())
@@ -69,12 +67,9 @@ func noise(seconds: float) -> PackedFloat32Array:
 	return sound
 
 
-## Up and down once, from 0 to 1 and back. As in real amplifiers, the pitch shoots up and then levels
-## off, and comes down in nearly a straight line. `rise` is the share of the time spent going up.
-func climb(t: float, rise: float) -> float:
-	if t < rise:
-		return (1 - exp(-2.4 * t / rise)) / (1 - exp(-2.4))
-	return 1 - (t - rise) / (1 - rise)
+## Up and down once at a steady rate, from 0 to 1 and back.
+func swing(t: float) -> float:
+	return 1 - absf(2 * t - 1)
 
 
 ## Keeps the part of a sound near a pitch. It goes round twice, so that a loop's ends still meet.
@@ -102,9 +97,8 @@ func band(sound: PackedFloat32Array, pitch: float, sharp: float) -> PackedFloat3
 	return made
 
 
-## A nearly square wave, which is what a siren amplifier makes, through a horn speaker: no bass, loudest
-## near `horn` hertz, and driven hard.
-func siren(seconds: float, pitch: Callable, horn := 1700.0) -> PackedFloat32Array:
+## A siren's tone: mostly one clear note, with a little of the edge that a horn speaker driven hard adds.
+func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	# Short ones are repeated, so that a loop is never shorter than half a second.
 	var repeats := ceili(0.5 / seconds)
 	var sound := silence(seconds * repeats)
@@ -118,15 +112,21 @@ func siren(seconds: float, pitch: Callable, horn := 1700.0) -> PackedFloat32Arra
 	var tune := roundf(turns) / turns # a whole number of waves, so that the ends meet
 	var phase := 0.0
 	for i in count:
-		var p := pitches[i] * tune
-		phase = fposmod(phase + p / RATE, 1)
-		var value := 0.0
-		for n in range(1, mini(18, int(16000 / p)) + 1):
-			var f := p * n
-			# How much of each overtone gets through.
-			var through := 1 / sqrt((1 + (horn * 0.5 / f) ** 4) * (1 + (f / (horn * 2.2)) ** 4))
-			value += sin(PI * n * 0.46) * cos(TAU * n * phase) / n * through
-		sound[i] = tanh(1.8 * value)
+		phase = fposmod(phase + pitches[i] * tune / RATE, 1)
+		var turn := TAU * phase
+		sound[i] = sin(turn) + 0.14 * sin(2 * turn) + 0.18 * sin(3 * turn) + 0.05 * sin(4 * turn) + 0.06 * sin(5 * turn)
+	return sound
+
+
+## The siren unit's air horn: a low buzz of 56.5 Hz, of which mostly the odd overtones near 1070 Hz are heard.
+func air_horn() -> PackedFloat32Array:
+	# Overtone, and its loudness in decibels, as measured.
+	var parts := {9: -27, 11: -24, 13: -13, 15: -12, 17: -10, 19: 0, 21: -7, 23: -18, 25: -20, 27: -22, 29: -27, 31: -25}
+	var sound := silence(2) # 113 whole waves, so that the ends meet
+	for overtone: int in parts:
+		var loudness := db_to_linear(parts[overtone])
+		for i in sound.size():
+			sound[i] += loudness * sin(TAU * 56.5 * overtone * i / RATE)
 	return sound
 
 
