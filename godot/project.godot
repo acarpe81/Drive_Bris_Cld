@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 
-config/name="Drive Bristol: Queen Square in Godot"
+config/name="Drive Bristol"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.04, 0.045, 0.05, 1)
@@ -54,4 +54,5 @@ lights_and_shadows/positional_shadow/atlas_quadrant_1_subdiv=2
 lights_and_shadows/positional_shadow/atlas_quadrant_2_subdiv=3
 lights_and_shadows/positional_shadow/atlas_quadrant_3_subdiv=3
 global_illumination/sdfgi/probe_ray_count=2
+limits/global_shader_variables/buffer_size=131072
 reflections/specular_occlusion/enabled=false

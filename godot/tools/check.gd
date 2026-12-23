@@ -1,8 +1,15 @@
 extends SceneTree
-## Drives the car without a screen and checks that it behaves:
-##   godot --headless --path godot --script res://tools/check.gd
+## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
+## or none for all of them:
+##   godot --headless --path godot --script res://tools/check.gd -- rules driving walls water chase traffic game
+## The physics steps run as fast as the computer allows, so this takes less time than playing.
+
+const STEP := 1.0 / 120
 
 var failures := 0
+var main: Node3D
+var car: PoliceCar
+var roads: RoadNetwork
 
 
 func _init() -> void:
@@ -15,44 +22,260 @@ func expect(what: String, fine: bool, found: Variant) -> void:
 		failures += 1
 
 
-func drive(car: PoliceCar, seconds: float, throttle: float, brake := 0.0, steer := 0.0) -> void:
-	car.pedals = {"throttle": throttle, "brake": brake, "steer": steer, "handbrake": false}
-	for i in int(seconds * 120):
-		await physics_frame
-
-
 func run() -> void:
-	var main: Node3D = (load("res://main.tscn") as PackedScene).instantiate()
+	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
-	var car: PoliceCar = main.car
+	car = main.car
 	car.player_drives = false
+	roads = main.chase.roads
+	main.set_process(false)
 	await physics_frame
-
-	var from := car.position
-	await drive(car, 4, 1)
-	var speed := car.handling.forward_speed()
-	expect("speed after 4 s of throttle, m/s", speed > 14 and speed < 26, speed)
-	expect("distance covered, m", car.position.distance_to(from) > 25, car.position.distance_to(from))
-	await drive(car, 4, 0, 1)
-	expect("speed after braking then reversing, m/s", car.handling.forward_speed() < 0.5, car.handling.forward_speed())
-
-	# Straight at the houses on the north side.
-	car.put_at(430, -78, 0)
-	await drive(car, 5, 1)
-	var inside: bool = main.street.walls.any(func(wall: Dictionary) -> bool: return car._inside(Vector2(car.position.x, car.position.z), wall.outer))
-	expect("a wall stops the car, position", not inside and car.position.z > -125, car.position)
-
-	# Every way out from the statue ends inside the trial area and out of the water.
-	for degrees in range(0, 360, 45):
-		car.put_at(438, 20, deg_to_rad(degrees))
-		await drive(car, 12, 1, 0, 0.05)
-		var at := Vector2(car.position.x, car.position.z)
-		expect("heading %d ends somewhere allowed" % degrees, car.can_stand(at.x, at.y), at)
-
-	# Round the corners of the square with the wheel hard over.
-	car.put_at(480, -73, -PI / 2)
-	await drive(car, 2, 1)
-	await drive(car, 1.2, 0.3, 0, -1)
-	expect("turning right changes the heading, degrees", rad_to_deg(car.handling.heading) < -130, rad_to_deg(car.handling.heading))
+	main.set_physics_process(false) # stepped from here instead
+	var parts := OS.get_cmdline_user_args()
+	for part: String in ["rules", "driving", "walls", "water", "chase", "traffic", "game"]:
+		if parts.is_empty() or part in parts:
+			var since := Time.get_ticks_msec()
+			await call("check_" + part)
+			print("      %s took %.1f s" % [part, (Time.get_ticks_msec() - since) / 1000.0])
 	print("%d wrong" % failures)
 	quit(1 if failures else 0)
+
+
+func drive(seconds: float, throttle: float, brake := 0.0, steer := 0.0) -> void:
+	car.pedals = {"throttle": throttle, "brake": brake, "steer": steer, "handbrake": false}
+	for i in int(seconds / STEP):
+		car.drive(STEP)
+
+
+func in_house(at: Vector2) -> bool:
+	return main.street.walls.any(func(wall: Dictionary) -> bool: return _inside(at, wall))
+
+
+func in_water(at: Vector2) -> bool:
+	return main.street.water.any(func(pool: Dictionary) -> bool: return _inside(at, pool)) and roads.distance_off(at) > 1.2
+
+
+func _inside(at: Vector2, shape: Dictionary) -> bool:
+	return _in_ring(at, shape.outer) and not shape.get("holes", []).any(func(hole: Array) -> bool: return _in_ring(at, hole))
+
+
+func _in_ring(at: Vector2, ring: Array) -> bool:
+	var points := PackedVector2Array()
+	for p: Array in ring:
+		points.append(Vector2(p[0], p[1]))
+	return Geometry2D.is_point_in_polygon(at, points)
+
+
+func check_rules() -> void:
+	var clash := false
+	for t in 700:
+		clash = clash or (Traffic.light_at(0, t / 10.0) != "red" and Traffic.light_at(1, t / 10.0) != "red")
+	expect("crossing streets are never green together", not clash, not clash)
+	var a := CarState.new()
+	var b := CarState.new()
+	a.velocity = Vector2(0, -20)
+	b.pos = Vector2(0, -4)
+	b.velocity = Vector2(0, -10)
+	var closing := CarState.collide(a, b)
+	expect("ramming from behind pushes the other car on", closing == 10 and a.velocity.y > -20 and b.velocity.y < -10, [closing, a.velocity, b.velocity])
+	expect("street name at the start", main.hud.street_at(Vector2(main.street.start.x, main.street.start.z)) == "Prince Street", main.hud.street_at(Vector2(main.street.start.x, main.street.start.z)))
+
+
+func check_driving() -> void:
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	var from: Vector2 = car.handling.pos
+	drive(4, 1)
+	var speed := car.handling.forward_speed()
+	expect("speed after 4 s of throttle, m/s", speed > 14 and speed < 26, speed)
+	expect("distance covered, m", car.handling.pos.distance_to(from) > 25, car.handling.pos.distance_to(from))
+	drive(4, 0, 1)
+	expect("speed after braking then reversing, m/s", car.handling.forward_speed() < 0.5, car.handling.forward_speed())
+	main.put_player(480, -73, -PI / 2)
+	drive(2, 1)
+	drive(1.2, 0.3, 0, -1)
+	expect("turning right changes the heading, degrees", rad_to_deg(car.handling.heading) < -130, rad_to_deg(car.handling.heading))
+
+
+func check_walls() -> void:
+	var stuck := []
+	var inside := []
+	for degrees in range(-80, 81, 10):
+		main.put_player(430, -78, deg_to_rad(degrees))
+		drive(5, 1)
+		if in_house(car.handling.pos):
+			inside.append(degrees)
+		drive(3, 0, 1)
+		if car.handling.forward_speed() > -2:
+			stuck.append(degrees)
+	expect("walls stop the car at every angle, went in at", inside.is_empty(), inside)
+	expect("the car can back away again, stuck at", stuck.is_empty(), stuck)
+
+
+## Drives off from places all over the map in every direction, with the wheel slightly turned.
+func check_water() -> void:
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 4
+	var wrong := []
+	var b: Dictionary = main.street.bounds
+	for i in 80:
+		var edge := chance.randi() % roads.starts.size()
+		if not roads.for_route[edge]:
+			continue
+		var at := (roads.nodes[roads.starts[edge]] + roads.nodes[roads.ends[edge]]) / 2
+		if in_house(at):
+			continue
+		main.put_player(at.x, at.y, chance.randf() * TAU)
+		for part in 4:
+			drive(2.5, 1, 0, chance.randf_range(-0.4, 0.4))
+			var now: Vector2 = car.handling.pos
+			if in_water(now) or in_house(now) or now.x < b.minX or now.x > b.maxX or now.y < b.minZ or now.y > b.maxZ:
+				wrong.append([at, now])
+				break
+	expect("the car stays out of water and houses and on the map", wrong.is_empty(), wrong)
+
+
+func step(suspect: bool) -> void:
+	main.chase.update(STEP, car.handling, main.suspect_car.move)
+	main.traffic.update(STEP, car.handling, main.chase.suspect if suspect else null, main.car.lights_on, main.slide)
+
+
+func check_chase() -> void:
+	var chase: Chase = main.chase
+	main.put_player(main.street.start.x, main.street.start.z, main.street.start.heading)
+	main.traffic.count = 0
+	var furthest := []
+	var off := []
+	var stuck := []
+	var phases := []
+	for n in 6:
+		chase.chance.seed = n * 99991 + 7
+		chase.start(car.handling)
+		expect("chase %d starts near, m" % n, chase.distance < 130, chase.distance)
+		var most := 0.0
+		var slow := 0.0
+		var ended := false
+		for i in int(40 / STEP):
+			chase.update(STEP, car.handling, main.suspect_car.move)
+			if chase.phase != Chase.Phase.CHASING and not ended:
+				ended = true
+				phases.append(chase.phase)
+			chase.phase = Chase.Phase.CHASING # keep driving, to see where it goes
+			most = maxf(most, chase.distance)
+			slow = slow + STEP if absf(chase.suspect.speed) < 1 else 0.0
+			if slow > 4:
+				stuck.append(chase.suspect.pos)
+				break
+			if i % 60 == 0 and roads.distance_off(chase.suspect.pos) > 5:
+				off.append(chase.suspect.pos)
+		furthest.append(roundi(most))
+	expect("the suspect never gets stuck", stuck.is_empty(), stuck)
+	expect("the suspect keeps to the roads", off.is_empty(), off)
+	expect("the suspect gets well away, m", furthest.min() > 200, furthest)
+	expect("a parked police car loses the suspect", phases.size() == 6 and phases.all(func(p: int) -> bool: return p == Chase.Phase.ESCAPED), phases)
+
+	# A stand-in officer that stays on the suspect's tail, ramming.
+	var times := []
+	for n in 4:
+		chase.chance.seed = n * 777 + 3
+		chase.start(car.handling)
+		while chase.phase == Chase.Phase.CHASING and chase.elapsed < 90:
+			var behind := chase.suspect.pos - CarState.facing(chase.suspect.heading) * 3
+			car.handling.heading = CarState.heading_to(car.handling.pos, chase.suspect.pos)
+			car.handling.velocity = (behind - car.handling.pos).limit_length(1) * 27
+			car.handling.pos += car.handling.velocity * STEP
+			chase.update(STEP, car.handling, main.suspect_car.move)
+		times.append([chase.phase, roundi(chase.elapsed), chase.rams])
+	expect("keeping up makes the arrest: phase, seconds, rams", times.all(func(t: Array) -> bool: return t[0] == Chase.Phase.CAUGHT), times)
+	chase.phase = Chase.Phase.WAITING
+	main.traffic.count = Traffic.COUNT
+
+
+func check_traffic() -> void:
+	var traffic: Traffic = main.traffic
+	traffic.chance.seed = 8
+	var start: Dictionary = main.street.start
+	main.put_player(start.x + 25, start.z - 60, 0) # off the road, out of the way
+	var moved := 0.0
+	var looks := 0
+	var off := 0
+	var wall := 0
+	var since := Time.get_ticks_usec()
+	var spent := 0
+	for i in int(70 / STEP):
+		since = Time.get_ticks_usec()
+		traffic.update(STEP, car.handling, null, false, main.slide)
+		spent += Time.get_ticks_usec() - since
+		for c in traffic.cars:
+			moved += c.velocity.length() * STEP
+		if i % 240 == 0:
+			for c in traffic.cars:
+				looks += 1
+				off += int(roads.distance_off(c.pos) > 1)
+				wall += int(in_house(c.pos))
+	expect("cars about", traffic.cars.size() > 25, traffic.cars.size())
+	expect("average speed, m/s", moved / 70 / traffic.cars.size() > 1.8, moved / 70 / traffic.cars.size())
+	expect("share of cars off the road", float(off) / looks < 0.02, float(off) / looks)
+	expect("share of cars in walls", float(wall) / looks < 0.01, float(wall) / looks)
+	expect("milliseconds for each step of traffic", spent / 1000.0 / (70 / STEP) < 2, spent / 1000.0 / (70 / STEP))
+
+	# The siren, from right behind one car.
+	var alarmed := []
+	for siren in [false, true]:
+		var c: TrafficCar = traffic.cars.filter(func(t: TrafficCar) -> bool: return t.velocity.length() > 5 and t.lane.width > 6)[0]
+		for i in int(4 / STEP):
+			car.handling.pos = c.pos - CarState.facing(c.heading) * 25
+			car.handling.heading = c.heading
+			traffic.update(STEP, car.handling, null, siren, main.slide)
+		alarmed.append([c.speed, c.shift])
+	expect("cars slow and pull over for the siren: speed, metres to the left", alarmed[1][0] <= 2.01 and alarmed[1][1] > alarmed[0][1], alarmed)
+
+	# A hard hit from the side.
+	var hit: TrafficCar = traffic.cars[0]
+	var side := Vector2(cos(hit.heading), -sin(hit.heading))
+	car.handling.pos = hit.pos + side * 2.4
+	car.handling.heading = CarState.heading_to(car.handling.pos, hit.pos)
+	car.handling.velocity = -side * 14
+	for i in int(5 / STEP):
+		traffic.update(STEP, car.handling, null, false, main.slide)
+	expect("a hard hit knocks a car loose and it comes to rest", hit.loose < 0 and not in_house(hit.pos), hit.loose)
+
+
+func press(key: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+
+
+## The whole game as it is played, keys and all, driving flat out after the suspect.
+func check_game() -> void:
+	main.reset()
+	main.set_process(true)
+	main.set_physics_process(true)
+	press(KEY_N)
+	press(KEY_E)
+	press(KEY_Q)
+	await process_frame
+	await process_frame
+	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.siren_on, main.chase.phase)
+	var from: Vector2 = car.handling.pos
+	var most := 0.0
+	var until := Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < until:
+		var error := angle_difference(car.handling.heading, CarState.heading_to(car.handling.pos, main.chase.suspect.pos))
+		car.pedals = {"throttle": 1.0 if absf(error) < 1 else 0.4, "brake": 0.0, "steer": clampf(error * 2, -1, 1), "handbrake": false}
+		await process_frame
+		most = maxf(most, car.handling.pos.distance_to(from))
+	expect("the player drives off, m", most > 40, most)
+	main.set_process(false)
+	main.set_physics_process(false)
+	var since := Time.get_ticks_usec()
+	for i in 200:
+		main._physics_process(STEP)
+		main._physics_process(STEP)
+		main._process(STEP * 2)
+	var cost := (Time.get_ticks_usec() - since) / 200000.0
+	expect("milliseconds of game rules for each frame at 60 a second", cost < 5, cost)
+	expect("still on the map and out of the water", not in_water(car.handling.pos) and not in_house(car.handling.pos), car.handling.pos)
+	expect("the display follows", main.hud.get_node("Street").text != "" and main.traffic_view.sets.hatch.body.visible_instance_count > 0, main.hud.get_node("Street").text)

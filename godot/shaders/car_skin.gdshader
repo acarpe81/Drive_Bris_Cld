@@ -14,7 +14,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (from_axle() < ARCH && abs(on_car.x) > 0.55) discard;
+	if (from_axle() < arch && abs(on_car.x) > 0.55) discard;
 	vec4 art = texture(picture, UV) * colour;
 	float g = grime();
 	ALBEDO = mix(art.rgb, vec3(0.045, 0.038, 0.03), glow > 0.0 ? 0.0 : g);

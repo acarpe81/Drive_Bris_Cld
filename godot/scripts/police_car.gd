@@ -3,7 +3,6 @@ extends CharacterBody3D
 ## The BMW X5 from the browser game, with real headlights and blue lights.
 
 const WHEEL_RADIUS := 0.385
-const ASSETS := "res://assets/"
 
 var handling := Handling.new()
 var lights_on := false
@@ -13,17 +12,16 @@ var player_drives := true
 var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 
 var body: Node3D
-var hubs: Array[Node3D] = []
-var tyres: Array[Node3D] = []
+var look: CarLook
 var lamps := {} # name to material
 var beacons: Array[OmniLight3D] = []
 var brake_glow: OmniLight3D
-var roll := 0.0
-var pitch := 0.0
 
 
 func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = 0
+	collision_mask = Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.94, 1.2, 4.8)
@@ -31,58 +29,12 @@ func _ready() -> void:
 	shape.position = Vector3(0, 0.9, 0.07)
 	add_child(shape)
 
-	var model: Node3D = (load(ASSETS + "police.glb") as PackedScene).instantiate()
-	add_child(model)
-	body = model.find_child("Body")
-	for i in 4:
-		hubs.append(model.find_child("Hub%d" % i))
-		tyres.append(model.find_child("Tyre%d" % i))
-	var done := {}
-	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
-		var from := mesh.mesh.surface_get_material(0) as BaseMaterial3D
-		if not done.has(from.resource_name):
-			done[from.resource_name] = _finish(from)
-		mesh.material_override = done[from.resource_name]
-		if from.resource_name.contains("@"):
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	look = CarLook.new("police", {"axle": 1.488, "wheel": WHEEL_RADIUS, "arch": 0.44, "dirt": 0.8}, street.windowBoxes)
+	add_child(look.model)
+	body = look.body
+	lamps = look.lamps
+	add_child(CarLook.spray(0.84, 1.488))
 	_add_lights()
-
-
-## Swaps the exported look for one that uses this engine's paint, glass and lamps.
-func _finish(from: BaseMaterial3D) -> Material:
-	var name := from.resource_name
-	if name == "shell":
-		var shell := ShaderMaterial.new()
-		shell.shader = load("res://shaders/car_shell.gdshader")
-		shell.set_shader_parameter("colour", from.albedo_color)
-		shell.set_shader_parameter("roughness", from.roughness)
-		for side in ["side", "top", "rear"]:
-			var b: Array = street.windowBoxes[side]
-			shell.set_shader_parameter(side + "_window", load(ASSETS + "window_%s.png" % side))
-			shell.set_shader_parameter(side + "_box", Vector4(b[0], b[1], b[2], b[3]))
-		return shell
-	if name.contains("@"):
-		var skin := ShaderMaterial.new()
-		skin.shader = load("res://shaders/car_skin.gdshader")
-		skin.render_priority = int(name.get_slice("@", 1))
-		skin.set_shader_parameter("picture", from.albedo_texture)
-		skin.set_shader_parameter("roughness", from.roughness)
-		skin.set_shader_parameter("metallic", from.metallic)
-		skin.set_shader_parameter("dirt", 0.36 if from.roughness < 0.2 else 0.8)
-		skin.set_shader_parameter("is_glass", from.roughness < 0.1)
-		if name.begins_with("brake"):
-			lamps["brake"] = skin
-			skin.set_shader_parameter("colour", Color(1, 1, 1, 0))
-		elif from.emission_enabled:
-			skin.set_shader_parameter("glow", from.emission_energy_multiplier)
-		return skin
-	if from.emission_enabled and name.get_slice("_", 0) in ["lamp", "strobe", "red", "head"]:
-		lamps[name] = from
-		from.emission_energy_multiplier = 0
-	if from.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-		from.render_priority = 60
-	return from
 
 
 func _add_lights() -> void:
@@ -93,6 +45,7 @@ func _add_lights() -> void:
 		beam.light_color = Color(0.9, 0.94, 1)
 		beam.light_energy = 9
 		beam.light_size = 0.04
+		beam.light_specular = 0.08 # or it glares back from every window
 		beam.light_volumetric_fog_energy = 0.35
 		beam.spot_range = 55
 		beam.spot_angle = 33
@@ -122,6 +75,7 @@ func _add_lights() -> void:
 func put_at(x: float, z: float, heading: float) -> void:
 	handling = Handling.new()
 	handling.heading = heading
+	handling.pos = Vector2(x, z)
 	position = Vector3(x, 0, z)
 	rotation = Vector3(0, heading, 0)
 	reset_physics_interpolation()
@@ -138,67 +92,29 @@ func _read_player() -> void:
 	pedals.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
 
 
-func _physics_process(dt: float) -> void:
+## Moves the car for one step and stops it at walls.
+func drive(dt: float) -> void:
 	if player_drives:
 		_read_player()
-	var before := position
 	handling.step(pedals.throttle, pedals.brake, pedals.steer, pedals.handbrake, dt)
+	position = Vector3(handling.pos.x, 0, handling.pos.y)
 	rotation.y = handling.heading
 	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
 	move_and_slide()
-	position.y = 0
 	if get_slide_collision_count() > 0:
 		# Scraping along a wall costs speed and stops the car spinning.
-		var after := Vector2(velocity.x, velocity.z)
-		handling.velocity = after * (1.0 - 0.8 * dt)
+		handling.velocity = Vector2(velocity.x, velocity.z) * (1.0 - 0.8 * dt)
 		handling.yaw_rate *= exp(-8 * dt)
-	if not can_stand(position.x, position.z) and can_stand(before.x, before.z):
-		position = before
-		handling.velocity *= -0.2
-	_pose(dt)
+	handling.pos = Vector2(position.x, position.z)
 
 
-## Whether a place is inside the trial area and not in the river.
-func can_stand(x: float, z: float) -> bool:
-	var at := Vector2(x, z)
-	if at.distance_to(Vector2(street.centre[0], street.centre[1])) > 190:
-		return false
-	for pool: Dictionary in street.water:
-		if _inside(at, pool.outer) and not pool.holes.any(func(hole: Array) -> bool: return _inside(at, hole)):
-			return street.roads.any(func(road: Dictionary) -> bool: return _on_road(at, road))
-	return true
-
-
-func _inside(at: Vector2, ring: Array) -> bool:
-	var inside := false
-	var j := ring.size() - 1
-	for i in ring.size():
-		var a: Array = ring[i]
-		var b: Array = ring[j]
-		if (a[1] > at.y) != (b[1] > at.y) and at.x < (b[0] - a[0]) * (at.y - a[1]) / (b[1] - a[1]) + a[0]:
-			inside = not inside
-		j = i
-	return inside
-
-
-func _on_road(at: Vector2, road: Dictionary) -> bool:
-	for i in range(1, road.points.size()):
-		var a := Vector2(road.points[i - 1][0], road.points[i - 1][1])
-		var b := Vector2(road.points[i][0], road.points[i][1])
-		if Geometry2D.get_closest_point_to_segment(at, a, b).distance_to(at) < road.width / 2:
-			return true
-	return false
-
-
-func _pose(dt: float) -> void:
-	var ease_by := 1 - exp(-8 * dt)
-	roll += (-handling.left_accel * 0.005 - roll) * ease_by
-	pitch += (handling.forward_accel * 0.0045 - pitch) * ease_by
-	body.rotation = Vector3(pitch, 0, roll)
-	for i in 4:
-		if i < 2:
-			hubs[i].rotation.y = handling.wheel_angle
-		tyres[i].rotation.x -= handling.forward_speed() * dt / WHEEL_RADIUS
+## Shows the car where it ended up, once other cars have pushed it about.
+func show_state(dt: float) -> void:
+	position = Vector3(handling.pos.x, 0, handling.pos.y)
+	rotation.y = handling.heading
+	look.pose(handling.left_accel, handling.forward_accel, handling.wheel_angle, handling.forward_speed(), dt)
+	$Spray.amount_ratio = CarLook.spray_strength(handling.velocity.length())
+	$Spray.emitting = $Spray.amount_ratio > 0
 
 
 func _process(_dt: float) -> void:

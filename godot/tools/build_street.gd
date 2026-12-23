@@ -30,6 +30,8 @@ func _init() -> void:
 	add_plain("signs", "Signs")
 	add_lamps()
 	add_models()
+	add_traffic()
+	keep(siren(), "siren")
 	var packed := PackedScene.new()
 	packed.pack(root_node)
 	var problem := ResourceSaver.save(packed, "res://street.tscn")
@@ -88,7 +90,7 @@ func place(mesh: Mesh, name: String, folder: String) -> MeshInstance3D:
 func add_ground() -> void:
 	for source: MeshInstance3D in meshes_in("ground"):
 		var name := String(source.name)
-		var kind := name.get_slice("_", 2)
+		var kind := name.get_slice("~", 0).get_slice("_", 2)
 		var mesh := source.mesh
 		if kind == "contact":
 			mesh.surface_set_material(0, keep(shader_material("contact", ""), "contact"))
@@ -109,14 +111,14 @@ func add_ground() -> void:
 
 func add_buildings() -> void:
 	for source: MeshInstance3D in meshes_in("buildings"):
-		var name := String(source.name)
+		var name := String(source.name).get_slice("~", 0)
 		var mesh := source.mesh
 		if name == "slate":
 			mesh.surface_set_material(0, keep(shader_material("roof", "slate"), "roof"))
 		else:
 			var lit := 0.4 if name.ends_with("ground") else 0.3 if name.begins_with("facade_5") else 0.2
 			mesh.surface_set_material(0, keep(shader_material("facade", name, {"lit_share": lit}), "wall_" + name))
-		place(keep(mesh, name), name, "Buildings")
+		place(keep(mesh, String(source.name)), String(source.name), "Buildings")
 
 
 func add_plain(file: String, folder: String) -> void:
@@ -138,6 +140,7 @@ func add_lamps() -> void:
 			var node := MeshInstance3D.new()
 			node.name = String(part.name)
 			node.mesh = keep(part.mesh, String(part.name))
+			node.visibility_range_end = 450
 			if part.name == "lamp_head":
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			post.add_child(node)
@@ -173,6 +176,10 @@ func add_models() -> void:
 		models[key].append(source)
 	for entry: Dictionary in street.places:
 		var number := 0
+		# Traffic lights are switched a folder at a time.
+		var folder := "Trees" if entry.tree else "Props"
+		if entry.signal:
+			folder = "Signal%d%s" % [entry.signal.streets, entry.signal.light]
 		for at: Dictionary in entry.at:
 			number += 1
 			var thing := Node3D.new()
@@ -180,7 +187,7 @@ func add_models() -> void:
 			thing.position = Vector3(at.x, at.y, at.z)
 			thing.rotation.y = at.turn
 			thing.scale = Vector3.ONE * at.size
-			put(thing, "Trees" if entry.tree else "Props")
+			put(thing, folder)
 			for level in entry.levels.size():
 				for source: MeshInstance3D in models["set%d_%d" % [entry.set, level]]:
 					var mesh := source.mesh
@@ -188,16 +195,19 @@ func add_models() -> void:
 					var leafy := looks.resource_name == "leaves"
 					if looks.resource_name == "bark":
 						mesh.surface_set_material(0, keep(shader_material("bark", ""), "bark"))
+					elif entry.signal and looks is BaseMaterial3D and looks.emission_energy_multiplier > 2:
+						looks.emission_energy_multiplier = 1.6 # any brighter and red looks white
 					elif leafy:
 						mesh.surface_set_material(0, keep(shader_material("leaves", "", {"picture": looks.albedo_texture}), "leaves"))
 					var node := MeshInstance3D.new()
 					node.name = String(source.name)
 					node.mesh = keep(mesh, String(source.name))
-					if entry.levels.size() > 1:
-						if level == 0:
-							node.visibility_range_end = entry.levels[0]
-						else:
-							node.visibility_range_begin = entry.levels[0]
+					if entry.levels[level]:
+						node.visibility_range_end = entry.levels[level]
+					if level > 0:
+						node.visibility_range_begin = entry.levels[level - 1]
+					if entry.signal:
+						node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 					if leafy:
 						node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 						if at.get("colour"):
@@ -205,3 +215,71 @@ func add_models() -> void:
 					thing.add_child(node)
 					node.owner = root_node
 
+
+## Saves the everyday cars for the traffic to use, and stands some in the car parks.
+func add_traffic() -> void:
+	var meshes := {}
+	for source: MeshInstance3D in meshes_in("traffic"):
+		var name := String(source.name)
+		var mesh := source.mesh
+		if name.ends_with("_body"):
+			var picture := (mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture
+			mesh.surface_set_material(0, keep(shader_material("traffic_body", "", {"picture": picture}), name + "_paint"))
+		elif not name.ends_with("_wheels"):
+			mesh.surface_set_material(0, keep(shader_material("traffic_lamp", ""), "traffic_lamp"))
+		meshes[name] = keep(mesh, name)
+	var number := 0
+	for parked: Dictionary in street.parked:
+		number += 1
+		var car := Node3D.new()
+		car.name = "Parked%d" % number
+		car.position = Vector3(parked.x, 0, parked.z)
+		car.rotation.y = parked.turn
+		put(car, "Parked")
+		for part in ["body", "wheels"]:
+			var node := MeshInstance3D.new()
+			node.name = part
+			node.mesh = meshes["%s_%s" % [parked.kind, part]]
+			node.visibility_range_end = 210 if part == "body" else 90
+			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			if part == "body":
+				node.set_instance_shader_parameter("paint", Vector3(parked.colour[0], parked.colour[1], parked.colour[2]))
+			else:
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			car.add_child(node)
+			node.owner = root_node
+
+
+## The wail of src/vehicle/siren.js, worked out here so that there is no recording to license: a
+## buzzing tone that sweeps up and down, once round for each repeat.
+func siren() -> AudioStreamWAV:
+	const RATE := 44100
+	const SWEEP := 3.6 # seconds
+	const MIDDLE := 950.0
+	const RANGE := 380.0
+	var count := int(RATE * SWEEP)
+	var sound := PackedFloat32Array()
+	sound.resize(count)
+	var phase := 0.0 # MIDDLE * SWEEP is a whole number, so that the ends meet
+	var most := 0.0
+	for i in count:
+		var pitch := MIDDLE + RANGE * (1 - 4 * absf(fposmod(float(i) / count + 0.25, 1) - 0.5))
+		phase = fposmod(phase + pitch / RATE, 1)
+		var value := 0.0
+		for n in range(1, 13):
+			# How much of each overtone gets through the horn, which is loudest near 1200 Hz.
+			var off := 0.8 * (pitch * n / 1200 - 1200 / (pitch * n))
+			value += sin(TAU * n * phase) / n / sqrt(1 + off * off)
+		sound[i] = value
+		most = maxf(most, absf(value))
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	for i in count:
+		bytes.encode_s16(i * 2, int(sound[i] / most * 26000))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.data = bytes
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = count
+	return wav

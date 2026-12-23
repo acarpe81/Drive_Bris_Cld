@@ -6,9 +6,9 @@ uniform float dirt = 0.8;
 varying vec3 on_car;
 varying vec3 car_normal;
 
-const float AXLE = 1.488;
-const float WHEEL = 0.385;
-const float ARCH = 0.44;
+uniform float axle = 1.488; // metres from the middle to each axle
+uniform float wheel = 0.385;
+uniform float arch = 0.44;
 
 float dirt_hash(vec3 p) {
 	p = fract(p * 0.1031);
@@ -26,11 +26,11 @@ float dirt_noise(vec3 p) {
 }
 
 float from_axle() {
-	return length(vec2(abs(on_car.z) - AXLE, on_car.y - WHEEL));
+	return length(vec2(abs(on_car.z) - axle, on_car.y - wheel));
 }
 
 float grime() {
 	float mud = dirt_noise(on_car * vec3(5.0, 9.0, 5.0)) * 0.6 + dirt_noise(on_car * 34.0) * 0.4;
-	float low = smoothstep(0.72, 0.16, on_car.y) + 0.45 * smoothstep(ARCH + 0.3, ARCH, from_axle());
+	float low = smoothstep(0.72, 0.16, on_car.y) + 0.45 * smoothstep(arch + 0.3, arch, from_axle());
 	return dirt * clamp(low * (0.25 + mud) + smoothstep(0.62, 0.9, mud) * 0.18, 0.0, 0.85);
 }

@@ -49,7 +49,7 @@ const { files, raw, lawn, street } = await page.evaluate(() => window.run());
 await mkdir(`${out}surfaces`, { recursive: true });
 for (const [name, text] of Object.entries(files)) await writeFile(out + name, Buffer.from(text, 'base64'));
 for (const [name, { width, height, bytes }] of Object.entries(raw)) await writeFile(`${out}surfaces/${name}.png`, png(Buffer.from(bytes, 'base64'), width, height, 4));
-await writeFile(`${out}lawn.png`, png(Buffer.from(lawn, 'base64'), street.lawn.pixels, street.lawn.pixels, 1));
+await writeFile(`${out}lawn.png`, png(Buffer.from(lawn, 'base64'), street.lawn.width, street.lawn.height, 1));
 await writeFile(`${out}street.json`, JSON.stringify(street));
 await browser.close();
 await server.close();

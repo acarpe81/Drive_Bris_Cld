@@ -1,4 +1,5 @@
 class_name Handling
+extends CarState
 ## The browser game's car handling (src/vehicle/physics.js), so that both versions drive the same.
 ## A "bicycle" model: one front and one rear tyre, each with limited grip. Distances are in metres,
 ## heading 0 faces -Z and positive turns left.
@@ -23,8 +24,6 @@ const STEER_RATE := 5.5
 const GRAVITY := 9.81
 const MAX_STEP := 1.0 / 240.0
 
-var velocity := Vector2.ZERO # x and z
-var heading := 0.0
 var yaw_rate := 0.0
 var steer := 0.0
 var wheel_angle := 0.0

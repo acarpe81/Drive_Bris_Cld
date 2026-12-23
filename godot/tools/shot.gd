@@ -1,6 +1,6 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]] ...
 ## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
 
 func _init() -> void:
@@ -20,9 +20,20 @@ func run() -> void:
 	for shot in args.slice(1):
 		var bits := shot.split(",")
 		var heading := deg_to_rad(float(bits[3]))
-		main.car.put_at(float(bits[1]), float(bits[2]), heading)
-		main.yaw = heading
-		main.car.lights_on = bits.size() > 4
+		main.put_player(float(bits[1]), float(bits[2]), heading)
+		main.car.lights_on = "lights" in bits
+		if "chase" in bits:
+			main.chase.start(main.car.handling)
+		# Let the traffic settle, then hold everything still.
+		main.set_physics_process(false)
+		for i in 600:
+			main._physics_process(1.0 / 120)
+		if "tail" in bits:
+			var suspect: Suspect = main.chase.suspect
+			var behind := suspect.pos - CarState.facing(suspect.heading) * 9
+			main.car.put_at(behind.x, behind.y, suspect.heading)
+			main.yaw = suspect.heading
+			main._physics_process(1.0 / 120)
 		main.get_node("Screen/Keys").visible = false
 		# Hold the flashing lights still, so that every picture shows the same moment.
 		main.car.set_process(false)
@@ -34,7 +45,7 @@ func run() -> void:
 				print("frame ", i, " at ", Time.get_ticks_msec() / 1000, " s")
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("%s/%s.png" % [args[0], bits[0]])
-		print(bits[0], " saved, ", Engine.get_frames_drawn(), " frames, ", Time.get_ticks_msec() / 1000, " s")
+		print(bits[0], " saved, ", Engine.get_frames_drawn(), " frames, ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " draw calls, ", Time.get_ticks_msec() / 1000, " s")
 	quit()
 
 
@@ -48,7 +59,7 @@ func _lighten(main: Node3D, without: PackedStringArray) -> void:
 		if folder.to_lower() in without:
 			main.get_node("Street/" + folder).free()
 	if "lawn" in without:
-		main.get_node("Lawn").free()
+		main.lawn.hide()
 	if "sharpening" in without:
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0

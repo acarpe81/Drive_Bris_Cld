@@ -1,0 +1,101 @@
+class_name RoadNetwork
+## The roads as straights between points, for the fleeing car to choose from (src/chase/roads.js).
+## Pedestrian streets and service roads are kept as surfaces but never linked into a route.
+
+var nodes := PackedVector2Array()
+var links: Array[PackedInt32Array] = []
+var starts := PackedInt32Array() # each straight goes from starts[i] to ends[i]
+var ends := PackedInt32Array()
+var widths := PackedFloat32Array()
+var for_route: Array[bool] = []
+## Whether a node can always be driven through, because it is not on a dead end.
+var on_loop: Array[bool] = []
+
+
+func _init(street: Dictionary) -> void:
+	for at: Array in street.nodes:
+		nodes.append(Vector2(at[0], at[1]))
+	for road: Dictionary in street.roads:
+		var a := int(road.from)
+		for i in range(1, road.points.size()):
+			var b := int(road.to)
+			if i < road.points.size() - 1:
+				b = nodes.size()
+				nodes.append(Vector2(road.points[i][0], road.points[i][1]))
+			starts.append(a)
+			ends.append(b)
+			widths.append(road.width)
+			for_route.append(road.cars != "none" and road.class != "service")
+			a = b
+	links.resize(nodes.size())
+	for i in starts.size():
+		if for_route[i]:
+			links[starts[i]].append(ends[i])
+			links[ends[i]].append(starts[i])
+	_find_loops(_largest_network())
+
+
+# Cutting a map out of a city leaves some roads joined to nothing else.
+func _largest_network() -> PackedInt32Array:
+	var seen: Dictionary[int, bool] = {}
+	var largest := PackedInt32Array()
+	for start in nodes.size():
+		if seen.has(start):
+			continue
+		seen[start] = true
+		var group := PackedInt32Array([start])
+		var i := 0
+		while i < group.size():
+			for next in links[group[i]]:
+				if not seen.has(next):
+					seen[next] = true
+					group.append(next)
+			i += 1
+		if group.size() > largest.size():
+			largest = group
+	return largest
+
+
+# Strips dead ends one node at a time.
+func _find_loops(network: PackedInt32Array) -> void:
+	on_loop.resize(nodes.size())
+	var count := PackedInt32Array()
+	count.resize(nodes.size())
+	var queue := PackedInt32Array()
+	for id in network:
+		count[id] = links[id].size()
+		on_loop[id] = count[id] > 1
+		if not on_loop[id]:
+			queue.append(id)
+	while not queue.is_empty():
+		var id := queue[-1]
+		queue.resize(queue.size() - 1)
+		for next in links[id]:
+			if not on_loop[next]:
+				continue
+			count[next] -= 1
+			if count[next] <= 1:
+				on_loop[next] = false
+				queue.append(next)
+
+
+## Follows a road from one node through bends to the next junction or dead end.
+func follow_to_junction(from: int, to: int) -> int:
+	var start := from
+	for guard in nodes.size():
+		if links[to].size() != 2 or to == start:
+			break
+		var next := links[to][0] if links[to][0] != from else links[to][1]
+		if next == from:
+			break
+		from = to
+		to = next
+	return to
+
+
+## How far a point is outside the nearest road surface, below zero when it is on one. Slow: for tests.
+func distance_off(at: Vector2) -> float:
+	var best := INF
+	for i in starts.size():
+		best = minf(best, Geometry2D.get_closest_point_to_segment(at, nodes[starts[i]], nodes[ends[i]]).distance_to(at) - widths[i] / 2)
+	return best

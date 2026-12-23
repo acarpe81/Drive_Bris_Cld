@@ -1,13 +1,13 @@
-# Queen Square in Godot (trial)
+# Drive Bristol in Godot
 
-A trial of the [Godot](https://godotengine.org) 4.8 engine against the three.js browser game in the
-rest of this repository. It is the streets round Queen Square with the police car to drive. There is no
-chase, traffic or siren. The browser game does not use anything in this folder.
+The game in the [Godot](https://godotengine.org) 4.8 engine: the whole Harbourside map with the police
+car, the chase, traffic, traffic lights and siren. New work on the game goes here. The three.js browser
+game in the rest of this repository is where the streets, buildings and cars are still made:
+`tools/export` copies them out of it, so a change to `map/` or `src/world/` shows up here after a
+new export.
 
-The buildings, road, trees, painted surfaces and car are copied from the browser game by
-`tools/export`, so a comparison shows the engine and not the artwork. What is new here is the light:
-every street lamp is a real light, the nearest ones with shadows, daylight bounces between the
-walls (SDFGI), mist catches the lamps and headlights, and the wet road uses screen-space reflections.
+Every street lamp is a real light, the nearest ones with shadows, daylight bounces between the walls
+(SDFGI), mist catches the lamps and headlights, and the wet road uses screen-space reflections.
 
 ## Build it
 
@@ -19,8 +19,8 @@ node godot/tools/export/run.mjs                                    # copies the 
 godot --headless --path godot --import                             # errors about street.tscn are expected here
 godot --headless --path godot --script res://tools/build_street.gd # makes street.tscn
 godot --path godot                                                 # play
-godot --headless --fixed-fps 120 --path godot --script res://tools/check.gd      # drives the car as a test
-godot --headless --path godot --export-release Windows build/QueenSquareGodot.exe
+godot --headless --path godot --script res://tools/check.gd # tests the rules and the driving
+godot --headless --path godot --export-release Windows build/DriveBristol.exe
 ```
 
 The last step needs Godot's export templates. `assets/` and `street.tscn` are made by these steps, so
@@ -33,9 +33,13 @@ its own node. Running `build_street.gd` again overwrites those changes.
 
 | Path | Holds |
 | --- | --- |
-| `main.tscn`, `scripts/main.gd` | Evening light, camera, walls, lawn, detail levels |
-| `scripts/handling.gd` | The driving physics, carried over from `src/vehicle/physics.js` |
-| `scripts/police_car.gd` | The car model, its lights and what stops it |
+| `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
+| `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
+| `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
+| `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
+| `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
+| `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
 | `tools/` | Export from the browser game, scene builder, driving check, pictures |
 

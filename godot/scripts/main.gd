@@ -1,9 +1,6 @@
 extends Node3D
-## Joins the street, the car, the evening light and the camera together.
+## Joins the streets, the cars, the chase, the evening light and the camera together.
 
-const START := [385.0, -81.0, -PI / 2 - 0.07]
-const LAWN_CELL := 10.0
-const MPH := 2.23694
 ## Best looking first. The trial steps down by itself if it runs slowly.
 const DETAIL := [
 	{"name": "Best", "scale": 1.0, "gi": true, "fog": true, "ssr": 96},
@@ -14,6 +11,14 @@ const DETAIL := [
 
 var street: Dictionary
 var car := PoliceCar.new()
+var chase: Chase
+var suspect_car := SuspectCar.new()
+var traffic: Traffic
+var traffic_view: TrafficView
+var lawn: Lawn
+var siren := AudioStreamPlayer.new()
+var siren_on := false
+var time := 0.0
 var yaw := 0.0
 var pull := 0.0
 var detail := 0
@@ -23,119 +28,63 @@ var automatic := true
 
 @onready var environment: Environment = $World.environment
 @onready var camera: Camera3D = $Camera
+@onready var hud: Hud = $Screen
 
 
 func _ready() -> void:
 	street = JSON.parse_string(FileAccess.get_file_as_string("res://assets/street.json"))
-	_add_walls()
-	_grow_lawn()
+	Walls.build(street, self)
+	lawn = Lawn.new(street)
+	add_child(lawn)
+	chase = Chase.new(RoadNetwork.new(street), clear_view)
+	traffic = Traffic.new(street, clear_view)
+	traffic_view = TrafficView.new(traffic, street.paints)
+	add_child(traffic_view)
 	car.name = "PoliceCar"
 	car.street = street
 	add_child(car)
+	suspect_car.name = "Suspect"
+	suspect_car.suspect = chase.suspect
+	add_child(suspect_car)
+	siren.stream = load("res://assets/built/siren.res")
+	siren.volume_linear = 0
+	add_child(siren)
+	hud.set_up(street, chase)
 	reset()
 	set_detail(0)
-	$Screen/Credit.text = street.attribution.text
-	$Screen/Credit.uri = street.attribution.url
+
+
+## Whether no building stands between two places.
+func clear_view(from: Vector2, to: Vector2) -> bool:
+	if from.is_equal_approx(to):
+		return true
+	return _look(from, to).is_empty()
+
+
+func _look(from: Vector2, to: Vector2) -> Dictionary:
+	return get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(Vector3(from.x, 2, from.y), Vector3(to.x, 2, to.y), Walls.HOUSES))
 
 
 func reset() -> void:
-	car.put_at(START[0], START[1], START[2])
-	yaw = START[2]
+	put_player(street.start.x, street.start.z, street.start.heading)
+	if chase.phase != Chase.Phase.WAITING:
+		chase.start(car.handling)
+
+
+func put_player(x: float, z: float, heading: float) -> void:
+	car.put_at(x, z, heading)
+	yaw = heading
 	pull = 0
+	traffic.cars.clear()
+	lawn.grow(Vector2(x, z), 1000)
 
 
-func _add_walls() -> void:
-	var solid := StaticBody3D.new()
-	solid.name = "Solid"
-	add_child(solid)
-	var faces := PackedVector3Array()
-	for wall: Dictionary in street.walls:
-		for ring: Array in [wall.outer] + wall.get("holes", []):
-			for i in ring.size():
-				var a: Array = ring[i]
-				var b: Array = ring[(i + 1) % ring.size()]
-				var corners := [Vector3(a[0], -1, a[1]), Vector3(b[0], -1, b[1]), Vector3(b[0], 5, b[1]), Vector3(a[0], 5, a[1])]
-				for n in [0, 1, 2, 0, 2, 3]:
-					faces.append(corners[n])
-	var shape := ConcavePolygonShape3D.new()
-	shape.backface_collision = true
-	shape.set_faces(faces)
-	_add_shape(solid, shape, Vector3.ZERO)
-	var round_things: Array = street.solids + street.lamps.map(func(lamp: Dictionary) -> Array: return [lamp.x, lamp.z, 0.1])
-	for thing: Array in round_things:
-		var post := CylinderShape3D.new()
-		post.radius = thing[2]
-		post.height = 4
-		_add_shape(solid, post, Vector3(thing[0], 2, thing[1]))
-
-
-func _add_shape(parent: Node, shape: Shape3D, at: Vector3) -> void:
-	var node := CollisionShape3D.new()
-	node.shape = shape
-	node.position = at
-	parent.add_child(node)
-
-
-## Tufts of real blades wherever the plan shows lawn, in squares that disappear with distance.
-func _grow_lawn() -> void:
-	var plan: Image = (load("res://assets/lawn.png") as Texture2D).get_image()
-	if plan.is_compressed():
-		plan.decompress()
-	var lawn: Dictionary = street.lawn
-	var per_metre: float = lawn.pixels / lawn.size
-	var tuft := _tuft()
-	var chance := RandomNumberGenerator.new()
-	chance.seed = 7
-	var cells := int(lawn.size / LAWN_CELL)
-	for j in cells:
-		for i in cells:
-			var corner := Vector3(lawn.x0 + i * LAWN_CELL, 0, lawn.z0 + j * LAWN_CELL)
-			var values := PackedFloat32Array()
-			for n in 1400:
-				var x := chance.randf() * LAWN_CELL
-				var z := chance.randf() * LAWN_CELL
-				var angle := chance.randf() * TAU
-				var size := chance.randf_range(0.7, 1.5)
-				if plan.get_pixel(int((i * LAWN_CELL + x) * per_metre), int((j * LAWN_CELL + z) * per_metre)).r < 0.6:
-					continue
-				var c := cos(angle) * size
-				var s := sin(angle) * size
-				values.append_array([c, 0, s, x, 0, size, 0, 0, -s, 0, c, z])
-			if values.is_empty():
-				continue
-			var many := MultiMesh.new()
-			many.transform_format = MultiMesh.TRANSFORM_3D
-			many.mesh = tuft
-			many.instance_count = values.size() / 12
-			many.buffer = values
-			var node := MultiMeshInstance3D.new()
-			node.multimesh = many
-			node.position = corner
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			node.visibility_range_end = 60
-			$Lawn.add_child(node)
-
-
-func _tuft() -> Mesh:
-	var chance := RandomNumberGenerator.new()
-	chance.seed = 3
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	tool.set_normal(Vector3.UP)
-	for i in 7:
-		var root := Vector3(chance.randf_range(-0.15, 0.15), 0, chance.randf_range(-0.15, 0.15))
-		var side := Vector3(0.005, 0, 0).rotated(Vector3.UP, chance.randf() * TAU)
-		var tip := root + Vector3(chance.randf_range(-0.04, 0.04), chance.randf_range(0.05, 0.11), chance.randf_range(-0.04, 0.04))
-		tool.set_color(Color(0.35, 0.35, 0.35))
-		tool.add_vertex(root - side)
-		tool.add_vertex(root + side)
-		tool.set_color(Color(1, 1, 0.85))
-		tool.add_vertex(tip)
-	var material := ShaderMaterial.new()
-	material.shader = load("res://shaders/grass.gdshader")
-	tool.set_material(material)
-	return tool.commit()
+func set_siren(on: bool) -> void:
+	siren_on = on
+	if on and not siren.playing:
+		siren.play()
+	create_tween().tween_property(siren, "volume_linear", 0.16 if on else 0.0, 0.12)
 
 
 func set_detail(level: int) -> void:
@@ -155,6 +104,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_E: car.lights_on = not car.lights_on
+		KEY_Q: set_siren(not siren_on)
+		KEY_N: chase.start(car.handling)
 		KEY_R: reset()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
 		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
@@ -168,11 +119,55 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ESCAPE: get_tree().quit()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is not InputEventJoypadButton or not event.pressed:
+		return
+	match event.button_index:
+		JOY_BUTTON_B: chase.start(car.handling)
+		JOY_BUTTON_X: set_siren(not siren_on)
+		JOY_BUTTON_Y: car.lights_on = not car.lights_on
+		JOY_BUTTON_START: reset()
+
+
+func _physics_process(dt: float) -> void:
+	car.drive(dt)
+	chase.update(dt, car.handling, suspect_car.move)
+	var chasing := chase.phase == Chase.Phase.CHASING
+	traffic.update(dt, car.handling, chase.suspect if chasing else null, car.lights_on or siren_on, slide)
+	car.show_state(dt)
+	if chasing or chase.phase == Chase.Phase.CAUGHT:
+		suspect_car.show_state(dt)
+	else:
+		suspect_car.hide()
+
+
+## Moves a car that is sliding out of control, and turns it back at walls.
+func slide(other: CarState, dt: float) -> void:
+	var way := other.velocity * dt
+	if way.is_zero_approx():
+		return
+	var hit := _look(other.pos, other.pos + way + way.normalized() * 1.3)
+	if hit:
+		var out := Vector2(hit.normal.x, hit.normal.z)
+		if out.dot(way) > 0:
+			out = -out
+		other.velocity = other.velocity.slide(out) * 0.7 + out * 0.4
+		way = other.velocity * dt
+	other.pos += way
+
+
 func _process(dt: float) -> void:
-	if Input.is_joy_button_pressed(0, JOY_BUTTON_START):
-		reset()
+	time += dt
 	_follow(minf(dt, 0.1))
-	$Screen/Speed.text = "%d mph" % roundi(absf(car.handling.forward_speed()) * MPH)
+	lawn.grow(car.handling.pos)
+	# The other cars are drawn as far behind the last step as the player's car is.
+	var ahead := (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second
+	traffic_view.show_cars(car.handling.pos, time, ahead)
+	for streets in 2:
+		var on := Traffic.light_at(streets, traffic.time)
+		for light in ["red", "amber", "green"]:
+			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
+	hud.update(car.handling, time)
 	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), DETAIL[detail].name]
 	_watch_speed(dt)
 
@@ -195,11 +190,10 @@ func _follow(dt: float) -> void:
 	var back := Vector3(sin(yaw), 0, cos(yaw))
 	var distance := 6.7 + 2.6 * pull
 	# Move in closer instead of looking at the inside of a building.
-	var from := at + Vector3(0, 2, 0)
-	var ray := PhysicsRayQueryParameters3D.create(from, from + back * (distance + 0.5), 1, [car.get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit and absf(hit.normal.y) < 0.5 and hit.position.distance_to(from) > 0.1 and hit.shape == 0:
-		distance = maxf(1.5, hit.position.distance_to(from) - 0.5)
+	var from := Vector2(at.x, at.z)
+	var hit := _look(from, from + Vector2(back.x, back.z) * (distance + 0.5))
+	if hit:
+		distance = maxf(1.5, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5)
 	camera.position = at + back * distance + Vector3(0, 2.75 + 0.5 * pull, 0)
 	camera.look_at(at - back * 3 + Vector3(0, 1.25, 0))
 	camera.fov = 58 + 14 * pull

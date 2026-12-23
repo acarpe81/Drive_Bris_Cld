@@ -9,6 +9,7 @@ uniform sampler2D rear_window;
 uniform vec4 side_box;
 uniform vec4 top_box;
 uniform vec4 rear_box;
+uniform bool has_windows = false; // openings to see the inside through
 
 void vertex() {
 	on_car = VERTEX;
@@ -22,11 +23,11 @@ float opening(sampler2D map, vec4 box, vec2 p) {
 }
 
 void fragment() {
-	if (from_axle() < ARCH && abs(on_car.x) > 0.55) discard;
+	if (from_axle() < arch && abs(on_car.x) > 0.55) discard;
 	float open = 0.0;
-	if (abs(car_normal.x) > 0.3) open = opening(side_window, side_box, vec2(-on_car.z, on_car.y));
-	if (car_normal.y > 0.35) open = max(open, opening(top_window, top_box, vec2(-on_car.x, on_car.z)));
-	if (car_normal.z > 0.12 && on_car.z > 1.4) open = max(open, opening(rear_window, rear_box, on_car.xy));
+	if (has_windows && abs(car_normal.x) > 0.3) open = opening(side_window, side_box, vec2(-on_car.z, on_car.y));
+	if (has_windows && car_normal.y > 0.35) open = max(open, opening(top_window, top_box, vec2(-on_car.x, on_car.z)));
+	if (has_windows && car_normal.z > 0.12 && on_car.z > 1.4) open = max(open, opening(rear_window, rear_box, on_car.xy));
 	if (open > 0.5) discard;
 	if (FRONT_FACING) {
 		float g = grime();

@@ -1,0 +1,113 @@
+class_name Chase
+extends RefCounted
+## The rules of the chase (src/chase/chase.js). Call update() after the player's car has moved.
+
+enum Phase { WAITING, CHASING, CAUGHT, ESCAPED }
+
+const START_DISTANCE := 60.0 # how far away the suspect appears
+const START_SPEED := 14.0 # m/s, already on the move
+const CATCH_DISTANCE := 11.0 # stay this close to fill the arrest bar
+const CATCH_SECONDS := 3.0 # with the suspect stopped or nearly stopped
+const TAIL_SECONDS := 14.0 # while it is still driving, so ramming or boxing it in is much quicker
+const STOPPED_SPEED := 10.0 # m/s, so a badly damaged suspect counts as stopped
+const ARREST_DRAIN := 0.08 # share of the arrest bar lost each second when further away
+const SIGHT_DISTANCE := 140.0
+const CLOSE_DISTANCE := 70.0 # this close, the police can keep track of the suspect round corners
+const ESCAPE_SECONDS := 12.0 # out of sight for this long and the suspect is gone
+const RAM_SPEED := 3.0 # slower bumps do no damage
+const RAM_DAMAGE := 0.02 # damage for each m/s of closing speed
+
+var phase := Phase.WAITING
+var roads: RoadNetwork
+var suspect: Suspect
+var chance := RandomNumberGenerator.new()
+## Says whether no building stands between two points.
+var clear_view: Callable
+var elapsed := 0.0
+var arrest := 0.0 # 0 to 1
+var escape := 0.0 # 0 to 1
+var distance := 0.0
+var visible := false
+var last_seen := Vector2.ZERO
+var rams := 0
+
+
+func _init(network: RoadNetwork, view: Callable) -> void:
+	roads = network
+	clear_view = view
+	suspect = Suspect.new(roads, chance)
+
+
+## Starts, or restarts, a chase with the suspect on a road near the player.
+func start(player: CarState) -> void:
+	var places: Array[Array] = [] # score, from, to
+	var top := INF
+	for i in roads.starts.size():
+		var a := roads.starts[i]
+		var b := roads.ends[i]
+		if not roads.for_route[i] or not roads.on_loop[a] or not roads.on_loop[b]:
+			continue
+		var middle := (roads.nodes[a] + roads.nodes[b]) / 2
+		var score := absf(middle.distance_to(player.pos) - START_DISTANCE)
+		if score > top + 30:
+			continue # too poor to be chosen, whatever the view
+		if not clear_view.call(player.pos, middle):
+			score += 100
+		if (middle - player.pos).dot(CarState.facing(player.heading)) <= 0:
+			score += 50
+		if roads.nodes[a].distance_to(player.pos) > roads.nodes[b].distance_to(player.pos):
+			places.append([score, b, a])
+		else:
+			places.append([score, a, b])
+		top = minf(top, score)
+	# Any of the better places will do, so that chases do not all begin alike.
+	places = places.filter(func(place: Array) -> bool: return place[0] <= top + 30)
+	var chosen: Array = places[chance.randi() % places.size()]
+	suspect.place(chosen[1], chosen[2], player.pos)
+	suspect.speed = START_SPEED
+	phase = Phase.CHASING
+	elapsed = 0
+	arrest = 0
+	escape = 0
+	rams = 0
+	_measure(player)
+
+
+func _measure(player: CarState) -> void:
+	distance = suspect.pos.distance_to(player.pos)
+	visible = distance < CLOSE_DISTANCE or (distance < SIGHT_DISTANCE and clear_view.call(player.pos, suspect.pos))
+	if visible:
+		last_seen = suspect.pos
+
+
+## `move` drives the suspect's car forwards for a moment and stops it at walls.
+func update(dt: float, player: CarState, move: Callable) -> void:
+	if phase == Phase.WAITING or phase == Phase.ESCAPED:
+		return
+	if phase == Phase.CAUGHT:
+		# The suspect stays where it was stopped, still solid.
+		suspect.velocity = Vector2.ZERO
+		suspect.speed = 0
+		suspect.braking = true
+		CarState.collide(player, suspect)
+		return
+	elapsed += dt
+	suspect.think(dt, player.pos)
+	move.call(dt)
+	var closing := CarState.collide(player, suspect)
+	suspect.read_velocity()
+	if closing > RAM_SPEED:
+		rams += 1
+		suspect.damage = minf(1, suspect.damage + closing * RAM_DAMAGE)
+
+	_measure(player)
+	if distance < CATCH_DISTANCE:
+		arrest += dt / (CATCH_SECONDS if absf(suspect.speed) < STOPPED_SPEED else TAIL_SECONDS)
+	else:
+		arrest -= dt * ARREST_DRAIN
+	arrest = clampf(arrest, 0, 1)
+	escape = 0.0 if visible else minf(1, escape + dt / ESCAPE_SECONDS)
+	if arrest >= 1:
+		phase = Phase.CAUGHT
+	elif escape >= 1:
+		phase = Phase.ESCAPED
