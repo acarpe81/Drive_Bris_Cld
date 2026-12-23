@@ -31,7 +31,6 @@ func _init() -> void:
 	add_lamps()
 	add_models()
 	add_traffic()
-	keep(siren(), "siren")
 	var packed := PackedScene.new()
 	packed.pack(root_node)
 	var problem := ResourceSaver.save(packed, "res://street.tscn")
@@ -248,38 +247,3 @@ func add_traffic() -> void:
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			car.add_child(node)
 			node.owner = root_node
-
-
-## The wail of src/vehicle/siren.js, worked out here so that there is no recording to license: a
-## buzzing tone that sweeps up and down, once round for each repeat.
-func siren() -> AudioStreamWAV:
-	const RATE := 44100
-	const SWEEP := 3.6 # seconds
-	const MIDDLE := 950.0
-	const RANGE := 380.0
-	var count := int(RATE * SWEEP)
-	var sound := PackedFloat32Array()
-	sound.resize(count)
-	var phase := 0.0 # MIDDLE * SWEEP is a whole number, so that the ends meet
-	var most := 0.0
-	for i in count:
-		var pitch := MIDDLE + RANGE * (1 - 4 * absf(fposmod(float(i) / count + 0.25, 1) - 0.5))
-		phase = fposmod(phase + pitch / RATE, 1)
-		var value := 0.0
-		for n in range(1, 13):
-			# How much of each overtone gets through the horn, which is loudest near 1200 Hz.
-			var off := 0.8 * (pitch * n / 1200 - 1200 / (pitch * n))
-			value += sin(TAU * n * phase) / n / sqrt(1 + off * off)
-		sound[i] = value
-		most = maxf(most, absf(value))
-	var bytes := PackedByteArray()
-	bytes.resize(count * 2)
-	for i in count:
-		bytes.encode_s16(i * 2, int(sound[i] / most * 26000))
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = RATE
-	wav.data = bytes
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = count
-	return wav

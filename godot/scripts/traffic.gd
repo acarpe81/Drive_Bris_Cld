@@ -4,6 +4,9 @@ extends RefCounted
 ## a police car with its lights or siren on (src/traffic/traffic.js). Each car thinks 30 times a
 ## second, a quarter of them at each step, and rolls straight on in between.
 
+## A car in the traffic was hit, at a closing speed in m/s.
+signal bumped(speed: float, at: Vector2)
+
 const COUNT := 44
 const APPEAR := 130.0 # metres: cars join the traffic at least this far away, out of sight
 const FORGET := 290.0 # and leave it beyond this
@@ -348,6 +351,7 @@ func _bump(car: TrafficCar, other: CarState) -> bool:
 	if other.pos.distance_squared_to(car.pos) > 100:
 		return false
 	var hit := CarState.collide(other, car)
+	bumped.emit(hit, (car.pos + other.pos) / 2)
 	if hit > HIT_SPEED or (hit > 0 and car.loose != 0):
 		if car.loose <= 0:
 			if car.loose == 0:

@@ -2,6 +2,9 @@ class_name SuspectCar
 extends CharacterBody3D
 ## The red hatchback that the suspect drives.
 
+## The car hit something solid, losing this much speed in m/s.
+signal bumped(speed: float, at: Vector2)
+
 var suspect: Suspect
 var look: CarLook
 var last_speed := 0.0
@@ -41,7 +44,9 @@ func move(_dt: float) -> void:
 	rotation.y = suspect.heading
 	velocity = Vector3(suspect.velocity.x, 0, suspect.velocity.y)
 	move_and_slide()
-	suspect.velocity = Vector2(velocity.x, velocity.z)
+	var left := Vector2(velocity.x, velocity.z)
+	bumped.emit((suspect.velocity - left).length(), suspect.pos)
+	suspect.velocity = left
 	suspect.pos = Vector2(position.x, position.z)
 
 

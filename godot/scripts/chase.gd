@@ -2,6 +2,9 @@ class_name Chase
 extends RefCounted
 ## The rules of the chase (src/chase/chase.js). Call update() after the player's car has moved.
 
+## Two cars hit each other, at a closing speed in m/s.
+signal bumped(speed: float, at: Vector2)
+
 enum Phase { WAITING, CHASING, CAUGHT, ESCAPED }
 
 const START_DISTANCE := 60.0 # how far away the suspect appears
@@ -89,13 +92,14 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 		suspect.velocity = Vector2.ZERO
 		suspect.speed = 0
 		suspect.braking = true
-		CarState.collide(player, suspect)
+		bumped.emit(CarState.collide(player, suspect), suspect.pos)
 		return
 	elapsed += dt
 	suspect.think(dt, player.pos)
 	move.call(dt)
 	var closing := CarState.collide(player, suspect)
 	suspect.read_velocity()
+	bumped.emit(closing, (player.pos + suspect.pos) / 2)
 	if closing > RAM_SPEED:
 		rams += 1
 		suspect.damage = minf(1, suspect.damage + closing * RAM_DAMAGE)

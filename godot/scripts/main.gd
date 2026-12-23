@@ -16,8 +16,7 @@ var suspect_car := SuspectCar.new()
 var traffic: Traffic
 var traffic_view: TrafficView
 var lawn: Lawn
-var siren := AudioStreamPlayer.new()
-var siren_on := false
+var sounds := Sounds.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -46,9 +45,9 @@ func _ready() -> void:
 	suspect_car.name = "Suspect"
 	suspect_car.suspect = chase.suspect
 	add_child(suspect_car)
-	siren.stream = load("res://assets/built/siren.res")
-	siren.volume_linear = 0
-	add_child(siren)
+	add_child(sounds)
+	for source: Object in [car, suspect_car, chase, traffic]:
+		source.bumped.connect(sounds.crash)
 	hud.set_up(street, chase)
 	reset()
 	set_detail(0)
@@ -80,13 +79,6 @@ func put_player(x: float, z: float, heading: float) -> void:
 	lawn.grow(Vector2(x, z), 1000)
 
 
-func set_siren(on: bool) -> void:
-	siren_on = on
-	if on and not siren.playing:
-		siren.play()
-	create_tween().tween_property(siren, "volume_linear", 0.16 if on else 0.0, 0.12)
-
-
 func set_detail(level: int) -> void:
 	detail = level
 	var d: Dictionary = DETAIL[level]
@@ -104,7 +96,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_E: car.lights_on = not car.lights_on
-		KEY_Q: set_siren(not siren_on)
+		KEY_Q: sounds.set_siren(not sounds.siren_on)
+		KEY_1, KEY_2, KEY_3, KEY_4: sounds.choose(event.physical_keycode - KEY_1)
+		KEY_M: sounds.mute()
 		KEY_N: chase.start(car.handling)
 		KEY_R: reset()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
@@ -124,7 +118,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match event.button_index:
 		JOY_BUTTON_B: chase.start(car.handling)
-		JOY_BUTTON_X: set_siren(not siren_on)
+		JOY_BUTTON_X: sounds.set_siren(not sounds.siren_on)
+		JOY_BUTTON_DPAD_RIGHT: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
+		JOY_BUTTON_DPAD_LEFT: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
 		JOY_BUTTON_Y: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
 
@@ -133,7 +129,7 @@ func _physics_process(dt: float) -> void:
 	car.drive(dt)
 	chase.update(dt, car.handling, suspect_car.move)
 	var chasing := chase.phase == Chase.Phase.CHASING
-	traffic.update(dt, car.handling, chase.suspect if chasing else null, car.lights_on or siren_on, slide)
+	traffic.update(dt, car.handling, chase.suspect if chasing else null, car.lights_on or sounds.siren_on, slide)
 	car.show_state(dt)
 	if chasing or chase.phase == Chase.Phase.CAUGHT:
 		suspect_car.show_state(dt)
@@ -168,6 +164,8 @@ func _process(dt: float) -> void:
 		for light in ["red", "amber", "green"]:
 			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
 	hud.update(car.handling, time)
+	$Screen/Siren.text = sounds.siren_name()
+	sounds.update(minf(dt, 0.1), car, chase, traffic)
 	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), DETAIL[detail].name]
 	_watch_speed(dt)
 

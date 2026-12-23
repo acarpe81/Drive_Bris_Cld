@@ -2,6 +2,9 @@ class_name PoliceCar
 extends CharacterBody3D
 ## The BMW X5 from the browser game, with real headlights and blue lights.
 
+## The car hit something solid, losing this much speed in m/s.
+signal bumped(speed: float, at: Vector2)
+
 const WHEEL_RADIUS := 0.385
 
 var handling := Handling.new()
@@ -9,6 +12,8 @@ var lights_on := false
 var street: Dictionary
 ## Turned off while something else, such as a test, is steering.
 var player_drives := true
+## Whether it is rubbing along something solid.
+var scraping := false
 var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 
 var body: Node3D
@@ -101,7 +106,9 @@ func drive(dt: float) -> void:
 	rotation.y = handling.heading
 	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
 	move_and_slide()
-	if get_slide_collision_count() > 0:
+	scraping = get_slide_collision_count() > 0
+	if scraping:
+		bumped.emit((handling.velocity - Vector2(velocity.x, velocity.z)).length(), handling.pos)
 		# Scraping along a wall costs speed and stops the car spinning.
 		handling.velocity = Vector2(velocity.x, velocity.z) * (1.0 - 0.8 * dt)
 		handling.yaw_rate *= exp(-8 * dt)
