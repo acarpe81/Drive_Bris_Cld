@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -34,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -579,6 +579,75 @@ func check_music() -> void:
 	chase.phase = Chase.Phase.WAITING
 
 
+## Lets the radio run for some seconds, with everything said in no time. Gives what was said.
+func listen(seconds: float) -> Array[String]:
+	var radio: Radio = main.radio
+	var heard: Array[String] = []
+	for i in int(seconds / STEP):
+		radio.update(STEP, main.chase, main.hud.street_at)
+		if radio.player.playing:
+			radio.player.stop()
+			if radio.words and (heard.is_empty() or heard[-1] != radio.words):
+				heard.append(radio.words)
+	return heard
+
+
+func check_radio() -> void:
+	var radio: Radio = main.radio
+	var chase: Chase = main.chase
+	radio.remembers = false
+	radio.on = true
+	var bad := []
+	for entry: Array in radio.book.clips:
+		var stream := AudioStreamOggVorbis.load_from_buffer(radio.bank.slice(int(entry[2]), int(entry[2] + entry[3])))
+		if not stream or absf(stream.get_length() - entry[4]) > 0.05:
+			bad.append(entry[1])
+	expect("%d clips can all be played, but not" % radio.book.clips.size(), bad.is_empty() and radio.book.clips.size() > 500, bad)
+	var drivable := {}
+	for road: Dictionary in main.street.roads:
+		if road.name and road.cars != "none" and road.class != "service":
+			drivable[road.name] = true
+	var unknown: Array = radio.book.streets.four_seven.keys().filter(func(n: String) -> bool: return not drivable.has(n))
+	expect("streets the radio knows that are not on the map", unknown.is_empty(), unknown)
+
+	chase.phase = Chase.Phase.WAITING
+	var idle := listen(200)
+	expect("officers chat while there is no chase", idle.size() >= 6, idle.slice(0, 4))
+	var suspect := chase.suspect
+	var from := road_named("Park Street")
+	var to := road_named("Hotwell Road")
+	chase.phase = Chase.Phase.CHASING
+	chase.elapsed = 0
+	chase.visible = true
+	chase.rams = 0
+	suspect.damage = 0
+	suspect.speed = 18
+	suspect.high = false
+	suspect.heading = 0
+	suspect.pos = from[from.size() / 2]
+	var said := listen(4)
+	expect("a chase is called in, with the street", said.size() >= 3 and "Park Street" in said[-1], said)
+	suspect.pos = to[to.size() / 2]
+	suspect.heading = PI / 2
+	said = listen(2)
+	expect("a turn is called out, with the next street", said.size() == 2 and "left" in said[0].to_lower() and "Hotwell Road" in said[1], said)
+	said = listen(12)
+	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
+	chase.visible = false
+	said = listen(6)
+	expect("losing sight is reported, and a camera finds the car", said.size() >= 3 and "Control" in said[-1] and "Hotwell Road" in said[-1], said)
+	chase.visible = true
+	said = listen(1)
+	expect("so is finding it", said.size() >= 1 and "HB47" in said[0], said)
+	chase.phase = Chase.Phase.CAUGHT
+	said = listen(3)
+	expect("an arrest is reported", said.any(func(w: String) -> bool: return "detained" in w or "custody" in w) and "HB47" not in said[-1], said)
+	radio.switch()
+	expect("the radio can be turned off", listen(120).is_empty() and radio.words == "" and not radio.talking(), radio.on)
+	radio.switch()
+	chase.phase = Chase.Phase.WAITING
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -602,12 +671,16 @@ func check_game() -> void:
 	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
 	var from: Vector2 = car.handling.pos
 	var most := 0.0
+	var called := []
 	var until := Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < until:
 		var error := angle_difference(car.handling.heading, CarState.heading_to(car.handling.pos, main.chase.suspect.pos))
 		car.pedals = {"throttle": 1.0 if absf(error) < 1 else 0.4, "brake": 0.0, "steer": clampf(error * 2, -1, 1), "handbrake": false}
 		await process_frame
 		most = maxf(most, car.handling.pos.distance_to(from))
+		if main.get_node("Screen/Chase/Radio").visible and main.get_node("Screen/Chase/Radio").text not in called:
+			called.append(main.get_node("Screen/Chase/Radio").text)
+	expect("the radio calls it in", called.size() > 1, called)
 	expect("the player drives off, m", most > 40, most)
 	main.set_process(false)
 	main.set_physics_process(false)

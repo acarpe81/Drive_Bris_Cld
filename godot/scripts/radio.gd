@@ -1,0 +1,246 @@
+class_name Radio
+extends Node
+## The police radio. Control and the other officers talk about their own small jobs, and in a chase the player's
+## officer says where the suspect is going, street by street. The voices are made by tools/radio.
+
+const FOLDER := "res://radio/"
+const SETTINGS := "user://radio.cfg"
+const LOUD := 1.5
+const FIRST_TALK := 10.0 # seconds into the game
+const BETWEEN_TALKS := [28.0, 60.0]
+const GAP := -1 # in the queue: a moment before somebody else answers
+const GAP_SECONDS := 0.3
+const WORDS_STAY := 1.2 # seconds that the words stay on the screen afterwards
+const LOST_FOR := 1.5 # out of sight for this long before it is reported
+const CAMERA_AFTER := 2.0 # seconds from reporting that until a camera finds the car
+const ON_STREET_FOR := 0.4 # before its name is given out, so that crossing a street does not count
+const LOOK_EVERY := 0.2 # seconds between looking up the street
+const BETWEEN_RAMS := 9.0
+const FILL_AFTER := 7.0 # seconds of quiet in a chase
+const TURN := 0.7 # radians that make it "left" or "right"
+const HARD_CRASH := 9.0 # m/s
+const BETWEEN_CRASHES := 90.0
+
+var on := true
+var remembers := true # whether to save that for next time
+var words := "" # what to show on the screen
+var player := AudioStreamPlayer.new()
+var book: Dictionary
+var bank: PackedByteArray
+var queue: Array[int] = []
+var gap := 0.0
+var quiet_for := 0.0 # seconds since anybody spoke
+var next_talk := FIRST_TALK
+var talks: Array = [] # still to come, in a new order each time round
+var latest := {} # which way of saying each event was used last
+var since_crash := BETWEEN_CRASHES
+
+# The chase, as far as it has been reported.
+var phase := Chase.Phase.WAITING
+var elapsed := 0.0
+var in_sight := true
+var hidden_for := 0.0
+var camera_in := INF
+var rams := 0
+var since_ram := BETWEEN_RAMS
+var slowing := false
+var street := "" # the last one given out
+var look_in := 0.0
+var now_on := "" # where the suspect is, and for how long
+var now_on_for := 0.0
+var heading := 0.0 # of the suspect along the last street, before it turned off
+
+
+func _ready() -> void:
+	name = "Radio"
+	book = JSON.parse_string(FileAccess.get_file_as_string(FOLDER + "radio.json"))
+	bank = FileAccess.get_file_as_bytes(FOLDER + "voices.bin")
+	if AudioServer.get_bus_index("Radio") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Radio")
+	player.bus = "Radio"
+	player.volume_linear = LOUD
+	add_child(player)
+	# The music steps back while somebody speaks.
+	var music := AudioServer.get_bus_index("Music")
+	if music >= 0:
+		var hush := AudioEffectCompressor.new()
+		hush.sidechain = "Radio"
+		hush.threshold = -32
+		hush.ratio = 3
+		hush.attack_us = 20000
+		hush.release_ms = 500
+		AudioServer.add_bus_effect(music, hush)
+	var saved := ConfigFile.new()
+	if saved.load(SETTINGS) == OK:
+		on = saved.get_value("radio", "on", on)
+
+
+func switch() -> void:
+	on = not on
+	queue.clear()
+	player.stop()
+	words = "Police radio: " + ("on" if on else "off")
+	quiet_for = 0
+	if remembers:
+		var saved := ConfigFile.new()
+		saved.set_value("radio", "on", on)
+		saved.save(SETTINGS)
+
+
+func talking() -> bool:
+	return player.playing or not queue.is_empty()
+
+
+## `street_at` gives the name of the street at a place.
+func update(dt: float, chase: Chase, street_at: Callable) -> void:
+	since_crash += dt
+	_speak(dt)
+	var started := chase.phase == Chase.Phase.CHASING and (phase != Chase.Phase.CHASING or chase.elapsed < elapsed)
+	elapsed = chase.elapsed
+	if started:
+		_begin(chase)
+	elif chase.phase != phase:
+		if chase.phase == Chase.Phase.CAUGHT:
+			report("caught", true)
+		elif chase.phase == Chase.Phase.ESCAPED:
+			report("escaped", true)
+		next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
+	phase = chase.phase
+	if phase == Chase.Phase.CHASING:
+		_follow(dt, chase, street_at)
+	elif not talking():
+		next_talk -= dt
+		if next_talk <= 0:
+			next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
+			if talks.is_empty():
+				talks = book.chatter.duplicate()
+				talks.shuffle()
+			say(talks.pop_back())
+
+
+## The player's car hit something, at a speed in m/s.
+func crash(speed: float, _at: Vector2) -> void:
+	if speed > HARD_CRASH and phase != Chase.Phase.CHASING and since_crash > BETWEEN_CRASHES and not talking():
+		since_crash = 0
+		report("crash")
+
+
+## Says one of the things there are to say about an event. `at_once` cuts off whoever is speaking.
+func report(event: String, at_once := false) -> void:
+	var ways: Array = book.events[event]
+	var way := randi() % ways.size()
+	if ways.size() > 1 and way == latest.get(event, -1):
+		way = (way + 1) % ways.size()
+	latest[event] = way
+	say(ways[way], at_once)
+
+
+## Queues some clips, by their numbers in the book.
+func say(clips: Array, at_once := false) -> void:
+	if not on:
+		return
+	if at_once:
+		queue.clear()
+		player.stop()
+	var speaker := ""
+	for number: float in clips: # as JSON gives them
+		var clip := int(number)
+		var who: String = book.clips[clip][0]
+		if who != speaker:
+			if speaker:
+				queue.append_array([int(book.close), GAP])
+			queue.append(int(book.open))
+			speaker = who
+		queue.append(clip)
+	queue.append(int(book.close))
+
+
+func _speak(dt: float) -> void:
+	if player.playing:
+		quiet_for = 0
+		return
+	gap -= dt
+	if gap > 0:
+		return
+	if queue.is_empty():
+		quiet_for += dt
+		if quiet_for > WORDS_STAY:
+			words = ""
+		return
+	var clip: int = queue.pop_front()
+	if clip == GAP:
+		gap = GAP_SECONDS
+		return
+	var entry: Array = book.clips[clip]
+	player.stream = AudioStreamOggVorbis.load_from_buffer(bank.slice(int(entry[2]), int(entry[2] + entry[3])))
+	player.play()
+	quiet_for = 0
+	if entry[0]:
+		words = "%s: %s" % [book.names[entry[0]], entry[1]]
+
+
+func _begin(chase: Chase) -> void:
+	in_sight = true
+	hidden_for = 0
+	camera_in = INF
+	rams = 0
+	since_ram = BETWEEN_RAMS
+	slowing = false
+	street = ""
+	now_on = ""
+	heading = chase.suspect.heading
+	report("start", true)
+
+
+func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
+	var suspect := chase.suspect
+	since_ram += dt
+	now_on_for += dt
+	look_in -= dt
+	if look_in <= 0:
+		look_in = LOOK_EVERY
+		var name_now: String = street_at.call(suspect.pos, suspect.high)
+		if name_now != now_on:
+			now_on = name_now
+			now_on_for = 0
+	var here := now_on
+	if here == street:
+		# A second or so behind, as the street's name changes when the car is already half way round the corner.
+		heading = lerp_angle(heading, suspect.heading, 1 - exp(-1.2 * dt))
+	hidden_for = 0.0 if chase.visible else hidden_for + dt
+	if talking():
+		return
+	if in_sight and hidden_for > LOST_FOR:
+		in_sight = false
+		camera_in = CAMERA_AFTER
+		report("lost")
+	elif not in_sight and chase.visible:
+		in_sight = true
+		street = ""
+		heading = suspect.heading
+		report("found")
+	elif not in_sight:
+		camera_in -= dt
+		if camera_in <= 0 and book.streets.control.has(here):
+			camera_in = INF
+			say([book.streets.control[here]])
+	elif chase.rams > rams and since_ram > BETWEEN_RAMS:
+		since_ram = 0
+		report("rammed")
+	elif suspect.damage > 0.5 and not slowing:
+		slowing = true
+		report("slowing")
+	elif here != street and now_on_for > ON_STREET_FOR and book.streets.four_seven.has(here):
+		var turned := angle_difference(heading, suspect.heading)
+		var clips := [book.streets.four_seven[here]]
+		if street and absf(turned) > TURN and absf(turned) < PI - TURN:
+			var ways: Array = book.events["left" if turned > 0 else "right"]
+			clips.push_front(ways.pick_random()[0])
+		street = here
+		heading = suspect.heading
+		say(clips)
+	elif quiet_for > FILL_AFTER:
+		var tens := clampi(roundi(suspect.speed * 2.23694 / 10), 0, 5) * 10
+		report("speed_%d" % tens if tens >= 30 and randf() < 0.5 else "filler")
+	rams = chase.rams

@@ -14,14 +14,14 @@ func _init() -> void:
 	# The four tones that UK police siren amplifiers carry: wail, yelp, two-tone and pulsar. The wail and the
 	# yelp follow a recording of a British police car (freesound.org/s/706296): how the pitch curves, how
 	# long it takes, and how strong each overtone is. A police car recorded in Mill Hill, London
-	# (freesound.org/s/69644) has a wail of the same shape. The two-tone, the horn and the pulsar's speed were
+	# (freesound.org/s/69644) has a wail of the same shape. The two-tone and the pulsar's speed were
 	# measured from samples by Haztec, a siren maker (haztec.uk/pages/siren-tones).
 	# Each takes a share of the way through its repeat, 0 to 1, and gives a pitch in hertz.
 	save("siren_wail", siren(4.63, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
 	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
-	save("horn", air_horn())
+	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
 	save("tyres", tyres())
@@ -138,15 +138,19 @@ func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	return sound
 
 
-## The siren unit's air horn: a low buzz of 56.5 Hz, of which mostly the odd overtones near 1070 Hz are heard.
-func air_horn() -> PackedFloat32Array:
-	# Overtone, and its loudness in decibels, as measured.
-	var parts := {9: -27, 11: -24, 13: -13, 15: -12, 17: -10, 19: 0, 21: -7, 23: -18, 25: -20, 27: -22, 29: -27, 31: -25}
-	var sound := silence(2) # 113 whole waves, so that the ends meet
-	for overtone: int in parts:
-		var loudness := db_to_linear(parts[overtone])
-		for i in sound.size():
-			sound[i] += loudness * sin(TAU * 56.5 * overtone * i / RATE)
+## The car's own horn, as British police cars have: two notes at once, 410 and 510 Hz, which is what makers of horns
+## for the XC60 give. The overtones are halfway between those of a Mercedes and an Alfa Romeo with the same two notes
+## (freesound.org/s/505322 and 457425).
+func car_horn() -> PackedFloat32Array:
+	# How loud each overtone is, in decibels, from the note itself upwards.
+	var notes := {410: [-10, -12, -7, -13, -10, -12, -15, -16, -22, -14, -24, -26], 510: [-8, 0, -8, -11, -16, -17, -20, -20, -24, -26]}
+	var sound := silence(2) # whole waves of both, so that the ends meet
+	for pitch: int in notes:
+		for n in notes[pitch].size():
+			var loudness := db_to_linear(notes[pitch][n])
+			var start := float(n * n) # spreads the waves out, so that they do not all peak together
+			for i in sound.size():
+				sound[i] += loudness * sin(start + TAU * pitch * (n + 1) * i / RATE)
 	return sound
 
 
