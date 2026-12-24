@@ -47,6 +47,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
+| `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
 | `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
 | `tools/` | Export from the browser game, scene and sound builders, driving check, pictures |
 
@@ -85,5 +86,19 @@ godot --headless --path godot --import
 | `mesh.py`, `build.py` | Shared shapes; colours, soft shadows in the corners, and the finished files |
 
 `scripts/car_look.gd` gives the model its paint, glass and lamps, which it finds by the names of their materials.
+
+## The music
+
+The tunes in `music/` were written for the game and are worked out from sums by `tools/music`, so there are
+no recordings or samples to license. They are kept in the repository, and only need making again after a change there:
+
+```sh
+pip install numpy scipy # and ffmpeg with libvorbis
+python3 godot/tools/music/build.py              # all of them, about a minute
+python3 godot/tools/music/build.py harbour_fog  # or by name
+```
+
+`synth.py` has the instruments and effects, and `tunes.py` the notes. A chase's tune plays its opening once and then
+goes round; `music/loops.json` says where to, in seconds.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, Environment Agency; see [map/README.md](../map/README.md).
