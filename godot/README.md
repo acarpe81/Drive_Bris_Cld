@@ -46,6 +46,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
+| `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
 | `shaders/` | Wet ground, walls with set-back windows and rooms behind the glass, stone trim, hedges, sky, leaves, car paint |
 | `photos/` | Photographed brick, stone, tarmac, paving, grass and sky, fetched by `tools/photos/fetch.py` |
 | `tools/` | Export from the browser game, scene and sound builders, driving check, pictures |
@@ -81,5 +82,19 @@ The bodies are shaped from the base figure of [MakeHuman](https://github.com/mak
 and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), both CC0. Clothes, hair, bags
 and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
 export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
+
+## The music
+
+The tunes in `music/` were written for the game and are worked out from sums by `tools/music`, so there are
+no recordings or samples to license. They are kept in the repository, and only need making again after a change there:
+
+```sh
+pip install numpy scipy # and ffmpeg with libvorbis
+python3 godot/tools/music/build.py              # all of them, about a minute
+python3 godot/tools/music/build.py harbour_fog  # or by name
+```
+
+`synth.py` has the instruments and effects, and `tunes.py` the notes. A chase's tune plays its opening once and then
+goes round; `music/loops.json` says where to, in seconds.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, Environment Agency; see [map/README.md](../map/README.md).
