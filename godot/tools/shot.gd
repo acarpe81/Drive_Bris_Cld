@@ -1,8 +1,9 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
 ## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
 ## of the car, turned to the right by some degrees and looking up by some more, without the car.
+## `look` turns the view round the car, as the mouse does, by some degrees to the left and some upwards.
 ## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
 
 func _init() -> void:
@@ -43,7 +44,11 @@ func run() -> void:
 			main._physics_process(1.0 / 120)
 		main.get_node("Screen/Keys").visible = false
 		for bit in bits:
-			if bit.begins_with("from:"):
+			if bit.begins_with("look:"):
+				var n := bit.split(":")
+				main.look.turn = deg_to_rad(float(n[1]))
+				main.look.lift = -deg_to_rad(float(n[2]))
+			elif bit.begins_with("from:"):
 				var n := bit.split(":")
 				await process_frame
 				main.set_process(false)
