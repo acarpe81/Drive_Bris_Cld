@@ -4,9 +4,11 @@
 [ext_resource type="PackedScene" path="res://street.tscn" id="2"]
 [ext_resource type="Shader" path="res://shaders/sky.gdshader" id="3"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="4"]
+[ext_resource type="Texture2D" path="res://photos/sky.jpg" id="5"]
 
 [sub_resource type="ShaderMaterial" id="sky_look"]
 shader = ExtResource("3")
+shader_parameter/picture = ExtResource("5")
 
 [sub_resource type="Sky" id="sky"]
 sky_material = SubResource("sky_look")

@@ -30,8 +30,10 @@ import oldTown from '../../../map/data/harbourside.json';
 import { SUSPENSION, buildBridges, findDecks } from './bridges.js';
 import { buildBarriers } from './barriers.js';
 import { buildClifton } from './clifton.js';
-import { layGround, packSheets } from './ground.js';
+import { frontGardens } from './gardens.js';
+import { isLined, layGround, packSheets } from './ground.js';
 import { Land } from './land.js';
+import { streetParking } from './parking.js';
 import { recorded } from './recordScatter.js';
 import { findWalks } from './walks.js';
 
@@ -40,6 +42,11 @@ const TILE = 160; // metres: big meshes are cut into squares, so that those out 
 const LAWN_DETAIL = 2.5; // pixels for each metre
 const PLAN_DETAIL = 1.5;
 const START = [310, 0]; // Prince Street, as in the browser game
+const SHOPPING = new Set([
+  'Park Street', 'Queens Road', 'Whiteladies Road', 'Triangle West', 'Triangle South', 'Park Row', 'Corn Street', 'Clare Street', 'Baldwin Street', 'High Street', 'Wine Street',
+  'Broad Street', 'Colston Street', 'Christmas Steps', "St Augustine's Parade", 'Broad Quay', 'Victoria Street', "Saint Stephen's Street", 'King Street',
+  'The Mall', 'Princess Victoria Street', 'Regent Street', 'Boyces Avenue', 'Kings Road', 'Waterloo Street', 'Portland Street', 'Cotham Hill', 'Chandos Road', 'Gloucester Road', 'North View', 'Hotwell Road',
+]);
 const KINDS = ['hatch', 'suv', 'taxi', 'van', 'bus'];
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -376,8 +383,9 @@ window.run = async () => {
   FACADES.forEach(({ upper, ground }, i) => Object.assign(surfaces, { [`facade_${i}_upper`]: upper, [`facade_${i}_ground`]: ground }));
   const sizes = {};
   for (const [name, surface] of Object.entries(surfaces)) {
-    const baked = bakeSurface(renderer, surface);
-    for (const [part, colour] of [['colour', true], ['detail', false]]) {
+    const walls = name.startsWith('facade');
+    const baked = bakeSurface(renderer, surface, walls);
+    for (const [part, colour] of [['colour', true], ['detail', false], ...(walls ? [['mask', false]] : [])]) {
       const { width, height, bytes } = readBack(baked[part], colour);
       await save(`surfaces/${name}_${part}.png`, bytes, { width, height, channels: 4 });
     }
@@ -394,6 +402,10 @@ window.run = async () => {
   // The towers of the Suspension Bridge stand over the road; clifton.js makes them.
   map.buildings = map.buildings.filter(({ name }) => !/^(Clifton|Leigh Woods) Tower$/.test(name ?? ''));
   for (const building of shipsIn(map)) building.ship = true;
+  // Wide stretches of scrub are rough grass; only small beds are bare soil.
+  const wide = ({ outer }) => Math.abs(outer.reduce((sum, [x, z], i) => sum + x * outer[(i + 1) % outer.length][1] - z * outer[(i + 1) % outer.length][0], 0)) / 2 > 100;
+  map.detail.gardens = [...map.detail.gardens, ...map.detail.planting.filter(wide)];
+  map.detail.planting = map.detail.planting.filter((shape) => !wide(shape));
   const roads = new RoadIndex(map.roads);
   const walls = new Obstacles(map.buildings), wet = new Obstacles(map.water);
   const isClear = (x, z, margin = 0.3) => !walls.pushCircle(x, z, margin) && !wet.pushCircle(x, z, 0.3) && !roads.near(x, z, margin + 0.1).length;
@@ -423,25 +435,55 @@ window.run = async () => {
   }
   const bays = carParkBays(map, isClear);
 
-  const sheets = layGround(map, land, bays, oldTown.bounds);
+  const lampSet = createLamps(map, isClear);
+  const trees = [...treePlaces(map, isClear), ...wildTrees(map, isClear)];
+  const { benches, bins, bollards, postBoxes, busStops, bikeStands } = map.detail;
+  const parking = streetParking(map, {
+    land, roads, lined: isLined(oldTown.bounds), isFree: (x, z, margin) => !walls.pushCircle(x, z, margin) && !wet.pushCircle(x, z, margin),
+    things: [
+      ...lampSet.lamps.map(({ x, z }) => [x, z, 0.3]), ...trees.map(({ x, z }) => [x, z, 0.6]), ...[...benches, ...bins, ...bollards, ...postBoxes].map(([x, z]) => [x, z, 0.8]),
+      ...bikeStands.map(([x, z]) => [x, z, 1.6]), ...busStops.map(([x, z]) => [x, z, 7]), ...findLights(map).map(({ x, z }) => [x, z, 7]),
+    ],
+  });
+  note(`${parking.cars.length} cars in ${parking.bays.length} bays`);
+
+  const green = shapeFinder([...map.detail.grass, ...map.detail.woods, ...map.detail.carParks, ...map.detail.pathAreas]);
+  const fronts = frontGardens(map, {
+    roads, land, lined: isLined(oldTown.bounds), bays: parking.bays,
+    hasHouse: (x, z) => walls.pushCircle(x, z, 7),
+    isOpen: (x, z) => !walls.pushCircle(x, z, 0.7) && !wet.pushCircle(x, z, 1) && !green(x, z) && land.slope(x, z) < 0.4
+      && !trees.some((t) => Math.abs(t.x - x) < 0.8 && Math.abs(t.z - z) < 0.8),
+  });
+  map.detail.walls.push(...fronts.lines.map(([ax, az, bx, bz]) => [[ax, az], [bx, bz]])); // people walk round them
+  note(`${fronts.lines.length} garden walls`);
+
+  const sheets = layGround(map, land, bays, oldTown.bounds, parking.bays, fronts.pavements);
   const ground = packSheets(sheets);
   await save('ground_meshes.bin', ground.bytes);
   note(`ground: ${ground.meshes.length} meshes, ${sheets.map((s) => `${s.name.slice(7)} ${Math.round([...s.tiles.values()].reduce((n, t) => n + t.index.length / 3000, 0))}k`).join(', ')}`);
 
+  // Along the shopping streets there are shops at the foot of every kind of building.
+  for (const building of map.buildings) {
+    building.shop = !['house', 'garage', 'garages', 'church', 'school'].includes(building.kind) && building.outer.some(([ax, az], i) => {
+      const [bx, bz] = building.outer[(i + 1) % building.outer.length];
+      return roads.near((ax + bx) / 2, (az + bz) / 2, 7).some(({ road }) => SHOPPING.has(road.name));
+    });
+  }
+
   // Which texture each wall uses is found by painting a building set and reading its order.
   const facadeNames = [];
-  const buildings = createBuildings(renderer, map.buildings);
+  const buildings = createBuildings(renderer, map.buildings, (x, z, nx, nz) => (
+    roads.near(x + nx * 8, z + nz * 8, 12).length > 0 && !walls.pushCircle(x + nx * 0.5, z + nz * 0.5, 0.1)));
   const textures = new Map();
   const buildingParts = gather(buildings, (mesh) => {
     const key = mesh.material.customProgramCacheKey();
-    if (!textures.has(mesh.material)) textures.set(mesh.material, key === 'facade-ground' ? `facade_${facadeNames.at(-1)}_ground` : key === 'roof' ? 'slate' : `facade_${key.split('-')[1]}_upper`);
+    if (!textures.has(mesh.material)) textures.set(mesh.material, key === 'facade-ground' ? `facade_${facadeNames.at(-1)}_ground` : key === 'roof' ? 'slate' : key === 'trim' ? 'trim' : `facade_${key.split('-')[1]}_upper`);
     if (/^facade-\d/.test(key)) facadeNames.push(key.split('-')[1]);
     return textures.get(mesh.material);
   });
   await save('buildings.glb', await glb(buildingParts));
 
   note('buildings');
-  const lampSet = createLamps(map, isClear);
   const lampModel = new THREE.Group();
   lampSet.group.children.filter((m) => m.isInstancedMesh && !m.material.isShaderMaterial).forEach((m, i) => {
     const mesh = new THREE.Mesh(m.geometry, plain(m.material, ['lamp_post', 'lamp_head'][i]));
@@ -452,7 +494,6 @@ window.run = async () => {
 
   // Things standing about: record each set of copies.
   recorded.length = 0;
-  const trees = [...treePlaces(map, isClear), ...wildTrees(map, isClear)];
   createTrees(trees);
   const treeCount = recorded.length;
   for (const { levels } of recorded) {
@@ -466,14 +507,19 @@ window.run = async () => {
   const bridges = buildBridges(map, land, map.decks);
   const sights = createLandmarks(map).group;
   const barriers = buildBarriers(map, land, roads);
-  sights.add(bridges.group, barriers.group, buildClifton(map, land, map.decks));
+  sights.add(fronts.group, bridges.group, barriers.group, buildClifton(map, land, map.decks));
   const landmarks = gather(sights, (mesh) => {
-    const { masonry, flood = 0 } = mesh.material.userData;
+    const { masonry, hedge, flood = 0 } = mesh.material.userData;
+    if (hedge) return 'hedge';
     if (masonry) {
       // Rough stone is drawn by a shader of its own, which takes the colour from the corners.
       const { r, g, b } = mesh.material.color;
+      const own = mesh.geometry.attributes.color;
       const n = mesh.geometry.attributes.position.count;
-      mesh.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, () => [Math.sqrt(r), Math.sqrt(g), Math.sqrt(b), flood]).flat()), 4));
+      const colours = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) colours.set([...(own ? [own.getX(i), own.getY(i), own.getZ(i)] : [r, g, b]).map(Math.sqrt), flood], i * 4);
+      mesh.geometry.setAttribute('color', new THREE.BufferAttribute(colours, 4));
+      mesh.geometry.deleteAttribute('uv'); // some have none, and the shader does not use it
       return 'masonry';
     }
     return `landmark_${mesh.material.uuid.slice(0, 8)}`;
@@ -525,6 +571,8 @@ window.run = async () => {
     fill([...pathAreas, ...planting, ...map.detail.carParks, ...map.buildings, ...map.water], '#000');
     stroke(paths, '#000');
     stroke(map.roads.filter((r) => !r.heights), '#000', 0.8);
+    stroke([...parking.bays, ...fronts.pavements], '#000', 0.4);
+    stroke(parking.bays, '#000', 4); // and the pavement behind the parked cars
   }, (pixels, y, width, rows) => {
     for (let i = 0; i < width * rows; i++) if (pixels[i * 4] > 152) lawn[(y * width + i) >> 3] |= 1 << ((y * width + i) & 7);
   });
@@ -545,7 +593,7 @@ window.run = async () => {
   await save('minimap.png', await toBytes(small));
 
   note('plans');
-  const parked = parkedCars(bays);
+  const parked = [...parkedCars(bays), ...parking.cars];
   const clearOfRoads = ({ x, z }) => !roads.near(x, z, 0.5).length;
   const solids = [...solidPlaces({ detail: { trees: [], guessedTrees: [] } }), ...trees.map(({ x, z, size }) => ({ x, z, radius: 0.2 + 0.2 * size }))];
   const walks = findWalks(map, { land, roads, lamps, solids: solids.concat(solidPlaces(map)), parked, planOf });
@@ -585,6 +633,7 @@ window.run = async () => {
     rails: barriers.rails.map((r) => [...r.map(round), 0]).concat(bridges.rails.map((r) => r.map(round))),
     solids: solids.filter(clearOfRoads).map(({ x, z, radius }) => [x, z, radius].map(round)),
     walks,
+    gardenWalls: fronts.lines,
     parkedSolid: parked.filter(clearOfRoads).map(({ x, z, turn }) => [x, z, turn].map(round)),
   }));
   note('done');
