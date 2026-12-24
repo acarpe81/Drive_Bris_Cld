@@ -1,24 +1,26 @@
 class_name CarLook
-## The detailed car models: finishes the exported model with this engine's paint, glass and lamps,
+## The detailed car models: finishes the imported model with this engine's paint, glass and lamps,
 ## and leans, steers and rolls it.
 
-const ASSETS := "res://assets/"
+## Clear parts, in the order they are drawn: each covers the ones before it.
+const GLASS := ["clear", "lens", "glass", "privacy", "shade"]
+## Parts too small, too flat or too hidden for their shadows to be seen.
+const NO_SHADOW := ["letters", "seam", "chrome", "projector", "screen", "drl", "beam", "tail", "red", "bowl", "inside", "groove", "led_case", "grille", "dark"]
 
 var model: Node3D
 var body: Node3D
 var hubs: Array[Node3D] = []
 var tyres: Array[Node3D] = []
 var lamps := {} # name to material
-var wheel := 0.385
+var wheel := 0.0
 var roll := 0.0
 var pitch := 0.0
 
 
-## `shape` has the shader's sizes: axle, wheel, arch and dirt. `boxes` place the pictures of the
-## window openings, for a car with an inside.
-func _init(file: String, shape: Dictionary, boxes := {}) -> void:
+## `shape` has the shader's sizes: axle, wheel, arch and dirt.
+func _init(file: String, shape: Dictionary) -> void:
 	wheel = shape.wheel
-	model = (load(ASSETS + file + ".glb") as PackedScene).instantiate()
+	model = (load(file) as PackedScene).instantiate()
 	model.name = "Model"
 	body = model.find_child("Body")
 	for i in 4:
@@ -28,35 +30,47 @@ func _init(file: String, shape: Dictionary, boxes := {}) -> void:
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		var from := mesh.mesh.surface_get_material(0) as BaseMaterial3D
-		if not done.has(from.resource_name):
-			done[from.resource_name] = _finish(from, shape, boxes)
-		mesh.material_override = done[from.resource_name]
-		if from.resource_name.contains("@"):
+		var name := from.resource_name
+		if not done.has(name):
+			done[name] = _finish(from, shape, file.get_base_dir())
+		mesh.material_override = done[name]
+		if name.contains("@") or name in GLASS or name in NO_SHADOW or lamps.has(name):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _finish(from: BaseMaterial3D, shape: Dictionary, boxes: Dictionary) -> Material:
+## The suspect's car has a painted "shell" under skins called name@order. The police car has a "body" and
+## "letters" that share one picture of its markings, which lies next to the model.
+func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String) -> Material:
 	var name := from.resource_name
-	if name != "shell" and not name.contains("@"):
-		if from.emission_enabled and name.get_slice("_", 0) in ["lamp", "strobe", "red", "head"]:
+	var skinned := name.contains("@")
+	if name in GLASS:
+		var pane := ShaderMaterial.new()
+		pane.shader = load("res://shaders/car_glass.gdshader")
+		pane.render_priority = 50 + GLASS.find(name)
+		pane.set_shader_parameter("colour", from.albedo_color)
+		return pane
+	if name not in ["shell", "body", "letters"] and not skinned:
+		if from.emission_enabled and name.get_slice("_", 0) in ["lamp", "strobe", "red", "head", "brake"]:
 			lamps[name] = from
 			from.emission_energy_multiplier = 0
+		if from.roughness > 0.6:
+			from.metallic_specular = 0.2 # or rubber and cloth look brown under the street lamps
 		if from.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			from.render_priority = 60
 		return from
 
 	var look := ShaderMaterial.new()
-	look.shader = load("res://shaders/%s.gdshader" % ("car_shell" if name == "shell" else "car_skin"))
+	look.shader = load("res://shaders/%s.gdshader" % {"shell": "car_shell", "body": "car_wrap"}.get(name, "car_skin"))
 	for key: String in shape:
 		look.set_shader_parameter(key, shape[key])
 	look.set_shader_parameter("roughness", from.roughness)
-	if name == "shell":
+	if name == "shell" or name == "body":
 		look.set_shader_parameter("colour", from.albedo_color)
-		look.set_shader_parameter("has_windows", not boxes.is_empty())
-		for side: String in boxes:
-			var b: Array = boxes[side]
-			look.set_shader_parameter(side + "_window", load(ASSETS + "window_%s.png" % side))
-			look.set_shader_parameter(side + "_box", Vector4(b[0], b[1], b[2], b[3]))
+	if name == "body" or name == "letters":
+		look.set_shader_parameter("picture", load(folder + "/markings.png"))
+	if name == "letters":
+		look.render_priority = 1
+	if not skinned:
 		return look
 	look.render_priority = int(name.get_slice("@", 1))
 	look.set_shader_parameter("picture", from.albedo_texture)
@@ -68,6 +82,23 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, boxes: Dictionary) -> Mate
 	if from.emission_enabled:
 		look.set_shader_parameter("glow", from.emission_energy_multiplier)
 	return look
+
+
+## The dark patch that a car makes on the road under it.
+static func ground_shade(half_size: Vector2, track: float, axle: float) -> MeshInstance3D:
+	var made := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = half_size * 2 + Vector2.ONE
+	var look := ShaderMaterial.new()
+	look.shader = load("res://shaders/car_ground.gdshader")
+	look.set_shader_parameter("half_size", half_size)
+	look.set_shader_parameter("wheels", Vector2(track, axle))
+	plane.material = look
+	made.mesh = plane
+	made.position.y = 0.025
+	made.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	made.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	return made
 
 
 ## Leans out of bends, dips under braking, steers the front wheels and rolls them all.

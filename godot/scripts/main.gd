@@ -54,7 +54,6 @@ func _ready() -> void:
 	people_view = PeopleView.new(people, book)
 	add_child(people_view)
 	car.name = "PoliceCar"
-	car.street = street
 	add_child(car)
 	suspect_car.name = "Suspect"
 	suspect_car.suspect = chase.suspect

@@ -46,6 +46,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
+| `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
 | `shaders/` | Wet ground, walls with set-back windows and rooms behind the glass, stone trim, hedges, sky, leaves, car paint |
 | `photos/` | Photographed brick, stone, tarmac, paving, grass and sky, fetched by `tools/photos/fetch.py` |
@@ -82,6 +83,28 @@ The bodies are shaped from the base figure of [MakeHuman](https://github.com/mak
 and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), both CC0. Clothes, hair, bags
 and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
 export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
+
+## The police car
+
+A marked Volvo XC60 as British forces run them, measured from photographs. It has no maker's name or badge, and
+its force and number plate are invented. `police_car/car.glb` and `markings.png` are kept in the repository, so they only need
+making again after a change to `tools/police_car`, which takes about half a minute:
+
+```sh
+pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow
+python3 godot/tools/police_car/build.py 0.011
+godot --headless --path godot --import
+```
+
+| File | Makes |
+| --- | --- |
+| `shape.py` | The bodywork as one solid, described by its outlines from the side, the front and above |
+| `body.py` | Cuts that solid into panels, windows, lamps, grille and joints |
+| `parts.py`, `officer.py` | Wheels, light bar, lamps, plates and inside; the officer driving, who is one of the people in `people/` |
+| `livery.py` | The chequers, stripes, crest and lettering |
+| `mesh.py`, `build.py` | Shared shapes; colours, soft shadows in the corners, and the finished files |
+
+`scripts/car_look.gd` gives the model its paint, glass and lamps, which it finds by the names of their materials.
 
 ## The music
 
