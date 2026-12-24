@@ -20,6 +20,7 @@ var people_view: PeopleView
 var lawn: Lawn
 var trees := Trees.new()
 var lamps: Lamps
+var placed := -1 # the physics step in which the player was last put somewhere
 var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
@@ -122,6 +123,7 @@ func reset() -> void:
 ## `y` is a height near the road to stand on, where one passes over another. Otherwise it is the upper one.
 func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
 	car.put_at(x, z, heading, y)
+	placed = Engine.get_physics_frames()
 	yaw = heading
 	pull = 0
 	tilt = 0
@@ -259,7 +261,8 @@ func _watch_speed(dt: float) -> void:
 func _follow(dt: float) -> void:
 	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
 	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
-	var at := car.get_global_transform_interpolated().origin
+	# Until the next step, the smoothed place is still the one the car was moved from.
+	var at := car.position if placed == Engine.get_physics_frames() else car.get_global_transform_interpolated().origin
 	var back := Vector3(sin(yaw), 0, cos(yaw))
 	var distance := 6.7 + 2.6 * pull
 	# Move in closer instead of looking at the inside of a building.

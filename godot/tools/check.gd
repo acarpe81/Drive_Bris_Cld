@@ -588,6 +588,8 @@ func check_areas() -> void:
 	for i in Areas.ALL.size():
 		var area: Dictionary = Areas.ALL[i]
 		main.start_in(i)
+		main._follow(0.0)
+		expect("%s is in view at once, m" % area.name, main.camera.position.distance_to(car.position) < 10, main.camera.position.distance_to(car.position))
 		await physics_frame
 		var from: Vector2 = car.handling.pos
 		expect("%s starts on" % area.name, main.hud.street_at(from, car.handling.high) == area.street, main.hud.street_at(from, car.handling.high))
