@@ -30,10 +30,12 @@ var detail := 0
 var slow_for := 0.0
 var settling := 4.0
 var automatic := true
+var area := 0 # where to start, in Areas.ALL
 
 @onready var environment: Environment = $World.environment
 @onready var camera: Camera3D = $Camera
 @onready var hud: Hud = $Screen
+@onready var menu: StartMenu = $StartMenu
 
 
 func _ready() -> void:
@@ -66,6 +68,36 @@ func _ready() -> void:
 	hud.set_up(street, chase)
 	reset()
 	set_detail(0)
+	# Let the street behind the start menu come to life.
+	_physics_process(1.0 / 120)
+	_process(1.0 / 60)
+	music.process_mode = Node.PROCESS_MODE_ALWAYS
+	menu.set_up(street)
+	menu.chosen.connect(start_in)
+	menu.closed.connect(_go_on)
+	ask_where(false)
+
+
+## Stops the game to ask where to start. `closable` is true when there is a game to go back to.
+func ask_where(closable := true) -> void:
+	get_tree().paused = true
+	hud.hide()
+	menu.open(area, closable)
+
+
+func _go_on() -> void:
+	menu.hide()
+	hud.show()
+	get_tree().paused = false
+
+
+## Puts the player in one of Areas.ALL, with no chase going on.
+func start_in(which: int) -> void:
+	area = which
+	chase.phase = Chase.Phase.WAITING
+	_go_on()
+	reset()
+	settling = 4.0
 
 
 ## Whether no building stands between two places.
@@ -81,7 +113,8 @@ func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 
 
 func reset() -> void:
-	put_player(street.start.x, street.start.z, street.start.heading)
+	var spot := Areas.spot(street, area)
+	put_player(spot.at.x, spot.at.y, spot.heading)
 	if chase.phase != Chase.Phase.WAITING:
 		chase.start(car.handling)
 
@@ -126,6 +159,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
 		KEY_N: chase.start(car.handling)
 		KEY_R: reset()
+		KEY_L:
+			get_viewport().set_input_as_handled() # or the menu would close again at once
+			ask_where()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
 		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
 		KEY_G:
@@ -150,6 +186,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		JOY_BUTTON_DPAD_DOWN: music.switch()
 		JOY_BUTTON_Y: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
+		JOY_BUTTON_BACK:
+			get_viewport().set_input_as_handled()
+			ask_where()
 
 
 func _physics_process(dt: float) -> void:

@@ -35,6 +35,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | Path | Holds |
 | --- | --- |
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
+| `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |

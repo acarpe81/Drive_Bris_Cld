@@ -8,6 +8,7 @@ signal bumped(speed: float, at: Vector2)
 enum Phase { WAITING, CHASING, CAUGHT, ESCAPED }
 
 const START_DISTANCE := 60.0 # how far away the suspect appears
+const START_CLEAR := 30.0 # and never nearer than this, or it would begin with a crash
 const START_SPEED := 14.0 # m/s, already on the move
 const CATCH_DISTANCE := 11.0 # stay this close to fill the arrest bar
 const CATCH_SECONDS := 3.0 # with the suspect stopped or nearly stopped
@@ -52,6 +53,8 @@ func start(player: CarState) -> void:
 			continue
 		var middle := (roads.nodes[a] + roads.nodes[b]) / 2
 		var score := absf(middle.distance_to(player.pos) - START_DISTANCE)
+		if middle.distance_to(player.pos) < START_CLEAR:
+			score += 200
 		if score > top + 30:
 			continue # too poor to be chosen, whatever the view
 		if not clear_view.call(player.pos, middle):

@@ -1,10 +1,11 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://street.tscn" id="2"]
 [ext_resource type="Shader" path="res://shaders/sky.gdshader" id="3"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="4"]
 [ext_resource type="Texture2D" path="res://photos/sky.jpg" id="5"]
+[ext_resource type="PackedScene" path="res://start_menu.tscn" id="6"]
 
 [sub_resource type="ShaderMaterial" id="sky_look"]
 shader = ExtResource("3")
@@ -243,7 +244,7 @@ offset_left = 24.0
 offset_top = -108.0
 offset_right = 900.0
 offset_bottom = -44.0
-text = "W A S D or arrows: drive    Space: handbrake    N: start a chase    E: blue lights    R: back to the start
+text = "W A S D or arrows: drive    Space: handbrake    N: start a chase    E: blue lights    R: back to the start    L: pause, or start somewhere else
 Q: siren    1 2 3 4: choose a siren    B: horn    M: mute everything
 T: next tune    O: music on or off    - and =: music volume    F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"
 label_settings = SubResource("small")
@@ -257,3 +258,5 @@ offset_right = 400.0
 offset_bottom = -8.0
 theme_override_font_sizes/font_size = 13
 focus_mode = 0
+
+[node name="StartMenu" parent="." instance=ExtResource("6")]
