@@ -5,7 +5,7 @@ extends StaticBody3D
 
 const HOUSES := 1
 const RAILS := 2 # along the water, cliffs and the edge of the map; tools/export/barriers.js draws something at each
-const THINGS := 4 # trees, the statue and parked cars
+const THINGS := 4 # trees, the statue, parked cars and garden walls
 const LAMPS := 8 # only the player hits lamp posts
 const BRIDGES := 16 # the sides of bridges, for those on them
 
@@ -41,6 +41,11 @@ static func build(street: Dictionary, parent: Node) -> void:
 	car.size = Vector3(1.8, 1.5, 4.2)
 	for parked: Array in street.parkedSolid:
 		_add(things, car, Transform3D(Basis(Vector3.UP, parked[2]), Vector3(parked[0], 0.8, parked[1])))
+
+	faces = PackedVector3Array()
+	for wall: Array in street.gardenWalls:
+		_upright(faces, [wall[0], wall[1]], [wall[2], wall[3]])
+	_solid(parent, "GardenWalls", THINGS, faces)
 
 	var lamps := _solid(parent, "LampPosts", LAMPS)
 	var post := _post(0.1)

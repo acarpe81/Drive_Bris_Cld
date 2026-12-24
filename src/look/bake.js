@@ -43,24 +43,26 @@ const vertexShader = /* glsl */ `
 /**
  * Paints one surface. `code` defines \`void surface(vec2 p, out Surface s)\`, where p is in metres.
  * Returns { colour, detail }: colour holds the colour and, in alpha, where there is window glass;
- * detail holds the normal in x and y, then roughness and shading in cracks.
+ * detail holds the normal in x and y, then roughness and shading in cracks. With `withMask` there is also a mask:
+ * where the
+ * bare wall shows, how far the surface is set back, as a share of 0.2 m, and what each owner paints their own colour.
  */
-export function bakeSurface(renderer, { code, metres, pixels, defines = {} }) {
-  const paint = (target, isDetail) => {
+export function bakeSurface(renderer, { code, metres, pixels, defines = {} }, withMask = false) {
+  const paint = (target, what) => {
     const material = new THREE.ShaderMaterial({
-      defines: { ...defines, ...(isDetail ? { DETAIL: 1 } : {}) },
+      defines: { ...defines, [what]: 1 },
       uniforms: { size: { value: new THREE.Vector2(...metres) }, texel: { value: metres[0] / pixels[0] } },
       vertexShader,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         uniform vec2 size;
         uniform float texel;
-        struct Surface { vec3 colour; float height; float rough; float glass; float shade; };
+        struct Surface { vec3 colour; float height; float rough; float glass; float shade; float wall; float deep; float own; };
         ${NOISE}
         ${code}
         void main() {
           vec2 p = vUv * size;
-          Surface s; s.shade = 1.0; s.glass = 0.0;
+          Surface s; s.shade = 1.0; s.glass = 0.0; s.wall = 0.0; s.deep = 0.0; s.own = 0.0;
           surface(p, s);
           #ifdef DETAIL
             Surface a, b;
@@ -69,6 +71,8 @@ export function bakeSurface(renderer, { code, metres, pixels, defines = {} }) {
             vec2 slope = clamp(vec2(s.height - a.height, s.height - b.height) / texel, -1.6, 1.6);
             vec3 n = normalize(vec3(slope, 1.0));
             gl_FragColor = vec4(n.xy * 0.5 + 0.5, s.rough, s.shade);
+          #elif defined(MASK)
+            gl_FragColor = vec4(s.wall, s.deep / 0.2, s.own, 1.0);
           #else
             gl_FragColor = vec4(max(s.colour, 0.0), s.glass);
           #endif
@@ -97,7 +101,9 @@ export function bakeSurface(renderer, { code, metres, pixels, defines = {} }) {
   };
   const colour = make(THREE.SRGBColorSpace);
   const detail = make(THREE.NoColorSpace);
-  paint(colour, false);
-  paint(detail, true);
-  return { colour: colour.texture, detail: detail.texture, metres };
+  paint(colour, 'COLOUR');
+  paint(detail, 'DETAIL');
+  const mask = withMask ? make(THREE.NoColorSpace) : null;
+  if (mask) paint(mask, 'MASK');
+  return { colour: colour.texture, detail: detail.texture, mask: mask?.texture, metres };
 }

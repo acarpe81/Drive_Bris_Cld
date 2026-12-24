@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { bakeSurface } from '../look/bake.js';
 import { BAY, FACADES, GOTHIC_WALL, SLATE, STOREY } from '../look/surfaces.js';
 import { worldMaterial } from '../look/worldMaterial.js';
-import { CONCRETE, GLASS, GOTHIC, dress } from './dressing.js';
+import { CONCRETE, GLASS, GOTHIC, STONE, TIMBER, WAREHOUSE, dress } from './dressing.js';
 import { random } from './plan.js';
 import { cutIntoTiles } from './tiles.js';
 
@@ -180,6 +180,7 @@ function addHippedRoof(ring, height, tint, seed, roofs, upper) {
   return true;
 }
 
+/** Returns which walls end in a gable. */
 function addPitchedRoof(ring, height, tint, seed, roofs, upper, church) {
   const long = (i) => Math.hypot(ring[i][0] - ring[(i + 1) % 4][0], ring[i][1] - ring[(i + 1) % 4][1]);
   const start = long(0) + long(2) >= long(1) + long(3) ? 0 : 1;
@@ -208,7 +209,8 @@ function addPitchedRoof(ring, height, tint, seed, roofs, upper, church) {
     // Plain wall only: a strip narrow enough to miss the windows.
     upper.triangle(points, normal.toArray(), [[-0.3, 0], [0.3, 0], [0, 1]], tint, [top + 1, seed]);
   }
-  if (church) return;
+  const gables = [(start + 1) % 4, (start + 3) % 4];
+  if (church) return gables;
   // A chimney stack at one or both ends of the ridge.
   for (const [end, other, odds] of [[ridgeA, ridgeB, 0.8], [ridgeB, ridgeA, 0.35]]) {
     if (random(seed + end[0]) > odds) continue;
@@ -220,6 +222,7 @@ function addPitchedRoof(ring, height, tint, seed, roofs, upper, church) {
       addBox(roofs, [cx - uz * side, cz + ux * side], [ux, uz], [0.1, 0.1], top + 1.1, top + 1.5, [3.2, 1.5, 0.9], seed);
     }
   }
+  return gables;
 }
 
 function addBox(pieces, [cx, cz], [ux, uz], [halfAlong, halfAcross], y0, y1, tint, seed) {
@@ -256,6 +259,68 @@ function addPinnacles(ring, height, tint, seed, pieces) {
       }
       pieces.triangle(points, normal.toArray(), [[-0.2, 0], [0.2, 0], [0, 0.4]], tint, [height + 9, seed]);
     });
+  }
+}
+
+const BATH_STONE = [0.36, 0.3, 0.21], IRON = [0.022, 0.024, 0.026];
+
+/** Runs a shape along a wall. `profile` is [metres out from the wall, height] from bottom to top. */
+function runAlong(pieces, a, b, normal, profile, tint, wall) {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [ux, uz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const at = (end, out, y, more) => [end[0] + normal[0] * out + ux * more, y, end[1] + normal[2] * out + uz * more];
+  for (let i = 1; i < profile.length; i++) {
+    const [o0, y0] = profile[i - 1], [o1, y1] = profile[i];
+    const run = Math.hypot(o1 - o0, y1 - y0);
+    const [out, up] = [(y1 - y0) / run, (o0 - o1) / run];
+    // Each end goes on round the corner as far as the shape stands out.
+    pieces.quad([at(b, o0, y0, o0), at(a, o0, y0, -o0), at(a, o1, y1, -o1), at(b, o1, y1, o1)], [normal[0] * out, up, normal[2] * out],
+      [[long, y0], [0, y0], [0, y0 + run], [long, y0 + run]], tint, wall);
+  }
+}
+
+/** What stands out from the walls: cornices, bands, gutters, drainpipes and the ledges over shops. */
+function addTrim(ring, height, { style, seed, shop }, roof, trim, isFront) {
+  if (style === GOTHIC || style === TIMBER || height < 3) return;
+  const plain = style === GLASS || style === CONCRETE;
+  const stone = plain ? [0.24, 0.235, 0.22] : style === WAREHOUSE ? [0.2, 0.17, 0.13] : BATH_STONE;
+  const iron = random(seed + 21) < 0.7 ? IRON : [0.3, 0.3, 0.29];
+  const wall = [height, seed];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (long < 1.2) return;
+    const normal = [(b[1] - a[1]) / long, 0, -(b[0] - a[0]) / long];
+    if (!isFront((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, normal[0], normal[2])) return;
+    const run = (profile, tint) => runAlong(trim, a, b, normal, profile, tint, wall);
+    if (roof === 'flat') {
+      const deep = plain ? 0.08 : 0.16 + 0.14 * random(seed + 22);
+      if (plain) run([[0, height - 0.3], [deep, height - 0.3], [deep, height + 0.05], [-0.3, height + 0.05]], stone);
+      else run([[0, height - 0.95], [0.07, height - 0.8], [deep, height - 0.62], [deep, height - 0.5], [0.04, height - 0.44], [0.04, height], [0.09, height], [0.09, height + 0.09], [-0.3, height + 0.09]], stone);
+    } else if (roof === 'hipped' || (long > 2 && !roof.gables.includes(i))) {
+      run([[0, height - 0.12], [0.13, height - 0.06], [0.17, height + 0.05], [0.09, height + 0.05]], iron);
+    }
+    if (!plain && height > 7.5 && !shop && style !== STONE && random(seed + 23) < 0.6) run([[0, 3.3], [0.05, 3.32], [0.05, 3.5], [0, 3.53]], stone);
+    if ((shop || style === STONE || style === CONCRETE) && height > 4) run([[0.06, 3.24], [0.2, 3.3], [0.22, 3.39], [0.02, 3.45]], [0.17, 0.165, 0.15]);
+    // One drainpipe at an end of the wall, beside the neighbour's.
+    if (style === GLASS || long < 4 || random(seed + 24 + i) < 0.25) return;
+    const [ux, uz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const along = random(seed + 25 + i) < 0.5 ? 0.16 : long - 0.16;
+    addPipe(trim, [a[0] + ux * along + normal[0] * 0.08, a[1] + uz * along + normal[2] * 0.08], [ux, uz], 0, height - (roof === 'flat' ? 0.9 : 0.1), iron, seed);
+  });
+}
+
+function addPipe(pieces, [x, z], [ux, uz], y0, y1, tint, seed) {
+  const r = 0.045;
+  const sides = 3;
+  const point = (k) => {
+    const [c, s] = [Math.cos((k * Math.PI) / sides), Math.sin((k * Math.PI) / sides)];
+    // Only the half that shows, away from the wall.
+    return { at: [x + (ux * c + uz * s) * r, z + (uz * c - ux * s) * r], n: [ux * c + uz * s, 0, uz * c - ux * s] };
+  };
+  for (let k = 0; k < sides; k++) {
+    const p = point(k), q = point(k + 1), m = point(k + 0.5);
+    pieces.quad([[p.at[0], y0, p.at[1]], [q.at[0], y0, q.at[1]], [q.at[0], y1, q.at[1]], [p.at[0], y1, p.at[1]]], m.n, [[0, y0], [0.05, y0], [0.05, y1], [0, y1]], tint, [y1 + 2, seed]);
   }
 }
 
@@ -338,26 +403,34 @@ function facadeMaterial(surface, key, litShare, more = '') {
   });
 }
 
-export function createBuildings(renderer, buildings) {
+/** `isFront(x, z, nx, nz)` says which walls get cornices, gutters and drainpipes, from the middle of each and the way it faces. */
+export function createBuildings(renderer, buildings, isFront = null) {
   const group = new THREE.Group();
   const styles = FACADES.map(() => ({ upper: new Pieces(), ground: new Pieces() }));
   const roofs = new Pieces();
+  const trim = new Pieces();
 
   buildings.forEach((building, index) => {
     const area = Math.abs(signedArea(building.outer));
     for (const { outer, holes, height, style, tint, seed, roof } of dress(building, index, area)) {
       const rings = [tidy(outer, false), ...holes.map((hole) => tidy(hole, true))].filter((r) => r.length > 2);
       if (!rings.length) continue;
-      const { upper, ground } = styles[style];
+      const { upper } = styles[style];
+      const { ground } = styles[building.shop && style !== GOTHIC && style !== TIMBER && style !== GLASS && style !== CONCRETE ? STONE : style];
       const { base = 0, footing } = building; // on hilly maps
-      const from = [upper, ground, roofs].map((pieces) => pieces.position.length / 3);
+      const from = [upper, ground, roofs, trim].map((pieces) => pieces.position.length / 3);
       for (const ring of rings) addWalls(ring, height, tint, seed, upper, ground, style === GOTHIC, footing);
       const simple = rings.length === 1 && rings[0].length === 4;
       const small = area < (building.base === undefined ? 260 : 420) && area > 18 && style !== CONCRETE && style !== GLASS && roof !== 'flat';
-      if (simple && roof !== 'parapet' && (small || roof === 'gabled')) addPitchedRoof(rings[0], height, tint, seed, roofs, upper, style === GOTHIC);
-      else if (building.base === undefined || !small || rings.length > 1 || roof === 'parapet' || !addHippedRoof(rings[0], height, tint, seed, roofs, upper)) addFlatRoof(rings, height, roofs);
+      let top = 'hipped';
+      if (simple && roof !== 'parapet' && (small || roof === 'gabled')) top = { gables: addPitchedRoof(rings[0], height, tint, seed, roofs, upper, style === GOTHIC) };
+      else if (building.base === undefined || !small || rings.length > 1 || roof === 'parapet' || !addHippedRoof(rings[0], height, tint, seed, roofs, upper)) {
+        addFlatRoof(rings, height, roofs);
+        top = 'flat';
+      }
+      if (isFront) for (const ring of rings) addTrim(ring, height, { style, seed, shop: building.shop }, top, trim, isFront);
       if (roof === 'parapet' && height > 25) addPinnacles(rings[0], height, tint, seed, upper);
-      [upper, ground, roofs].forEach((pieces, i) => pieces.lift(from[i], base));
+      [upper, ground, roofs, trim].forEach((pieces, i) => pieces.lift(from[i], base));
     }
   });
 
@@ -375,6 +448,11 @@ export function createBuildings(renderer, buildings) {
     if (upper.position.length) add(upper, facadeMaterial(bakeSurface(renderer, FACADES[i].upper), `facade-${i}`, i === GLASS ? 0.3 : 0.2, i === GOTHIC ? FLOODLIT : ''));
     if (ground.position.length) add(ground, facadeMaterial(bakeSurface(renderer, FACADES[i].ground), 'facade-ground', 0.4));
   });
+  if (isFront) {
+    const material = new THREE.MeshStandardMaterial();
+    material.customProgramCacheKey = () => 'trim';
+    add(trim, material);
+  }
   add(
     roofs,
     worldMaterial(bakeSurface(renderer, SLATE), {

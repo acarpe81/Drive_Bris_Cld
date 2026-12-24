@@ -43,13 +43,32 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `people/` | Their figures and movements, made by `tools/people`, and `people.json` with the colours they wear |
 | `scripts/terrain.gd` | How high the ground and the bridges are. Everything moves on a flat plan and asks this for its height |
 | `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
-| `scripts/walls.gd` | What stops a car: houses, water, trees, parked cars, lamp posts |
+| `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
-| `shaders/` | Wet ground, walls with rooms behind the glass, sky, leaves, car paint |
+| `shaders/` | Wet ground, walls with set-back windows and rooms behind the glass, stone trim, hedges, sky, leaves, car paint |
+| `photos/` | Photographed brick, stone, tarmac, paving, grass and sky, fetched by `tools/photos/fetch.py` |
 | `tools/` | Export from the browser game, scene and sound builders, driving check, pictures |
+
+## Surfaces and streets
+
+Walls, roofs, roads, pavements, stone and the sky are drawn from photographs. They come from
+[Poly Haven](https://polyhaven.com) and are CC0, so they are kept in `photos/`. To change one, edit the list in
+`tools/photos/fetch.py` and run it (it needs Python with numpy and Pillow). `photos.json` says how many metres each picture
+covers and how much to brighten it; `tools/build_street.gd` puts them on.
+
+The painted fronts from `src/look/surfaces.js` still say where the windows and doors are. A second picture,
+the mask, says where the bare wall shows, how far each part is set back, and what the owner of the house paints.
+
+These parts are guesses, because the map does not say:
+
+- `tools/export/parking.js` leaves cars along quiet streets without yellow lines, where there is room.
+- `tools/export/gardens.js` puts low walls, gate posts and hedges in front of terraces that stand back from the street.
+- `SHOPPING` in `tools/export/export.js` lists the streets that have shops on the ground floor.
+
+For pictures by eye, see the notes at the top of `tools/shot.gd`. `walk` in a shot looks from the pavement.
 
 ## The people
 

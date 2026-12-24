@@ -3,7 +3,7 @@
 import { insideShape } from '../chase/collision.js';
 import { random } from './plan.js';
 
-export const [BRICK, STONE, RENDER, WAREHOUSE, CONCRETE, GLASS, GOTHIC, TIMBER] = [0, 1, 2, 3, 4, 5, 6, 7];
+export const [BRICK, STONE, RENDER, WAREHOUSE, CONCRETE, GLASS, GOTHIC, TIMBER, PENNANT, STONE_HOUSE] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 const RENDER_TINTS = [
   [1, 0.98, 0.92], [0.95, 0.78, 0.5], [0.62, 0.75, 0.86], [0.9, 0.6, 0.52], [0.72, 0.8, 0.66], [0.85, 0.85, 0.88],
@@ -130,8 +130,8 @@ function uphill({ outer: [[x, z]], kind }, area, height, r, seed) {
   if (inBox([x, z], HARBOURSIDE) || area > 900 || height > 19 || ['industrial', 'warehouse', 'office', 'commercial'].includes(kind)) return null;
   const tone = 0.82 + 0.3 * random(seed + 2);
   const pick = (list) => list[Math.floor(random(seed + 4) * list.length)].map((c) => c * tone);
-  if (x < -640 && z < -60 && z > -1500) return r < 0.62 ? { style: RENDER, tint: pick(CREAMS) } : r < 0.92 ? { style: STONE, tint: pick(CREAMS) } : { style: BRICK, tint: pick(VILLAS) };
-  if (z < -700) return r < 0.6 ? { style: STONE, tint: pick(VILLAS) } : r < 0.85 ? { style: BRICK, tint: pick(VILLAS) } : { style: RENDER, tint: pick(CREAMS) };
+  if (x < -640 && z < -60 && z > -1500) return r < 0.62 ? { style: RENDER, tint: pick(CREAMS) } : r < 0.92 ? { style: STONE_HOUSE, tint: pick(CREAMS) } : { style: BRICK, tint: pick(VILLAS) };
+  if (z < -700) return r < 0.6 ? { style: PENNANT, tint: pick(VILLAS) } : r < 0.85 ? { style: BRICK, tint: pick(VILLAS) } : { style: RENDER, tint: pick(CREAMS) };
   return null;
 }
 

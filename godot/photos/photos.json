@@ -1,0 +1,61 @@
+{
+ "brick": {
+  "metres": 2.0,
+  "gain": 1.02
+ },
+ "ashlar": {
+  "metres": 3.0,
+  "gain": 1.007
+ },
+ "render": {
+  "metres": 2.0,
+  "gain": 1.25
+ },
+ "oldbrick": {
+  "metres": 2.5,
+  "gain": 1.706
+ },
+ "concrete": {
+  "metres": 2.7,
+  "gain": 0.966
+ },
+ "pennant": {
+  "metres": 2.5,
+  "gain": 3.121
+ },
+ "slate": {
+  "metres": 1.5,
+  "gain": 0.628
+ },
+ "asphalt": {
+  "metres": 4.0,
+  "gain": 0.271
+ },
+ "paving": {
+  "metres": 1.8,
+  "gain": 1.152
+ },
+ "flags": {
+  "metres": 2.0,
+  "gain": 1.377
+ },
+ "setts": {
+  "metres": 2.0,
+  "gain": 0.589
+ },
+ "grass": {
+  "metres": 2.0,
+  "gain": 0.321
+ },
+ "bark": {
+  "metres": 1.5,
+  "gain": 1.131
+ },
+ "leaves": {
+  "metres": 2.3,
+  "gain": 1.325
+ },
+ "sky": {
+  "white": 2.0
+ }
+}

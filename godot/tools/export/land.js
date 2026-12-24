@@ -149,7 +149,7 @@ export class Sheet {
     let tile = this.tiles.get(key);
     if (!tile) this.tiles.set(key, (tile = { corners: new Map(), values: [], index: [] }));
     const ids = piece.map((p) => {
-      const name = `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)},${Math.round(p[3] * 20)},${Math.round(p[5] * 20)}`;
+      const name = `${Math.round(p[0] * 500)},${Math.round(p[1] * 500)},${Math.round(p[2] * 500)},${Math.round(p[3] * 20)},${Math.round(p[5] * 20)},${Math.round((p[6] ?? 0) * 20)}`;
       let id = tile.corners.get(name);
       if (id === undefined) {
         id = tile.corners.size;

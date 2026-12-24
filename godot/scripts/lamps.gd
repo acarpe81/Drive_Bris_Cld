@@ -2,7 +2,7 @@ class_name Lamps
 extends Node3D
 ## The light from the street lamps. There are thousands of lamps, so the lights go to those near the player.
 
-const SODIUM := Color(1, 0.56, 0.22)
+const GLOW := Color(1, 0.8, 0.58) # warm white, as in the newer lamps
 const LIGHTS := 110
 const REACH := 158.0 # metres
 const CELL := 40.0
@@ -29,7 +29,7 @@ func _init(street: Dictionary) -> void:
 	for i in LIGHTS:
 		var light := SpotLight3D.new()
 		light.rotation.x = -PI / 2
-		light.light_color = SODIUM
+		light.light_color = GLOW
 		light.light_energy = 9.0
 		light.light_volumetric_fog_energy = 0.7
 		light.spot_range = 22
