@@ -126,7 +126,7 @@ goes round; `music/loops.json` says where to, in seconds.
 ## The police radio
 
 Control and four officers of the invented Harbourside Constabulary talk while you drive, and in a chase the player's
-officer (HB47) says which street the suspect is on. The voices are synthetic, made with
+officer (HB47) says which street the suspect is on. The helicopter's crew (HB99) take over when the player has lost it. The voices are synthetic, made with
 [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0), so nobody was recorded. `radio/voices.bin` holds all the
 clips and `radio/radio.json` says what is in it. They are kept in the repository, and only need making again after a
 change to `tools/radio` or to the names of the streets. It needs `assets/` from the steps above, and `kokoro-v1.0.onnx` and

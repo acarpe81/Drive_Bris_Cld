@@ -636,9 +636,16 @@ func check_radio() -> void:
 	expect("a turn is called out, with the next street", said.size() == 2 and "left" in said[0].to_lower() and "Hotwell Road" in said[1], said)
 	said = listen(12)
 	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
+	expect("the helicopter is not heard before it arrives", not said.any(func(w: String) -> bool: return "HB99" in w), radio.air_over)
+	chase.elapsed = 12
+	said = listen(1)
+	expect("the helicopter's crew say when they are overhead", said.size() > 0 and "HB99" in said[0], said)
 	chase.visible = false
-	said = listen(6)
-	expect("losing sight is reported, and a camera finds the car", said.size() >= 3 and "Control" in said[-1] and "Hotwell Road" in said[-1], said)
+	said = listen(4)
+	expect("losing sight is reported, and the crew say where the car is", said.size() == 3 and "HB99" in said[1] and "HB99" in said[2] and "Hotwell Road" in said[2], said)
+	suspect.pos = from[from.size() / 2]
+	said = listen(7)
+	expect("and again when it is somewhere else", said.size() == 1 and "HB99" in said[0] and "Park Street" in said[0], said)
 	chase.visible = true
 	said = listen(1)
 	expect("so is finding it", said.size() >= 1 and "HB47" in said[0], said)

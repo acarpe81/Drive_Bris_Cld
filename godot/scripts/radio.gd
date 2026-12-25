@@ -1,7 +1,8 @@
 class_name Radio
 extends Node
 ## The police radio. Control and the other officers talk about their own small jobs, and in a chase the player's
-## officer says where the suspect is going, street by street. The voices are made by tools/radio.
+## officer says where the suspect is going, street by street. When the player has lost it,
+## the helicopter's crew do. The voices are made by tools/radio.
 
 const FOLDER := "res://radio/"
 const SETTINGS := "user://radio.cfg"
@@ -12,7 +13,8 @@ const GAP := -1 # in the queue: a moment before somebody else answers
 const GAP_SECONDS := 0.3
 const WORDS_STAY := 1.2 # seconds that the words stay on the screen afterwards
 const LOST_FOR := 1.5 # out of sight for this long before it is reported
-const CAMERA_AFTER := 2.0 # seconds from reporting that until a camera finds the car
+const AIR_OVER_AFTER := 11.0 # seconds into a chase, when the helicopter is above the suspect
+const GUIDE_EVERY := 5.0 # seconds between its crew saying where a car is that the player has lost
 const ON_STREET_FOR := 0.4 # before its name is given out, so that crossing a street does not count
 const LOOK_EVERY := 0.2 # seconds between looking up the street
 const BETWEEN_RAMS := 9.0
@@ -40,7 +42,8 @@ var phase := Chase.Phase.WAITING
 var elapsed := 0.0
 var in_sight := true
 var hidden_for := 0.0
-var camera_in := INF
+var air_over := false
+var guide_in := 0.0
 var rams := 0
 var since_ram := BETWEEN_RAMS
 var slowing := false
@@ -129,6 +132,9 @@ func crash(speed: float, _at: Vector2) -> void:
 ## Says one of the things there are to say about an event. `at_once` cuts off whoever is speaking.
 func report(event: String, at_once := false) -> void:
 	var ways: Array = book.events[event]
+	if not air_over:
+		ways = ways.filter(func(talk: Array) -> bool:
+			return talk.all(func(clip: float) -> bool: return book.clips[int(clip)][0] != "nine_nine"))
 	var way := randi() % ways.size()
 	if ways.size() > 1 and way == latest.get(event, -1):
 		way = (way + 1) % ways.size()
@@ -183,7 +189,7 @@ func _speak(dt: float) -> void:
 func _begin(chase: Chase) -> void:
 	in_sight = true
 	hidden_for = 0
-	camera_in = INF
+	air_over = false
 	rams = 0
 	since_ram = BETWEEN_RAMS
 	slowing = false
@@ -211,20 +217,26 @@ func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
 	hidden_for = 0.0 if chase.visible else hidden_for + dt
 	if talking():
 		return
-	if in_sight and hidden_for > LOST_FOR:
+	if not air_over and elapsed > AIR_OVER_AFTER:
+		air_over = true
+		street = "" if not in_sight else street
+		report("air_over")
+	elif in_sight and hidden_for > LOST_FOR:
 		in_sight = false
-		camera_in = CAMERA_AFTER
-		report("lost")
+		street = "" # so that it is said again
+		guide_in = 0
+		report("lost_air_over" if air_over else "lost")
 	elif not in_sight and chase.visible:
 		in_sight = true
 		street = ""
 		heading = suspect.heading
 		report("found")
 	elif not in_sight:
-		camera_in -= dt
-		if camera_in <= 0 and book.streets.control.has(here):
-			camera_in = INF
-			say([book.streets.control[here]])
+		guide_in -= dt
+		if air_over and guide_in <= 0 and here != street and book.streets.nine_nine.has(here):
+			guide_in = GUIDE_EVERY
+			street = here
+			say([book.streets.nine_nine[here]])
 	elif chase.rams > rams and since_ram > BETWEEN_RAMS:
 		since_ram = 0
 		report("rammed")
