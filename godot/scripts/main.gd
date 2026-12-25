@@ -266,7 +266,8 @@ func _process(dt: float) -> void:
 	$Screen/Chase/Radio.visible = radio.words != ""
 	sounds.hushed = radio.talking() or arrest.filming()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
-	helicopter.hushed = radio.talking()
+	helicopter.hushed = sounds.hushed
+	helicopter.filmed = arrest.filming()
 	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, car.position)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
