@@ -79,22 +79,27 @@ func _ready() -> void:
 	_process(1.0 / 60)
 	music.process_mode = Node.PROCESS_MODE_ALWAYS
 	menu.set_up(street)
-	menu.chosen.connect(start_in)
+	menu.chosen.connect(_start_as_asked)
 	menu.closed.connect(_go_on)
 	ask_where(false)
 
 
-## Stops the game to ask where to start. `closable` is true when there is a game to go back to.
+## Stops the game to ask where to start, and in which car. `closable` is true when there is a game to go back to.
 func ask_where(closable := true) -> void:
 	get_tree().paused = true
 	hud.hide()
-	menu.open(area, closable)
+	menu.open(area, int(car.unmarked), closable)
 
 
 func _go_on() -> void:
 	menu.hide()
 	hud.show()
 	get_tree().paused = false
+
+
+func _start_as_asked(which: int) -> void:
+	car.use_car(menu.car == 1)
+	start_in(which)
 
 
 ## Puts the player in one of Areas.ALL, with no chase going on.

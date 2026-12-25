@@ -6,6 +6,8 @@ class_name CarLook
 const GLASS := ["clear", "lens", "glass", "privacy", "shade"]
 ## Parts too small, too flat or too hidden for their shadows to be seen.
 const NO_SHADOW := ["letters", "seam", "chrome", "projector", "screen", "drl", "beam", "tail", "red", "bowl", "inside", "groove", "led_case", "grille", "dark"]
+## Lamps that the game turns on and off. Names may end in the side they are on.
+const SWITCHED := ["lamp", "strobe", "red", "head", "brake", "covert", "visor", "rear", "cluster", "main", "sign"]
 
 var model: Node3D
 var body: Node3D
@@ -17,12 +19,15 @@ var roll := 0.0
 var pitch := 0.0
 
 
-## `shape` has the shader's sizes: axle, wheel, arch and dirt.
-func _init(file: String, shape: Dictionary) -> void:
+## `shape` has the shader's sizes: axle, wheel, arch and dirt. `without` is a part of the model to leave out,
+## and `paint` a colour to use instead of the model's own and its markings.
+func _init(file: String, shape: Dictionary, without := "", paint := Color.TRANSPARENT) -> void:
 	wheel = shape.wheel
 	model = (load(file) as PackedScene).instantiate()
 	model.name = "Model"
 	body = model.find_child("Body")
+	if without:
+		body.get_node(without).free()
 	for i in 4:
 		hubs.append(model.find_child("Hub%d" % i))
 		tyres.append(model.find_child("Tyre%d" % i))
@@ -32,7 +37,7 @@ func _init(file: String, shape: Dictionary) -> void:
 		var from := mesh.mesh.surface_get_material(0) as BaseMaterial3D
 		var name := from.resource_name
 		if not done.has(name):
-			done[name] = _finish(from, shape, file.get_base_dir())
+			done[name] = _finish(from, shape, file.get_base_dir(), paint)
 		mesh.material_override = done[name]
 		if name.contains("@") or name in GLASS or name in NO_SHADOW or lamps.has(name):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -40,17 +45,22 @@ func _init(file: String, shape: Dictionary) -> void:
 
 ## The suspect's car has a painted "shell" under skins called name@order. The police car has a "body" and
 ## "letters" that share one picture of its markings, which lies next to the model.
-func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String) -> Material:
+func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Color) -> Material:
 	var name := from.resource_name
+	from = from.duplicate() # or a car made later from the same file would get these changes too
+	if paint.a > 0 and name in ["body", "plain"]:
+		from.albedo_color = paint
 	var skinned := name.contains("@")
 	if name in GLASS:
 		var pane := ShaderMaterial.new()
 		pane.shader = load("res://shaders/car_glass.gdshader")
 		pane.render_priority = 50 + GLASS.find(name)
+		if paint.a > 0 and name == "privacy":
+			from.albedo_color.a = 0.70 # clear enough to see the lamps behind it
 		pane.set_shader_parameter("colour", from.albedo_color)
 		return pane
 	if name not in ["shell", "body", "letters"] and not skinned:
-		if from.emission_enabled and name.get_slice("_", 0) in ["lamp", "strobe", "red", "head", "brake"]:
+		if from.emission_enabled and name.get_slice("_", 0) in SWITCHED:
 			lamps[name] = from
 			from.emission_energy_multiplier = 0
 		if from.roughness > 0.6:
@@ -66,7 +76,9 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String) -> Materia
 	look.set_shader_parameter("roughness", from.roughness)
 	if name == "shell" or name == "body":
 		look.set_shader_parameter("colour", from.albedo_color)
-	if name == "body" or name == "letters":
+	if name == "body" and paint.a > 0:
+		look.set_shader_parameter("mirrored", 0.25) # or a dark car looks grey, as the sky shows where houses should
+	if name == "letters" or (name == "body" and paint.a == 0):
 		look.set_shader_parameter("picture", load(folder + "/markings.png"))
 	if name == "letters":
 		look.render_priority = 1

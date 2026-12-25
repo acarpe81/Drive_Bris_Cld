@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse areas game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse areas cars game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "cars", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -796,6 +796,74 @@ func check_areas() -> void:
 	await process_frame
 	expect("the arrows and Enter choose the next one", main.area == 3 and not paused, main.area)
 	main.start_in(0)
+
+
+## The marked and the unmarked car, their lamps, and choosing between them.
+func check_cars() -> void:
+	var own := {
+		false: ["lamp_left", "lamp_right", "strobe_0", "strobe_1", "red_0", "red_1", "head_0", "head_1"],
+		true: ["visor_0", "visor_1", "covert_0", "covert_1", "rear_0", "rear_1", "cluster_0", "cluster_1", "main_0", "main_1", "sign"]}
+	car.set_process(false)
+	for unmarked: bool in [true, false, true, false]:
+		var name := "unmarked" if unmarked else "marked"
+		car.use_car(unmarked)
+		var found := car.lamps.keys()
+		found.sort()
+		var wanted: Array = own[unmarked] + ["brake"]
+		wanted.sort()
+		expect("the %s car has its own lamps and no others" % name, found == wanted, found)
+		expect("  and one model", car.find_children("Model*", "", false, false).size() == 1 and car.body.has_node("Marked") != unmarked and car.body.has_node("Unmarked") == unmarked, car.get_child_count())
+		var paint: Color
+		for mesh: MeshInstance3D in car.look.model.find_children("*", "MeshInstance3D", true, false):
+			if mesh.mesh.surface_get_material(0).resource_name == "body":
+				paint = mesh.material_override.get_shader_parameter("colour")
+				expect("  with markings, or without", (mesh.material_override.get_shader_parameter("picture") == null) == unmarked, mesh.name)
+		expect("  in its colour", (paint.b > paint.r * 3) == unmarked, paint)
+		car.lights_on = false
+		var lit := []
+		for t in 100:
+			car.flash(t * 0.02)
+			lit += car.lamps.keys().filter(func(n: String) -> bool: return car.lamps[n].emission_energy_multiplier > 0)
+			lit += car.beacons.filter(func(light: OmniLight3D) -> bool: return light.light_energy > 0)
+		expect("  dark with the lights off", lit.is_empty(), lit)
+		car.lights_on = true
+		var on := {}
+		var together := []
+		for t in 200:
+			car.flash(t * 0.02)
+			for n: String in own[unmarked]:
+				if car.lamps[n].emission_energy_multiplier > 0:
+					on[n] = on.get(n, 0) + 1
+					if n.ends_with("_0") and car.lamps[n.replace("_0", "_1")].emission_energy_multiplier > 0:
+						together.append(n)
+		expect("  all of them come on", on.size() == own[unmarked].size(), on)
+		expect("  and off again, but the sign", on.keys().filter(func(n: String) -> bool: return on[n] == 200) == (["sign"] if unmarked else []), on)
+		expect("  the two sides take turns", together.is_empty(), together)
+		car.lights_on = false
+	# Choosing with the keys. Leaving the menu without starting changes nothing.
+	for keys: Array in [[KEY_RIGHT, KEY_ESCAPE, false], [KEY_RIGHT, KEY_ENTER, true], [KEY_ENTER, KEY_NONE, true], [KEY_LEFT, KEY_2, false]]:
+		press(KEY_L)
+		await process_frame
+		await process_frame
+		for key: Key in keys.slice(0, 2):
+			if key != KEY_NONE:
+				press(key)
+				await process_frame
+				await process_frame
+		expect("after %s the car is unmarked" % " ".join(keys.slice(0, 2).map(OS.get_keycode_string)), car.unmarked == keys[2] and not paused, car.unmarked)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	expect("the menu shows the car in use", main.menu.cards[0].button_pressed and not main.menu.cards[1].button_pressed, main.menu.car)
+	main.menu.cards[1].pressed.emit()
+	main.menu.choose(0)
+	expect("and a click on the other one works", car.unmarked, car.unmarked)
+	drive(3, 1)
+	expect("the unmarked car drives, m/s", car.handling.forward_speed() > 10, car.handling.forward_speed())
+	car.show_state(STEP)
+	car.use_car(false)
+	main.start_in(0)
+	car.set_process(true)
 
 
 func press(key: Key) -> void:

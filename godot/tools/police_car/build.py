@@ -41,7 +41,12 @@ LOOKS = {
     "brake": ([0.22, 0.004, 0.004], 0.06, 0.0, 1, [1.0, 0.045, 0.02], 1.0), "strobe": ([0.30, 0.36, 0.45], 0.1, 0.0, 1, [0.03, 0.13, 1.0], 1.0),
     "lamp": ([0.30, 0.36, 0.45], 0.1, 0.0, 1, [0.03, 0.13, 1.0], 1.0), "red_lamp": ([0.40, 0.10, 0.10], 0.1, 0.0, 1, [1.0, 0.03, 0.015], 1.0),
     "head": ([0.55, 0.58, 0.60], 0.1, 0.0, 1, [0.92, 0.96, 1.0], 1.0),
+    # On the unmarked car: dark until they flash, and the main beams and tail lamps look like ordinary ones.
+    "covert": ([0.012, 0.014, 0.018], 0.15, 0.0, 1, [0.03, 0.13, 1.0], 1.0), "visor": ([0.012, 0.014, 0.018], 0.15, 0.0, 1, [0.03, 0.13, 1.0], 1.0),
+    "rear": ([0.020, 0.010, 0.010], 0.15, 0.0, 1, [1.0, 0.03, 0.015], 1.0), "cluster": ([0.16, 0.003, 0.003], 0.05, 0.0, 1, [1.0, 0.03, 0.015], 1.0),
+    "main": ([0.45, 0.47, 0.50], 0.06, 0.7, 1, [0.92, 0.96, 1.0], 1.0), "sign": ([0.030, 0.012, 0.010], 0.4, 0.0, 1, [1.0, 0.07, 0.02], 1.0),
 }
+TAKE_TURNS = ("strobe", "red", "head", "covert", "visor", "rear", "cluster", "main")  # the two sides, that is
 SAME = {"stop": "brake", "clear_top": "clear", "paint_plain": "plain", "fold": "plain"}
 
 
@@ -66,24 +71,31 @@ def thin(p, share):
 
 
 def gather(grid):
-    """Everything on the body and everything that turns with a wheel, as {material: patch}."""
+    """What both cars share, what only the marked one has and what only the unmarked one has, then what turns
+    with a wheel and what stays still in it. Each is {material: patch}."""
     half, whole = body.build(grid)
-    side = lambda name, *p: half.setdefault(name, []).extend(p)
     middle = lambda name, *p: whole.setdefault(name, []).extend(p)
-    parts.light_bar(middle)
-    parts.plates(middle)
-    parts.roof_kit(middle)
+    parts.plate_holders(middle)
     parts.cabin(middle)
     officer.sit(middle)
-    corner = {}
-    parts.corner_lamps(lambda name, p: corner.setdefault(name, []).append(p))
-    for name, patches in corner.items():
-        for p in patches:
-            if name in ("strobe", "red", "head"):  # the two sides take turns
-                middle(name + "_1", p)
-                middle(name + "_0", p.mirrored())
-            else:
-                side(name, p)
+    marked, unmarked = {}, {}
+    into = lambda kit: lambda name, *p: kit.setdefault(SAME.get(name, name), []).extend(p)
+
+    def both_sides(kit):
+        def add(name, p):
+            turns = name in TAKE_TURNS
+            into(kit)(name + "_1" if turns else name, p)
+            into(kit)(name + "_0" if turns else name, p.mirrored())
+
+        return add
+
+    parts.light_bar(into(marked))
+    parts.roof_kit(into(marked))
+    parts.corner_lamps(both_sides(marked))
+    parts.hidden_lamps(both_sides(unmarked), half["red"][0])
+    parts.matrix_sign(into(unmarked))
+    for kit, plate in ((marked, "plate"), (unmarked, "quiet_plate")):
+        parts.plates(lambda name, p: into(kit)("letters", _plate(p, name)), plate)
 
     paint = [thin(p, 0.34) for p in half.pop("paint_side")]
     above = [thin(p, 0.35) for p in half.pop("paint_top")]
@@ -106,7 +118,11 @@ def gather(grid):
     for p in above:
         for q in (p, p.mirrored()):
             q.uv = livery.top_place(q.v)
-            add("body", q)
+            if q.v[:, 2].mean() > 0.3:
+                add("body", q)
+            else:  # the light bar darkens the roof under it, so each car has its own
+                into(marked)("body", q)
+                into(unmarked)("body", q)
     for p in pillar:  # yellow strips between the windows, on black
         strips = mesh.shapely.union_all([mesh.outline([(b, 1.0), (c, 1.7), (c - w, 1.7), (b - w, 1.0)]) for b, c, w in ((-0.322, -0.416, 0.048), (-0.397, -0.463, 0.046), (-1.180, -1.092, 0.052))])
         area = mesh.outline(body.WINDOWS, 0.012).buffer(-0.013).intersection(strips)
@@ -114,24 +130,22 @@ def gather(grid):
         on.uv = np.tile([(0.55 - livery.BACK) * livery.SIDE_SCALE / livery.WIDE, (1.72 - 0.90) * livery.SIDE_SCALE / livery.HIGH], (len(on.v), 1))
         off.uv = None
         for q in (on, on.mirrored()):
-            add("body", q)
+            into(marked)("body", q)
+            into(unmarked)("gloss", q)
         add("gloss", off)
         add("gloss", off.mirrored())
     for p in lettered:
-        add("letters", p)
+        into(marked)("letters", p)
     for name, patches in half.items():
         for p in patches:
             add(name, p)
             add(name, p.mirrored())
     for name, patches in whole.items():
         for p in patches:
-            add("letters" if name.startswith("plate") else name, _plate(p, name) if name.startswith("plate") else p)
-    car = {}
-    for name, patches in parts_.items():
-        needs = name in ("body", "letters")
-        car[name] = mesh.join([Patch(p.v, p.f, p.n, p.uv if needs else None) for p in patches])
+            add(name, p)
+    joined = lambda d: {name: mesh.join([Patch(p.v, p.f, p.n, p.uv if name in ("body", "letters") else None) for p in patches]) for name, patches in d.items()}
     turning, still = ({k: mesh.join(v) for k, v in d.items()} for d in parts.wheel())
-    return car, turning, still
+    return joined(parts_), joined(marked), joined(unmarked), turning, still
 
 
 def _plate(p, name):
@@ -143,15 +157,15 @@ def _plate(p, name):
 CLEAR = ("glass", "privacy", "lens", "clear", "shade")
 
 
-def openness(car, extra, rays=40, reach=0.45):
-    """How much light finds its way to each point, 0 to 1, so that hollows are dark."""
+def openness(car, extra, rays=40, reach=0.45, only=None):
+    """How much light finds its way to each point, 0 to 1, so that hollows are dark. `only` are the parts to do."""
     hidden = [p for k, p in car.items() if k not in CLEAR and k != "letters"] + extra
     scene = trimesh.Trimesh(np.concatenate([p.v for p in hidden]), np.concatenate([p.f + n for p, n in zip(hidden, np.cumsum([0] + [len(q.v) for q in hidden]))]), process=False)
     rng = np.random.default_rng(3)
     ways = rng.normal(size=(rays, 3))
     ways /= np.linalg.norm(ways, axis=1, keepdims=True)
     made = {}
-    for name, p in car.items():
+    for name, p in (only or car).items():
         if name in CLEAR:
             made[name] = np.ones(len(p.v))
             continue
@@ -203,7 +217,7 @@ class Glb:
         self.doc["nodes"].append({"name": name, **({"children": list(children)} if children else {}), **more})
         return len(self.doc["nodes"]) - 1
 
-    def model(self, name, p, light):
+    def model(self, name, p, light, material=None):
         """In the game -Z is ahead, so s changes sign and the triangles turn over."""
         flip = np.array([1, 1, -1])
         v = (p.v * flip).astype(np.float32)
@@ -213,7 +227,7 @@ class Glb:
         if p.uv is not None:
             a["TEXCOORD_0"] = self.put(p.uv.astype(np.float32), "VEC2", 34962)
         f = self.put(p.f[:, ::-1].astype(np.uint32).reshape(-1), "SCALAR", 34963)
-        self.doc["meshes"].append({"name": name, "primitives": [{"attributes": a, "indices": f, "material": self.material(name)}]})
+        self.doc["meshes"].append({"name": name, "primitives": [{"attributes": a, "indices": f, "material": self.material(material or name)}]})
         return len(self.doc["meshes"]) - 1
 
     def write(self, file):
@@ -240,16 +254,20 @@ def tidy(p):
 def main():
     os.makedirs(OUT, exist_ok=True)
     livery.draw(os.path.join(OUT, "markings.png"))
-    car, turning, still = ({k: tidy(p) for k, p in d.items()} for d in gather(float(sys.argv[1]) if len(sys.argv) > 1 else 0.010))
+    car, marked, unmarked, turning, still = ({k: tidy(p) for k, p in d.items()} for d in gather(float(sys.argv[1]) if len(sys.argv) > 1 else 0.010))
     wheels = [(x * 0.815, z) for z in (shape.AXLE, -shape.AXLE) for x in (-1, 1)]
     solid = [p.moved([x, shape.WHEEL, z]) for p in (turning["tyre"], turning["pocket"]) for x, z in wheels]
     light = openness(car, solid)
+    shared = solid + [p for k, p in car.items() if k not in CLEAR]
     everything = {**{"t " + k: p for k, p in turning.items()}, **{"s " + k: p for k, p in still.items()}}
     wheel_light = openness(everything, [], reach=0.2)
 
     glb = Glb()
     glb.node("Model")
     shell = [glb.node(name, mesh=glb.model(name, p, light[name])) for name, p in sorted(car.items())]
+    for kit, parts_ in (("Marked", marked), ("Unmarked", unmarked)):  # the game keeps one of them
+        light = openness(parts_, shared, only=parts_)
+        shell.append(glb.node(kit, [glb.node(f"{kit}_{name}", mesh=glb.model(f"{kit}_{name}", p, light[name], name)) for name, p in sorted(parts_.items())]))
     children = [glb.node("Body", shell)]
     models = {}
     for sign in (1, -1):
@@ -264,8 +282,8 @@ def main():
         children.append(glb.node("Hub%d" % i, [tyre, *rest], translation=[x, shape.WHEEL, -z]))
     glb.doc["nodes"][0]["children"] = children
     glb.write(os.path.join(OUT, "car.glb"))
-    count = sum(len(p.f) for p in car.values()) + 4 * sum(len(p.f) for p in everything.values())
-    print(f"{count} triangles, {len(glb.bytes) / 1e6:.1f} MB")
+    count = sum(len(p.f) for p in [*car.values(), *marked.values()]) + 4 * sum(len(p.f) for p in everything.values())
+    print(f"{count} triangles in the marked car, {len(glb.bytes) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

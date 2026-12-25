@@ -198,7 +198,8 @@ def _top(c):
 
 
 # Lettering that must not be mirrored: name, size in metres, and its place in the picture in pixels.
-DECALS = {"crest": (0.32, 0.34, (LETTERS, 2060)), "police": (0.72, 0.125, (LETTERS + 540, 2060)), "code": (0.24, 0.07, (LETTERS + 540, 2320)), "plate_front": (0.52, 0.111, (LETTERS + 1800, 2060)), "plate_rear": (0.52, 0.111, (LETTERS + 1800, 2440)), "fuel": (0.17, 0.17, (LETTERS, 2700))}
+DECALS = {"crest": (0.32, 0.34, (LETTERS, 2060)), "police": (0.72, 0.125, (LETTERS + 540, 2060)), "code": (0.24, 0.07, (LETTERS + 540, 2320)), "plate_front": (0.52, 0.111, (LETTERS + 1800, 2060)), "plate_rear": (0.52, 0.111, (LETTERS + 1800, 2440)), "fuel": (0.17, 0.17, (LETTERS, 2700)),
+          "quiet_plate_front": (0.52, 0.111, (LETTERS + 1800, 2820)), "quiet_plate_rear": (0.52, 0.111, (LETTERS + 1800, 3200))}
 DECAL_SCALE = 1600
 
 
@@ -214,8 +215,8 @@ def _decal(c, name):
         c.drawRRect(box, _paint(INK, 0.013))
         c.drawRRect(box, _paint(0xFF060606, 0.0045))
     else:
-        c.drawPaint(_paint(0xFFE4E4DE if name == "plate_front" else 0xFFE8B400))
-        text(c, "WX76 QIB", 0, 0.002, 0.079, 0xFF0A0A0A, stretch=0.72, gap=14)
+        c.drawPaint(_paint(0xFFE4E4DE if name.endswith("front") else 0xFFE8B400))
+        text(c, "WR75 IQO" if name.startswith("quiet") else "WX76 QIB", 0, 0.002, 0.079, 0xFF0A0A0A, stretch=0.72, gap=14)
         text(c, "HARBOURSIDE MOTOR WORKS", 0, -0.048, 0.006, 0xFF1A1A1A, gap=2)
 
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,unmarked][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
 ## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
 ## of the car, turned to the right by some degrees and looking up by some more, without the car.
 ## `look` turns the view round the car, as the mouse does, by some degrees to the left and some upwards.
@@ -34,6 +34,7 @@ func run() -> void:
 		var heading := deg_to_rad(float(bits[3]))
 		main.put_player(float(bits[1]), float(bits[2]), heading)
 		main.car.lights_on = "lights" in bits
+		main.car.use_car("unmarked" in bits)
 		main.car.show()
 		main.get_node("Screen").show()
 		main.camera.fov = fov
