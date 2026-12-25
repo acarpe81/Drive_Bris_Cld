@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music mouse game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -34,7 +34,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "mouse", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -577,6 +577,99 @@ func check_music() -> void:
 		var stream: AudioStreamOggVorbis = music.streams[file]
 		expect("%s goes round without its opening, in seconds" % file, stream.loop_offset > 2 and stream.get_length() - stream.loop_offset > 60, [stream.loop_offset, stream.get_length()])
 	chase.phase = Chase.Phase.WAITING
+
+
+func click(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = down
+	event.position = main.hud.get_node("Map").get_global_rect().get_center() # the map must not keep it
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func drag(x: float, y: float) -> void:
+	var event := InputEventMouseMotion.new()
+	event.screen_relative = Vector2(x, y)
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## Which way the camera looks: degrees to the left of the car's heading, and degrees upwards.
+func view() -> Vector2:
+	var way: Vector3 = -main.camera.global_basis.z
+	return Vector2(rad_to_deg(angle_difference(car.handling.heading, atan2(-way.x, -way.z))), rad_to_deg(asin(way.y)))
+
+
+## Looking round the car with the right mouse button held.
+func check_mouse() -> void:
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	var after := func(seconds: float) -> void:
+		for i in int(seconds * 60):
+			main._follow(1.0 / 60)
+	after.call(1)
+	var usual := view()
+	var place: Vector3 = main.camera.position
+	drag(300, 100)
+	after.call(0.1)
+	expect("moving the mouse without the button changes nothing", view().is_equal_approx(usual), view())
+	click(true)
+	drag(PI / 2 / LookAround.SPEED, 0)
+	after.call(0.1)
+	expect("dragging to the right looks to the right, degrees", absf(view().x + 90) < 1, view())
+	drag(0, 100)
+	after.call(0.1)
+	expect("dragging down looks down from higher up", view().y < usual.y - 15 and main.camera.position.y > place.y + 1, view())
+	drag(0, -5000)
+	after.call(0.1)
+	var ground := Terrain.surface(Vector2(main.camera.position.x, main.camera.position.z), car.position.y)
+	expect("dragging up looks up, with the camera above the ground", view().y > 5 and main.camera.position.y > ground + 1, view())
+	drag(0, 5000)
+	after.call(0.1)
+	expect("looking down stops before it is overhead", view().y > -75 and view().y < -45, view())
+	click(false)
+	drag(200, 200)
+	var kept := view()
+	after.call(5)
+	expect("the view stays when let go in a car that stands still", view().is_equal_approx(kept), view())
+	car.handling.velocity = CarState.facing(car.handling.heading) * 10
+	after.call(4)
+	expect("it swings back once the car moves, degrees from behind it", absf(view().x) < 1 and absf(main.look.lift) < 0.01, view())
+	click(true)
+	drag(400, 0)
+	after.call(5)
+	expect("but not while the button is held", view().x < -80, view())
+	main.look.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	expect("going to another window lets go", not main.look.held, main.look.held)
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	after.call(0.1)
+	expect("starting again looks straight ahead", main.look.turn == 0 and main.look.lift == 0, view())
+	# At every angle, in the middle of every street with a name.
+	var bad := []
+	var seen := 0
+	for road: Dictionary in main.street.roads:
+		if not road.get("name") or road.get("heights") != null:
+			continue
+		var line := _line(road.points)
+		var middle := line[line.size() / 2]
+		car.put_at(middle.x, middle.y, CarState.heading_to(line[0], line[1]))
+		main.yaw = car.handling.heading
+		for step in 12:
+			main.look.turn = step * TAU / 12 - PI
+			var back := CarState.facing(car.handling.heading + main.look.turn + PI)
+			if not main.clear_view(middle, middle + back * 0.9):
+				continue # the car would not fit there
+			for lift: float in [LookAround.LOWEST, 0.0, LookAround.HIGHEST]:
+				main.look.lift = lift
+				main._follow(0.0)
+				seen += 1
+				var eye: Vector3 = car.global_transform.affine_inverse() * main.camera.position
+				var spot := Vector2(main.camera.position.x, main.camera.position.z)
+				var inside := absf(eye.x) < 1.1 and absf(eye.z) < 2.5 and eye.y < 1.9
+				if inside or not main.clear_view(car.handling.pos, spot):
+					bad.append([road.name, step, lift, "in the car" if inside else "behind a wall"])
+	expect("views from inside the car or behind a wall, of %d" % seen, bad.is_empty(), [bad.size(), bad.slice(0, 5)])
+	main.look.clear()
 
 
 func press(key: Key) -> void:
