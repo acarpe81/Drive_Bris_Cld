@@ -100,13 +100,18 @@ func update(dt: float, chase: Chase, street_at: Callable) -> void:
 	elapsed = chase.elapsed
 	if started:
 		_begin(chase)
+	elif chase.phase == Chase.Phase.CAUGHT and chase.arresting:
+		pass # nothing is said until the handcuffs are on
 	elif chase.phase != phase:
 		if chase.phase == Chase.Phase.CAUGHT:
 			report("caught", true)
 		elif chase.phase == Chase.Phase.ESCAPED:
 			report("escaped", true)
 		next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
-	phase = chase.phase
+	if not (chase.phase == Chase.Phase.CAUGHT and chase.arresting):
+		phase = chase.phase
+	if phase == Chase.Phase.CHASING and chase.arresting:
+		return
 	if phase == Chase.Phase.CHASING:
 		_follow(dt, chase, street_at)
 	elif not talking():

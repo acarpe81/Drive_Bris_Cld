@@ -17,6 +17,7 @@ const HEAR_SIREN := 55.0 # metres
 const PATIENCE := 5.0 # seconds of waiting for other cars before squeezing past
 const HIT_SPEED := 1.2 # a bump harder than this knocks a car out of its lane
 const TURNS := 4
+const CLOSED := 13.0 # metres
 const KINDS := [
 	{"name": "hatch", "half": 2.0, "share": 0.46, "big": false},
 	{"name": "suv", "half": 2.25, "share": 0.22, "big": false},
@@ -39,6 +40,8 @@ var time := 0.0
 var chance := RandomNumberGenerator.new()
 var clear_view: Callable
 var turn := 0
+## Nobody drives any nearer to this place than CLOSED metres.
+var closed := Vector2.INF
 
 
 func _init(street: Dictionary, view: Callable) -> void:
@@ -241,6 +244,9 @@ func _limit(car: TrafficCar, others: Array[CarState], give_way: bool) -> float:
 			if bend > 0.2:
 				limit = minf(limit, _brake_to(maxf(3.2, 9.5 - bend * 5), along - 4))
 	var forward := CarState.facing(car.heading)
+	var off := closed - car.pos
+	if off.length_squared() < 2500 and off.dot(forward) > 0 and absf(off.cross(forward)) < 9:
+		limit = minf(limit, _brake_to(0, off.length() - car.half - CLOSED))
 	var blocked := false
 	var oncoming := false
 	car.held = false

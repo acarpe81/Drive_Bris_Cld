@@ -8,17 +8,25 @@ signal bumped(speed: float, at: Vector2)
 const AXLE := 1.4325 # metres from the middle to each axle
 const TRACK := 0.815 # and to each wheel
 const WHEEL_RADIUS := 0.37
+# The driver's door, as metres ahead of the middle and up, its hinge as metres out and ahead, and what it is made of.
+const DOOR := [Vector2(0.785, 0.335), Vector2(0.806, 0.43), Vector2(0.828, 0.56), Vector2(0.838, 0.72), Vector2(0.836, 0.86), Vector2(0.822, 0.98), Vector2(0.800, 1.05), Vector2(0.765, 1.112), Vector2(0.68, 1.175), Vector2(0.42, 1.330), Vector2(0.10, 1.494), Vector2(-0.12, 1.562), Vector2(-0.30, 1.580),
+	Vector2(-0.405, 1.580), Vector2(-0.383, 1.165), Vector2(-0.340, 1.08), Vector2(-0.307, 0.99), Vector2(-0.283, 0.80), Vector2(-0.264, 0.62), Vector2(-0.258, 0.45), Vector2(-0.260, 0.335)]
+const HINGE := Vector2(0.90, 0.80)
+const DOOR_PARTS := ["body", "letters", "glass", "gloss", "chrome", "plain", "seam", "shade", "mirror", "trim", "projector"]
 
 var handling := Handling.new()
 var lights_on := false
 ## Turned off while something else, such as a test, is steering.
 var player_drives := true
+## While the officer is out of it, the car brakes to a halt and stays there.
+var held := false
 ## Whether it is rubbing along something solid.
 var scraping := false
 var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 
 var shape: CollisionShape3D
 var body: Node3D
+var door: CarDoor
 var look: CarLook
 var lamps := {} # name to material
 var beacons: Array[OmniLight3D] = []
@@ -40,7 +48,16 @@ func _ready() -> void:
 	lamps = look.lamps
 	look.model.add_child(CarLook.spray(TRACK, AXLE))
 	look.model.add_child(CarLook.ground_shade(Vector2(0.93, 2.33), TRACK, AXLE))
+	door = CarDoor.new(body, 1, DOOR, [], HINGE, 0.965, DOOR_PARTS)
 	_add_lights()
+
+
+## Whether the officer can be seen at the wheel.
+func seat_officer(there: bool) -> void:
+	for part in ["skin", "hair", "uniform", "vest"]:
+		var mesh := body.find_child(part, false, false) as Node3D
+		if mesh:
+			mesh.visible = there
 
 
 func _add_lights() -> void:
@@ -107,6 +124,9 @@ func _read_player() -> void:
 func drive(dt: float) -> void:
 	if player_drives:
 		_read_player()
+	if held:
+		var rolling := handling.forward_speed()
+		pedals = {"throttle": 1.0 if rolling < -0.4 else 0.0, "brake": 1.0 if rolling > 0.4 else 0.0, "steer": 0.0, "handbrake": absf(rolling) <= 0.4}
 	var ahead := CarState.facing(handling.heading) * 1.5
 	handling.climb = (Terrain.surface(handling.pos + ahead, handling.y) - Terrain.surface(handling.pos - ahead, handling.y)) / 3
 	handling.step(pedals.throttle, pedals.brake, pedals.steer, pedals.handbrake, dt)

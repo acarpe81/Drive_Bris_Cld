@@ -5,10 +5,17 @@ extends CharacterBody3D
 ## The car hit something solid, losing this much speed in m/s.
 signal bumped(speed: float, at: Vector2)
 
+# The front doors, as metres ahead of the middle and up, and the hinge as metres out and ahead.
+const DOOR := [Vector2(0.90, 0.29), Vector2(0.92, 0.60), Vector2(0.86, 0.95), Vector2(0.80, 0.995), Vector2(0.55, 1.145), Vector2(0.10, 1.415), Vector2(-0.29, 1.435), Vector2(-0.30, 0.97), Vector2(-0.28, 0.29)]
+const WINDOW := [Vector2(0.735, 0.985), Vector2(0.54, 1.098), Vector2(0.09, 1.366), Vector2(-0.215, 1.385), Vector2(-0.225, 0.985)]
+const HINGE := Vector2(0.86, 0.90)
+
 var suspect: Suspect
 var shape: CollisionShape3D
 var look: CarLook
 var last_speed := 0.0
+var doors: Array[CarDoor] = [] # the driver's, on the right, and then the passenger's
+var lamp := OmniLight3D.new() # inside, lit while a door is open
 
 
 func _ready() -> void:
@@ -35,7 +42,71 @@ func _ready() -> void:
 		beam.spot_attenuation = 0.9
 		beam.spot_angle_attenuation = 1.6
 		look.body.add_child(beam)
+	for side in [1, -1]:
+		doors.append(CarDoor.new(look.body, side, DOOR, WINDOW, HINGE, 0.95))
+	_furnish()
 	hide()
+
+
+## The seats and the rest that can be seen once a window is broken. The model is a shell with a block inside.
+func _furnish() -> void:
+	for mesh: MeshInstance3D in look.body.find_children("*", "MeshInstance3D", false, false):
+		var size := mesh.mesh.get_aabb().size
+		if size.z > 3 and size.x > 1 and size.y < 0.6 and mesh.position.y > 0.4:
+			mesh.hide()
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(0.10, 0.10, 0.115)
+	cloth.roughness = 0.95
+	var plastic := StandardMaterial3D.new()
+	plastic.albedo_color = Color(0.05, 0.05, 0.053)
+	plastic.roughness = 0.7
+	# Size, place and tilt.
+	var blocks := [
+		[plastic, Vector3(1.44, 0.04, 2.6), Vector3(0, 0.25, 0.05), 0.0], [plastic, Vector3(1.4, 0.5, 0.05), Vector3(0, 0.5, -1.02), 0.0],
+		[plastic, Vector3(1.36, 0.24, 0.34), Vector3(0, 0.80, -0.82), 0.0], [plastic, Vector3(0.20, 0.16, 0.9), Vector3(0, 0.36, -0.2), 0.0],
+		[cloth, Vector3(1.24, 0.22, 0.5), Vector3(0, 0.40, 0.85), 0.0], [cloth, Vector3(1.24, 0.60, 0.14), Vector3(0, 0.74, 1.12), 0.35],
+	]
+	for x in [-0.36, 0.36]:
+		blocks.append([cloth, Vector3(0.47, 0.13, 0.50), Vector3(x, 0.335, -0.22), -0.08])
+		blocks.append([cloth, Vector3(0.45, 0.60, 0.12), Vector3(x, 0.68, 0.23), 0.36])
+		blocks.append([cloth, Vector3(0.24, 0.16, 0.09), Vector3(x, 1.07, 0.37), 0.36])
+	for block: Array in blocks:
+		var shape := BoxMesh.new()
+		shape.size = block[1]
+		_fit(shape, block[0], block[2], Vector3(block[3], 0, 0))
+	var wheel := TorusMesh.new()
+	wheel.inner_radius = 0.165
+	wheel.outer_radius = 0.190
+	_fit(wheel, plastic, Vector3(0.36, 0.86, -0.50), Vector3(1.15, 0, 0))
+	var column := CylinderMesh.new()
+	column.top_radius = 0.03
+	column.bottom_radius = 0.05
+	column.height = 0.26
+	_fit(column, plastic, Vector3(0.36, 0.81, -0.62), Vector3(1.15, 0, 0))
+	lamp.position = Vector3(0, 1.36, 0.02)
+	lamp.light_color = Color(1, 0.86, 0.66)
+	lamp.light_energy = 0
+	lamp.omni_range = 1.7
+	lamp.light_specular = 0.1
+	look.body.add_child(lamp)
+
+
+func _fit(shape: Mesh, material: Material, at: Vector3, tilt: Vector3) -> void:
+	var part := MeshInstance3D.new()
+	part.mesh = shape
+	part.material_override = material
+	part.position = at
+	part.rotation = tilt
+	part.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	look.body.add_child(part)
+
+
+## Whole and shut, for another chase.
+func mend() -> void:
+	for door in doors:
+		door.mend()
+	lamp.light_energy = 0
 
 
 ## Rolls the suspect on for one step and stops it at walls.

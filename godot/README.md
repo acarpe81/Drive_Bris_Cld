@@ -40,6 +40,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
 | `people/` | Their figures and movements, made by `tools/people`, and `people.json` with the colours they wear |
@@ -86,6 +87,22 @@ The bodies are shaped from the base figure of [MakeHuman](https://github.com/mak
 and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), both CC0. Clothes, hair, bags
 and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
 export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
+
+If GitHub is out of reach, the extension MPFB from extensions.blender.org holds the same data in its `data` folder, with
+the targets packed by gzip. Give names after the two folders to make only those people again, such as `officer suspect`.
+
+## The arrest
+
+Once the suspect is caught, both cars stop, and an officer gets out, breaks the driver's window, drags the driver out
+and handcuffs them. Enter skips it.
+
+- `tools/people/arrest.py` works out the movements of both people on one clock, in the measure of the suspect's car, so that
+  hands, door and window meet. `EVENTS` there says when each thing happens, and `people.json` carries that to the game.
+- `scripts/arrest.gd` looks for room beside the driver's door. Without any it uses the other door, with everything drawn
+  the other way round, or moves the cars a little behind a cut. It also finds the officer's way round the cars, and picks camera
+  places that nothing blocks.
+- `scripts/car_door.gd` cuts the door out of the finished model when the game loads, along an outline given in
+  `suspect_car.gd` and `police_car.gd`. After a change to the shape of either car, look at those outlines again.
 
 ## The police car
 
