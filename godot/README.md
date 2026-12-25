@@ -48,6 +48,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
+| `scripts/radio.gd`, `radio/` | The police radio: who says what, and when; and the voices, made by `tools/radio` |
 | `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
 | `shaders/` | Wet ground, walls with set-back windows and rooms behind the glass, stone trim, hedges, sky, leaves, car paint |
 | `photos/` | Photographed brick, stone, tarmac, paving, grass and sky, fetched by `tools/photos/fetch.py` |
@@ -120,5 +121,23 @@ python3 godot/tools/music/build.py harbour_fog  # or by name
 
 `synth.py` has the instruments and effects, and `tunes.py` the notes. A chase's tune plays its opening once and then
 goes round; `music/loops.json` says where to, in seconds.
+
+## The police radio
+
+Control and four officers of the invented Harbourside Constabulary talk while you drive, and in a chase the player's
+officer (HB47) says which street the suspect is on. The voices are synthetic, made with
+[Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0), so nobody was recorded. `radio/voices.bin` holds all the
+clips and `radio/radio.json` says what is in it. They are kept in the repository, and only need making again after a
+change to `tools/radio` or to the names of the streets. It needs `assets/` from the steps above, and `kokoro-v1.0.onnx` and
+`voices-v1.0.bin` from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0):
+
+```sh
+pip install kokoro-onnx scipy # and ffmpeg with libspeex and libvorbis
+python3 godot/tools/radio/build.py path/to/models              # everything, about ten minutes the first time
+python3 godot/tools/radio/build.py path/to/models "Park Street" # only try out the lines with these words
+```
+
+`lines.py` has who speaks and everything they say. `accent.py` gives them a Bristol accent, mainly by sounding the r in
+words like "park" and "harbour". `build.py` speaks the lines and makes them sound as if they came over a police radio.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, Environment Agency; see [map/README.md](../map/README.md).

@@ -14,6 +14,7 @@ const SOFTEST_CRASH := 1.3 # m/s
 
 var siren := 0
 var siren_on := false
+var hushed := false # while somebody is on the radio, the siren steps back
 var siren_player: AudioStreamPlayer
 var horn: AudioStreamPlayer
 var engine: Array[AudioStreamPlayer] = []
@@ -116,8 +117,8 @@ func crash(speed: float, at: Vector2) -> void:
 func update(dt: float, car: PoliceCar, chase: Chase, traffic: Traffic) -> void:
 	quiet_for -= dt
 	height = car.handling.y
-	_ease(siren_player, 0.6 if siren_on else 0.0, dt)
-	_ease(horn, 0.4 if Input.is_physical_key_pressed(KEY_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt)
+	_ease(siren_player, (0.35 if hushed else 0.6) if siren_on else 0.0, dt)
+	_ease(horn, 0.5 if Input.is_physical_key_pressed(KEY_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt, 45)
 	_drive_engine(dt, car)
 	var pace := car.handling.velocity.length()
 	_ease(tyres, 0.34 * slip(car), dt)
@@ -201,5 +202,5 @@ func _hear_traffic(dt: float, here: Vector2, traffic: Traffic) -> void:
 
 
 ## Changes a sound's loudness quickly but without a click.
-func _ease(player: Node, wanted: float, dt: float) -> void:
-	player.volume_linear = lerpf(player.volume_linear, wanted, 1 - exp(-14 * dt))
+func _ease(player: Node, wanted: float, dt: float, quickness := 14.0) -> void:
+	player.volume_linear = lerpf(player.volume_linear, wanted, 1 - exp(-quickness * dt))

@@ -24,6 +24,7 @@ var look := LookAround.new()
 var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
+var radio := Radio.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -61,9 +62,11 @@ func _ready() -> void:
 	add_child(suspect_car)
 	add_child(sounds)
 	add_child(music)
+	add_child(radio) # after the music, which it quietens
 	add_child(look)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
+	car.bumped.connect(radio.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
 	hud.set_up(street, chase)
 	reset()
@@ -125,6 +128,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M: sounds.mute()
 		KEY_T: music.next()
 		KEY_O: music.switch()
+		KEY_P: radio.switch()
 		KEY_MINUS, KEY_KP_SUBTRACT: music.turn(-1)
 		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
 		KEY_N: chase.start(car.handling)
@@ -201,6 +205,10 @@ func _process(dt: float) -> void:
 			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
 	hud.update(car.handling, time)
 	$Screen/Siren.text = sounds.siren_name()
+	radio.update(minf(dt, 0.1), chase, hud.street_at)
+	$Screen/Chase/Radio.text = radio.words
+	$Screen/Chase/Radio.visible = radio.words != ""
+	sounds.hushed = radio.talking()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
