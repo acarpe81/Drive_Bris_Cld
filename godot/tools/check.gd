@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse areas game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -12,6 +12,7 @@ var main: Node3D
 var car: PoliceCar
 var roads: RoadNetwork
 var boxes: Array[Rect2] = [] # round each house
+var menu_first := false # whether the game began by asking where to start
 
 
 func _init() -> void:
@@ -27,6 +28,8 @@ func expect(what: String, fine: bool, found: Variant) -> void:
 func run() -> void:
 	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
+	menu_first = main.menu.visible and paused
+	main.start_in(0)
 	car = main.car
 	car.player_drives = false
 	roads = main.chase.roads
@@ -34,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -741,10 +744,65 @@ func check_mouse() -> void:
 	main.look.clear()
 
 
+## Every place to start is on its own street, facing along it, with room to drive off and to be chased from.
+func check_areas() -> void:
+	expect("the game begins by asking where to start", menu_first, menu_first)
+	for i in Areas.ALL.size():
+		var area: Dictionary = Areas.ALL[i]
+		main.start_in(i)
+		main._follow(0.0)
+		expect("%s is in view at once, m" % area.name, main.camera.position.distance_to(car.position) < 10, main.camera.position.distance_to(car.position))
+		await physics_frame
+		var from: Vector2 = car.handling.pos
+		expect("%s starts on" % area.name, main.hud.street_at(from, car.handling.high) == area.street, main.hud.street_at(from, car.handling.high))
+		expect("  on the road, close to the place meant, m", roads.distance_off(from) < -1 and from.distance_to(area.near) < 12, [roads.distance_off(from), from.distance_to(area.near)])
+		expect("  with a picture", ResourceLoader.exists("res://areas/%s.jpg" % area.picture), area.picture)
+		var way: Vector2 = CarState.facing(car.handling.heading)
+		expect("  facing the right way", way.dot((area.towards - from).normalized()) > 0.6, way)
+		drive(3, 1)
+		expect("  the way ahead is clear, m", car.handling.pos.distance_to(from) > 18 and not car.scraping, car.handling.pos.distance_to(from))
+		main.reset()
+		expect("  R comes back to it", car.handling.pos.distance_to(from) < 0.1, car.handling.pos)
+		main.chase.start(car.handling)
+		expect("  a chase starts near, m", main.chase.distance < 130 and main.chase.distance > 20, main.chase.distance)
+		for n in int(3 / STEP):
+			main.traffic.update(STEP, car.handling, null, false, main.slide)
+		expect("  there is traffic", main.traffic.cars.size() > 1, main.traffic.cars.size())
+	# With the keys, in the middle of a chase.
+	var before: Vector2 = car.handling.pos
+	main.chase.start(car.handling)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	expect("L stops the game and asks", paused and main.menu.visible and not main.hud.visible, main.menu.visible)
+	press(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	expect("Esc goes back to the same chase", not paused and not main.menu.visible and main.chase.phase == Chase.Phase.CHASING and car.handling.pos == before, car.handling.pos)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	press(KEY_3)
+	await process_frame
+	await process_frame
+	expect("3 starts in the third area, with no chase", main.area == 2 and not paused and main.chase.phase == Chase.Phase.WAITING, main.area)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	press(KEY_DOWN)
+	await process_frame
+	press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	expect("the arrows and Enter choose the next one", main.area == 3 and not paused, main.area)
+	main.start_in(0)
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
+		event.keycode = key # for the menu's arrows and Enter
 		event.pressed = down
 		Input.parse_input_event(event)
 

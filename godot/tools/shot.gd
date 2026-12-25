@@ -1,9 +1,11 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
 ## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
 ## of the car, turned to the right by some degrees and looking up by some more, without the car.
 ## `look` turns the view round the car, as the mouse does, by some degrees to the left and some upwards.
+## `name,area,number,0` stands where a game starts in one of Areas.ALL. `clean` leaves out the words and the small
+## map. The pictures in areas/, for the start menu, are made with both, 800 wide.
 ## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
 
 func _init() -> void:
@@ -16,6 +18,7 @@ func run() -> void:
 	var main: Node3D = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	print("loaded at ", Time.get_ticks_msec() / 1000, " s")
+	main.start_in(0)
 	main.automatic = false
 	main.set_detail(_setting("DETAIL", 0))
 	main.car.player_drives = false
@@ -23,6 +26,11 @@ func run() -> void:
 	var fov: float = main.camera.fov
 	for shot in args.slice(1):
 		var bits := shot.split(",")
+		if bits[1] == "area":
+			var spot := Areas.spot(main.street, int(bits[2]))
+			bits[1] = str(spot.at.x)
+			bits[2] = str(spot.at.y)
+			bits[3] = str(rad_to_deg(spot.heading))
 		var heading := deg_to_rad(float(bits[3]))
 		main.put_player(float(bits[1]), float(bits[2]), heading)
 		main.car.lights_on = "lights" in bits
@@ -43,6 +51,8 @@ func run() -> void:
 			main.yaw = suspect.heading
 			main._physics_process(1.0 / 120)
 		main.get_node("Screen/Keys").visible = false
+		if "clean" in bits:
+			main.get_node("Screen").hide()
 		for bit in bits:
 			if bit.begins_with("look:"):
 				var n := bit.split(":")

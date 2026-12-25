@@ -21,6 +21,7 @@ var lawn: Lawn
 var trees := Trees.new()
 var lamps: Lamps
 var look := LookAround.new()
+var placed := -1 # the physics step in which the player was last put somewhere
 var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
@@ -32,10 +33,12 @@ var detail := 0
 var slow_for := 0.0
 var settling := 4.0
 var automatic := true
+var area := 0 # where to start, in Areas.ALL
 
 @onready var environment: Environment = $World.environment
 @onready var camera: Camera3D = $Camera
 @onready var hud: Hud = $Screen
+@onready var menu: StartMenu = $StartMenu
 
 
 func _ready() -> void:
@@ -71,6 +74,36 @@ func _ready() -> void:
 	hud.set_up(street, chase)
 	reset()
 	set_detail(0)
+	# Let the street behind the start menu come to life.
+	_physics_process(1.0 / 120)
+	_process(1.0 / 60)
+	music.process_mode = Node.PROCESS_MODE_ALWAYS
+	menu.set_up(street)
+	menu.chosen.connect(start_in)
+	menu.closed.connect(_go_on)
+	ask_where(false)
+
+
+## Stops the game to ask where to start. `closable` is true when there is a game to go back to.
+func ask_where(closable := true) -> void:
+	get_tree().paused = true
+	hud.hide()
+	menu.open(area, closable)
+
+
+func _go_on() -> void:
+	menu.hide()
+	hud.show()
+	get_tree().paused = false
+
+
+## Puts the player in one of Areas.ALL, with no chase going on.
+func start_in(which: int) -> void:
+	area = which
+	chase.phase = Chase.Phase.WAITING
+	_go_on()
+	reset()
+	settling = 4.0
 
 
 ## Whether no building stands between two places.
@@ -86,7 +119,8 @@ func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 
 
 func reset() -> void:
-	put_player(street.start.x, street.start.z, street.start.heading)
+	var spot := Areas.spot(street, area)
+	put_player(spot.at.x, spot.at.y, spot.heading)
 	if chase.phase != Chase.Phase.WAITING:
 		chase.start(car.handling)
 
@@ -94,6 +128,7 @@ func reset() -> void:
 ## `y` is a height near the road to stand on, where one passes over another. Otherwise it is the upper one.
 func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
 	car.put_at(x, z, heading, y)
+	placed = Engine.get_physics_frames()
 	yaw = heading
 	pull = 0
 	tilt = 0
@@ -133,6 +168,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
 		KEY_N: chase.start(car.handling)
 		KEY_R: reset()
+		KEY_L:
+			get_viewport().set_input_as_handled() # or the menu would close again at once
+			ask_where()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
 		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
 		KEY_G:
@@ -157,6 +195,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		JOY_BUTTON_DPAD_DOWN: music.switch()
 		JOY_BUTTON_Y: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
+		JOY_BUTTON_BACK:
+			get_viewport().set_input_as_handled()
+			ask_where()
 
 
 func _physics_process(dt: float) -> void:
@@ -232,7 +273,8 @@ func _follow(dt: float) -> void:
 	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
 	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
 	look.update(dt, car.handling.velocity.length())
-	var at := car.get_global_transform_interpolated().origin
+	# Until the next step, the smoothed place is still the one the car was moved from.
+	var at := car.position if placed == Engine.get_physics_frames() else car.get_global_transform_interpolated().origin
 	var side := yaw + look.turn
 	var back := Vector3(sin(side), 0, cos(side))
 	var distance := 6.7 + 2.6 * pull
