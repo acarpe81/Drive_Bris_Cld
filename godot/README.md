@@ -36,7 +36,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | --- | --- |
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
 | `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad |
-| `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
+| `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
@@ -107,9 +107,16 @@ and handcuffs them. Enter skips it.
 
 ## The police car
 
-A marked Volvo XC60 as British forces run them, measured from photographs. It has no maker's name or badge, and
-its force and number plate are invented. `police_car/car.glb` and `markings.png` are kept in the repository, so they only need
-making again after a change to `tools/police_car`, which takes about half a minute:
+A Volvo XC60 as British forces run them, measured from photographs: marked, or unmarked in midnight blue. It has no
+maker's name or badge, and its force and number plates are invented. `car.glb` holds both cars: what only one of them
+has is under `Marked` or `Unmarked`, and `use_car` in `scripts/police_car.gd` keeps one of the two. `marked.jpg` and
+`unmarked.jpg` are the start screen's pictures, cut from pictures made with `tools/shot.gd`.
+
+The unmarked car's lamps are behind the grille, the vents and the windows, beside the rear plate, and in its ordinary
+main beams and tail lamps, with a sign that says POLICE in the back window. Where exactly they sit is a guess.
+
+`police_car/car.glb` and `markings.png` are kept in the repository, so they only need making again
+after a change to `tools/police_car`, which takes about half a minute:
 
 ```sh
 pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow
@@ -121,7 +128,7 @@ godot --headless --path godot --import
 | --- | --- |
 | `shape.py` | The bodywork as one solid, described by its outlines from the side, the front and above |
 | `body.py` | Cuts that solid into panels, windows, lamps, grille and joints |
-| `parts.py`, `officer.py` | Wheels, light bar, lamps, plates and inside; the officer driving, who is one of the people in `people/` |
+| `parts.py`, `officer.py` | Wheels, light bar, lamps shown and hidden, plates and inside; the officer driving, who is one of the people in `people/` |
 | `livery.py` | The chequers, stripes, crest and lettering |
 | `mesh.py`, `build.py` | Shared shapes; colours, soft shadows in the corners, and the finished files |
 
