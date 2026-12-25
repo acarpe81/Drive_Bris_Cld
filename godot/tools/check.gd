@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music areas game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse areas game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "areas", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -582,6 +582,168 @@ func check_music() -> void:
 	chase.phase = Chase.Phase.WAITING
 
 
+## Lets the radio run for some seconds, with everything said in no time. Gives what was said.
+func listen(seconds: float) -> Array[String]:
+	var radio: Radio = main.radio
+	var heard: Array[String] = []
+	for i in int(seconds / STEP):
+		radio.update(STEP, main.chase, main.hud.street_at)
+		if radio.player.playing:
+			radio.player.stop()
+			if radio.words and (heard.is_empty() or heard[-1] != radio.words):
+				heard.append(radio.words)
+	return heard
+
+
+func check_radio() -> void:
+	var radio: Radio = main.radio
+	var chase: Chase = main.chase
+	radio.remembers = false
+	radio.on = true
+	var bad := []
+	for entry: Array in radio.book.clips:
+		var stream := AudioStreamOggVorbis.load_from_buffer(radio.bank.slice(int(entry[2]), int(entry[2] + entry[3])))
+		if not stream or absf(stream.get_length() - entry[4]) > 0.05:
+			bad.append(entry[1])
+	expect("%d clips can all be played, but not" % radio.book.clips.size(), bad.is_empty() and radio.book.clips.size() > 500, bad)
+	var drivable := {}
+	for road: Dictionary in main.street.roads:
+		if road.name and road.cars != "none" and road.class != "service":
+			drivable[road.name] = true
+	var unknown: Array = radio.book.streets.four_seven.keys().filter(func(n: String) -> bool: return not drivable.has(n))
+	expect("streets the radio knows that are not on the map", unknown.is_empty(), unknown)
+
+	chase.phase = Chase.Phase.WAITING
+	var idle := listen(200)
+	expect("officers chat while there is no chase", idle.size() >= 6, idle.slice(0, 4))
+	var suspect := chase.suspect
+	var from := road_named("Park Street")
+	var to := road_named("Hotwell Road")
+	chase.phase = Chase.Phase.CHASING
+	chase.elapsed = 0
+	chase.visible = true
+	chase.rams = 0
+	suspect.damage = 0
+	suspect.speed = 18
+	suspect.high = false
+	suspect.heading = 0
+	suspect.pos = from[from.size() / 2]
+	var said := listen(4)
+	expect("a chase is called in, with the street", said.size() >= 3 and "Park Street" in said[-1], said)
+	suspect.pos = to[to.size() / 2]
+	suspect.heading = PI / 2
+	said = listen(2)
+	expect("a turn is called out, with the next street", said.size() == 2 and "left" in said[0].to_lower() and "Hotwell Road" in said[1], said)
+	said = listen(12)
+	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
+	chase.visible = false
+	said = listen(6)
+	expect("losing sight is reported, and a camera finds the car", said.size() >= 3 and "Control" in said[-1] and "Hotwell Road" in said[-1], said)
+	chase.visible = true
+	said = listen(1)
+	expect("so is finding it", said.size() >= 1 and "HB47" in said[0], said)
+	chase.phase = Chase.Phase.CAUGHT
+	said = listen(3)
+	expect("an arrest is reported", said.any(func(w: String) -> bool: return "detained" in w or "custody" in w) and "HB47" not in said[-1], said)
+	radio.switch()
+	expect("the radio can be turned off", listen(120).is_empty() and radio.words == "" and not radio.talking(), radio.on)
+	radio.switch()
+	chase.phase = Chase.Phase.WAITING
+
+
+func click(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = down
+	event.position = main.hud.get_node("Map").get_global_rect().get_center() # the map must not keep it
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func drag(x: float, y: float) -> void:
+	var event := InputEventMouseMotion.new()
+	event.screen_relative = Vector2(x, y)
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## Which way the camera looks: degrees to the left of the car's heading, and degrees upwards.
+func view() -> Vector2:
+	var way: Vector3 = -main.camera.global_basis.z
+	return Vector2(rad_to_deg(angle_difference(car.handling.heading, atan2(-way.x, -way.z))), rad_to_deg(asin(way.y)))
+
+
+## Looking round the car with the right mouse button held.
+func check_mouse() -> void:
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	var after := func(seconds: float) -> void:
+		for i in int(seconds * 60):
+			main._follow(1.0 / 60)
+	after.call(1)
+	var usual := view()
+	var place: Vector3 = main.camera.position
+	drag(300, 100)
+	after.call(0.1)
+	expect("moving the mouse without the button changes nothing", view().is_equal_approx(usual), view())
+	click(true)
+	drag(PI / 2 / LookAround.SPEED, 0)
+	after.call(0.1)
+	expect("dragging to the right looks to the right, degrees", absf(view().x + 90) < 1, view())
+	drag(0, 100)
+	after.call(0.1)
+	expect("dragging down looks down from higher up", view().y < usual.y - 15 and main.camera.position.y > place.y + 1, view())
+	drag(0, -5000)
+	after.call(0.1)
+	var ground := Terrain.surface(Vector2(main.camera.position.x, main.camera.position.z), car.position.y)
+	expect("dragging up looks up, with the camera above the ground", view().y > 5 and main.camera.position.y > ground + 1, view())
+	drag(0, 5000)
+	after.call(0.1)
+	expect("looking down stops before it is overhead", view().y > -75 and view().y < -45, view())
+	click(false)
+	drag(200, 200)
+	var kept := view()
+	after.call(5)
+	expect("the view stays when let go in a car that stands still", view().is_equal_approx(kept), view())
+	car.handling.velocity = CarState.facing(car.handling.heading) * 10
+	after.call(4)
+	expect("it swings back once the car moves, degrees from behind it", absf(view().x) < 1 and absf(main.look.lift) < 0.01, view())
+	click(true)
+	drag(400, 0)
+	after.call(5)
+	expect("but not while the button is held", view().x < -80, view())
+	main.look.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	expect("going to another window lets go", not main.look.held, main.look.held)
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	after.call(0.1)
+	expect("starting again looks straight ahead", main.look.turn == 0 and main.look.lift == 0, view())
+	# At every angle, in the middle of every street with a name.
+	var bad := []
+	var seen := 0
+	for road: Dictionary in main.street.roads:
+		if not road.get("name") or road.get("heights") != null:
+			continue
+		var line := _line(road.points)
+		var middle := line[line.size() / 2]
+		car.put_at(middle.x, middle.y, CarState.heading_to(line[0], line[1]))
+		main.yaw = car.handling.heading
+		for step in 12:
+			main.look.turn = step * TAU / 12 - PI
+			var back := CarState.facing(car.handling.heading + main.look.turn + PI)
+			if not main.clear_view(middle, middle + back * 0.9):
+				continue # the car would not fit there
+			for lift: float in [LookAround.LOWEST, 0.0, LookAround.HIGHEST]:
+				main.look.lift = lift
+				main._follow(0.0)
+				seen += 1
+				var eye: Vector3 = car.global_transform.affine_inverse() * main.camera.position
+				var spot := Vector2(main.camera.position.x, main.camera.position.z)
+				var inside := absf(eye.x) < 1.1 and absf(eye.z) < 2.5 and eye.y < 1.9
+				if inside or not main.clear_view(car.handling.pos, spot):
+					bad.append([road.name, step, lift, "in the car" if inside else "behind a wall"])
+	expect("views from inside the car or behind a wall, of %d" % seen, bad.is_empty(), [bad.size(), bad.slice(0, 5)])
+	main.look.clear()
+
+
 ## Every place to start is on its own street, facing along it, with room to drive off and to be chased from.
 func check_areas() -> void:
 	expect("the game begins by asking where to start", menu_first, menu_first)
@@ -660,12 +822,16 @@ func check_game() -> void:
 	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
 	var from: Vector2 = car.handling.pos
 	var most := 0.0
+	var called := []
 	var until := Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < until:
 		var error := angle_difference(car.handling.heading, CarState.heading_to(car.handling.pos, main.chase.suspect.pos))
 		car.pedals = {"throttle": 1.0 if absf(error) < 1 else 0.4, "brake": 0.0, "steer": clampf(error * 2, -1, 1), "handbrake": false}
 		await process_frame
 		most = maxf(most, car.handling.pos.distance_to(from))
+		if main.get_node("Screen/Chase/Radio").visible and main.get_node("Screen/Chase/Radio").text not in called:
+			called.append(main.get_node("Screen/Chase/Radio").text)
+	expect("the radio calls it in", called.size() > 1, called)
 	expect("the player drives off, m", most > 40, most)
 	main.set_process(false)
 	main.set_physics_process(false)

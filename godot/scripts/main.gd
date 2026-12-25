@@ -20,10 +20,12 @@ var people_view: PeopleView
 var lawn: Lawn
 var trees := Trees.new()
 var lamps: Lamps
+var look := LookAround.new()
 var placed := -1 # the physics step in which the player was last put somewhere
 var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
+var radio := Radio.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -63,8 +65,11 @@ func _ready() -> void:
 	add_child(suspect_car)
 	add_child(sounds)
 	add_child(music)
+	add_child(radio) # after the music, which it quietens
+	add_child(look)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
+	car.bumped.connect(radio.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
 	hud.set_up(street, chase)
 	reset()
@@ -127,6 +132,7 @@ func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
 	yaw = heading
 	pull = 0
 	tilt = 0
+	look.clear()
 	traffic.cars.clear()
 	people.clear()
 	lawn.grow(Vector2(x, z), 1000)
@@ -157,6 +163,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M: sounds.mute()
 		KEY_T: music.next()
 		KEY_O: music.switch()
+		KEY_P: radio.switch()
 		KEY_MINUS, KEY_KP_SUBTRACT: music.turn(-1)
 		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
 		KEY_N: chase.start(car.handling)
@@ -239,6 +246,10 @@ func _process(dt: float) -> void:
 			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
 	hud.update(car.handling, time)
 	$Screen/Siren.text = sounds.siren_name()
+	radio.update(minf(dt, 0.1), chase, hud.street_at)
+	$Screen/Chase/Radio.text = radio.words
+	$Screen/Chase/Radio.visible = radio.words != ""
+	sounds.hushed = radio.talking()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
@@ -257,23 +268,36 @@ func _watch_speed(dt: float) -> void:
 		set_detail(detail + 1)
 
 
-## The browser game's chase camera (src/chaseCamera.js).
+## The browser game's chase camera (src/chaseCamera.js), which the mouse can swing round the car.
 func _follow(dt: float) -> void:
 	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
 	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
+	look.update(dt, car.handling.velocity.length())
 	# Until the next step, the smoothed place is still the one the car was moved from.
 	var at := car.position if placed == Engine.get_physics_frames() else car.get_global_transform_interpolated().origin
-	var back := Vector3(sin(yaw), 0, cos(yaw))
+	var side := yaw + look.turn
+	var back := Vector3(sin(side), 0, cos(side))
 	var distance := 6.7 + 2.6 * pull
-	# Move in closer instead of looking at the inside of a building.
+	# Move in closer instead of looking at the inside of a building. Behind a car on a high bridge is only the
+	# bridge, but houses can stand beside it.
 	var from := Vector2(at.x, at.z)
-	var hit := {} if car.handling.high else _look(from, from + Vector2(back.x, back.z) * (distance + 0.5))
+	var high := 1.5 + 0.5 * pull
+	var sunk := high * sin(look.lift) # raising the camera also brings it nearer on the map
+	var flat := cos(look.lift)
+	var hit := {} if car.handling.high and absf(look.turn) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))
 	if hit:
-		distance = maxf(1.5, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5)
+		distance = (maxf(0.3, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5) + sunk) / flat
 	# Look along the hill, up or down, instead of into it.
 	tilt += (car.handling.climb - tilt) * (1 - exp(-3 * dt))
-	camera.position = at + back * distance + Vector3(0, 2.75 + 0.5 * pull - tilt * distance * 0.8, 0)
+	var slope := tilt * cos(look.turn)
+	# The mouse raises and lowers the view round a point at the height of the car's windows.
+	var middle := at + Vector3(0, 1.25, 0)
+	var raised := Basis(Vector3(-back.z, 0, back.x), look.lift)
+	camera.position = middle + raised * (back * distance + Vector3(0, high - slope * distance * 0.8, 0))
 	var under := Terrain.surface(Vector2(camera.position.x, camera.position.z), at.y)
-	camera.position.y = maxf(camera.position.y, under + 1.1)
-	camera.look_at(at - back * 3 + Vector3(0, 1.25 + tilt * 3, 0))
+	# Close to a wall, a low view would be inside the car.
+	var away := Vector2(camera.position.x, camera.position.z).distance_to(from)
+	var over := at.y + 2.2 * clampf(4.2 - away, 0, 1)
+	camera.position.y = maxf(camera.position.y, maxf(under + 1.1, over))
+	camera.look_at(middle + raised * (back * -3 + Vector3(0, slope * 3, 0)))
 	camera.fov = 58 + 14 * pull

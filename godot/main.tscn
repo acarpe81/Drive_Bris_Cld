@@ -170,6 +170,12 @@ max_value = 1.0
 step = 0.001
 show_percentage = false
 
+[node name="Radio" type="Label" parent="Screen/Chase"]
+visible = false
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("panel")
+
 [node name="Map" type="ColorRect" parent="Screen"]
 anchor_left = 1.0
 anchor_top = 1.0
@@ -241,12 +247,13 @@ label_settings = SubResource("small")
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 24.0
-offset_top = -108.0
+offset_top = -146.0
 offset_right = 900.0
 offset_bottom = -44.0
-text = "W A S D or arrows: drive    Space: handbrake    N: start a chase    E: blue lights    R: back to the start    L: pause, or start somewhere else
-Q: siren    1 2 3 4: choose a siren    B: horn    M: mute everything
-T: next tune    O: music on or off    - and =: music volume    F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"
+text = "W A S D or arrows: drive    Space: handbrake    Hold right mouse button: look around    N: start a chase    R: back to the start
+L: pause, or start somewhere else    E: blue lights    Q: siren    1 2 3 4: choose a siren    B: horn
+P: police radio on or off    M: mute everything    T: next tune    O: music on or off    - and =: music volume
+F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"
 label_settings = SubResource("small")
 
 [node name="Credit" type="LinkButton" parent="Screen"]
