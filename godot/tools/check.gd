@@ -815,7 +815,8 @@ func check_cars() -> void:
 		expect("  and one model", car.find_children("Model*", "", false, false).size() == 1 and car.body.has_node("Marked") != unmarked and car.body.has_node("Unmarked") == unmarked, car.get_child_count())
 		var paint: Color
 		for mesh: MeshInstance3D in car.look.model.find_children("*", "MeshInstance3D", true, false):
-			if mesh.mesh.surface_get_material(0).resource_name == "body":
+			var from := mesh.mesh.surface_get_material(0)
+			if from and from.resource_name == "body":
 				paint = mesh.material_override.get_shader_parameter("colour")
 				expect("  with markings, or without", (mesh.material_override.get_shader_parameter("picture") == null) == unmarked, mesh.name)
 		expect("  in its colour", (paint.b > paint.r * 3) == unmarked, paint)
