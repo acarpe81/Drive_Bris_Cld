@@ -332,6 +332,119 @@ def flat_cap(body):
     return fuse([shell, crown, peak], 0.008, 3, HAT)
 
 
+def peaked_cap(body):
+    """A police cap: a wide flat top, a band that the shader draws chequers on, and a shiny peak."""
+    a = head_centre(body)
+    line = 0.052 # where the band starts, above the middle of the head
+    shell = _head_shell(body, lambda r: r[:, 2] > line - 0.012, 0.007)
+    top = a[2] + 0.108
+    band = ball([0, a[1] + 0.002, a[2] + line + 0.020], [0.088, 0.108, 0.026], HAT, 'head', 8, 28, 0.42)
+    crown = ball([0, a[1] + 0.008, top], [0.122, 0.138, 0.021], HAT, 'head', 8, 28, 0.8)
+    crown.v[:, 2] += 0.16 * (crown.v[:, 1] - a[1]) # it stands up at the front
+    cap = fuse([shell, band, crown], 0.0065, 3, HAT)
+    v, f = [], []
+    across = 14
+    for row, (out, down) in enumerate(((0.0, 0.0), (0.028, 0.008), (0.050, 0.022), (0.056, 0.030))):
+        for lift in (0.0025, -0.0025):
+            for i in range(across + 1):
+                t = -1 + 2 * i / across
+                angle = t * 1.05
+                far = out * math.sqrt(max(0, 1 - t * t))
+                v.append([math.sin(angle) * (0.086 + far), a[1] + 0.002 + math.cos(angle) * (0.106 + far), a[2] + line + 0.001 - down * (1 - t * t) - 0.012 * t * t + lift])
+    wide = across + 1
+    for row in range(3):
+        for i in range(across):
+            one, two = row * 2 * wide + i, (row + 1) * 2 * wide + i
+            f += [[one, one + 1, two + 1, two], [one + wide, two + wide, two + wide + 1, one + wide + 1]]
+    for i in range(across): # the thin front edge
+        one = 6 * wide + i
+        f.append([one, one + 1, one + wide + 1, one + wide])
+    v = np.array(v)
+    peak = Piece(v, f, bound_to(v, 'head'), SHOE) # as shiny as the shoes
+    return cap, peak
+
+
+def duty_belt(body, trouser_piece):
+    """Pouches, a radio and a holder for the baton, on a belt."""
+    h = body.heads
+    z = h['spine_01'][2] - 0.035
+    near = trouser_piece.v[np.abs(trouser_piece.v[:, 2] - z) < 0.03]
+    middle = (near[:, 1].max() + near[:, 1].min()) / 2
+    wide, deep = np.abs(near[:, 0]).max() + 0.012, (near[:, 1].max() - near[:, 1].min()) / 2 + 0.012
+    parts = [ring([0, middle, z], wide, deep, 0.008, 0.026, bound_source(body, 'pelvis'), BAG)]
+    for angle, size in ((25, [0.030, 0.018, 0.045]), (-15, [0.026, 0.018, 0.040]), (150, [0.034, 0.022, 0.050]), (195, [0.034, 0.022, 0.045]), (70, [0.028, 0.020, 0.055])):
+        a = math.radians(angle)
+        at = [math.cos(a) * (wide + 0.016), middle + math.sin(a) * (deep + 0.016), z - 0.010]
+        pouch = ball([0, 0, 0], size, BAG, 'pelvis', 8, 12, 0.5)
+        turned = pouch.v.copy()
+        c, s = math.cos(a - math.pi / 2), math.sin(a - math.pi / 2)
+        turned[:, 0], turned[:, 1] = pouch.v[:, 0] * c - pouch.v[:, 1] * s, pouch.v[:, 0] * s + pouch.v[:, 1] * c
+        pouch.v = turned + at
+        parts.append(pouch)
+    return fuse(parts, 0.0075, 1, BAG)
+
+
+def bound_source(body, bone):
+    """Something for weights_from() that is all one bone."""
+    v = body.v[::50]
+    return Piece(v, [], bound_to(v, bone))
+
+
+def chest_radio(body, coat_piece):
+    """A radio clipped to the left of the chest, with its aerial."""
+    z = body.heads['spine_03'][2] + 0.03
+    near = coat_piece.v[(np.abs(coat_piece.v[:, 0] + 0.085) < 0.03) & (np.abs(coat_piece.v[:, 2] - z) < 0.04)]
+    y = near[:, 1].max()
+    box = ball([-0.085, y + 0.012, z], [0.028, 0.016, 0.052], BAG, 'spine_03', 8, 12, 0.45)
+    aerial = tube([[-0.103, y + 0.014, z + 0.04], [-0.105, y + 0.012, z + 0.115]], [[0.0055, 0.0055]] * 2, BAG, 'spine_03', 6)
+    return join_one([box, aerial])
+
+
+def join_one(pieces):
+    whole = join(pieces)
+    return Piece(whole.v, whole.f, whole.w, pieces[0].part, whole.c)
+
+
+def _hand(body, side):
+    """The middle of the closed hand, the way to the knuckles, and the way to the thumb's side."""
+    wrist, knuckle = body.heads[f'hand_{side}'], body.heads[f'middle_01_{side}']
+    way = (knuckle - wrist) / np.linalg.norm(knuckle - wrist)
+    across = body.heads[f'index_01_{side}'] - body.heads[f'pinky_01_{side}']
+    across /= np.linalg.norm(across)
+    palm = np.cross(way, across)
+    if palm @ (body.heads[f'middle_03_{side}'] - knuckle) < 0:
+        palm = -palm
+    return knuckle + palm * 0.030, way, across
+
+
+def baton(body):
+    """Drawn out to its full length, in the right hand. It counts as a PHONE, which the shader can hide."""
+    at, way, across = _hand(body, 'r')
+    line = [at - across * 0.10, at + across * 0.10, at + across * 0.105, at + across * 0.27, at + across * 0.275, at + across * 0.42, at + across * 0.43, at + across * 0.45]
+    size = [0.0155, 0.0155, 0.0105, 0.0105, 0.008, 0.008, 0.012, 0.010]
+    out = tube(line, [[s, s] for s in size], PHONE, 'hand_r', 8)
+    out.c[:] = 0.1
+    return out
+
+
+def handcuffs(body):
+    """A ring round each wrist. The game shows them once they are on, and they count as a PHONE too."""
+    rings = []
+    for side in 'lr':
+        elbow, wrist = body.heads[f'lowerarm_{side}'], body.heads[f'hand_{side}']
+        way = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+        at = wrist - way * 0.012
+        a = np.cross(way, UP)
+        a /= np.linalg.norm(a)
+        b = np.cross(way, a)
+        for shift in (-0.006, 0.006):
+            points = [at + way * shift + a * math.cos(math.tau * i / 16) * 0.043 + b * math.sin(math.tau * i / 16) * 0.036 for i in range(17)]
+            rings.append(tube(points, [[0.0042, 0.0042]] * 17, PHONE, f'lowerarm_{side}', 6))
+    out = join_one(rings)
+    out.c[:] = 0.7
+    return out
+
+
 def hood_up(body):
     keep = lambda r: ~((r[:, 1] > 0.045) & (r[:, 2] < 0.06)) & (r[:, 2] > -0.13)
     out = lambda r: 0.022 + 0.02 * step(0.0, 0.1, r[:, 1]) + 0.018 * step(0, -0.1, r[:, 1])

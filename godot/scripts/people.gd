@@ -17,6 +17,8 @@ const KNOCK_SPEED := 2.2 # m/s: slower cars only push people aside
 const STAND_SHARE := 0.2
 const PAIR_SHARE := 0.22
 const PHONE_SHARE := 0.16
+const STARE := 24.0 # metres: most people this near to a spectacle stop to watch
+const STAY_BACK := 7.0 # and this near, everybody does
 const HOLDS := Walls.HOUSES | Walls.RAILS | Walls.THINGS
 
 var count := COUNT
@@ -33,6 +35,8 @@ var chance := RandomNumberGenerator.new()
 var clear_view: Callable
 var space: Callable # gives the physics space to look for walls in
 var turn := 0
+## Something to stop and look at, in the street.
+var spectacle := Vector2.INF
 
 
 func _init(street: Dictionary, the_cast: Array, view: Callable, the_space: Callable) -> void:
@@ -194,6 +198,13 @@ static func _right(heading: float) -> Vector2:
 func _think(w: Walker, player: CarState, siren: bool, wild: Array[CarState], tame: Array[CarState]) -> void:
 	if w.friend and (w.friend not in walkers or not w.friend.on_feet() or w.friend.pos.distance_squared_to(w.pos) > 64):
 		w.friend = null
+	var off := w.pos.distance_to(spectacle)
+	if off < (STAY_BACK if w.seed % 4 == 0 else STARE) and w.doing in [Walker.Doing.WALKING, Walker.Doing.STANDING, Walker.Doing.SHAKEN]:
+		w.look = CarState.heading_to(w.pos, spectacle)
+		if w.doing != Walker.Doing.SHAKEN or w.until - w.lasting < 1:
+			w.pose = "idle"
+			w.begin(Walker.Doing.SHAKEN, chance.randf_range(2.5, 5))
+		return
 	match w.doing:
 		Walker.Doing.WALKING, Walker.Doing.CROSSING:
 			if w.friend == null:

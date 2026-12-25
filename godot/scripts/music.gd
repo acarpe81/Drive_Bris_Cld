@@ -87,7 +87,7 @@ func turn(steps: int) -> void:
 
 func update(dt: float, chase: Chase) -> void:
 	words_for = maxf(0, words_for - dt)
-	var now := chase.phase == Chase.Phase.CHASING
+	var now := chase.phase == Chase.Phase.CHASING or (chase.phase == Chase.Phase.CAUGHT and chase.arresting)
 	if now and (not chasing or chase.elapsed < chased_for): # or a new chase was started during the last
 		chasing = true
 		ending.stop()

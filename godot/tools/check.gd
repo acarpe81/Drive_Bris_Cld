@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase traffic people sound music radio mouse areas game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -382,6 +382,93 @@ func check_chase() -> void:
 	expect("keeping up makes the arrest: phase, seconds, rams", times.all(func(t: Array) -> bool: return t[0] == Chase.Phase.CAUGHT), times)
 	chase.phase = Chase.Phase.WAITING
 	main.traffic.count = Traffic.COUNT
+
+
+## Both cars side by side or behind one another, on roads all over the map, and the arrest played through.
+func check_arrest() -> void:
+	var chase: Chase = main.chase
+	var arrest: Arrest = main.arrest
+	var police: PoliceCar = car
+	var theirs: SuspectCar = main.suspect_car
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 4
+	var sides := {1.0: 0, -1.0: 0}
+	var out := 0
+	var runs := []
+	var none := []
+	var clash := []
+	var most := 0.0
+	var count := 16
+	for n in count:
+		var i := chance.randi() % roads.starts.size()
+		while not roads.for_route[i] or not roads.on_loop[roads.starts[i]] or roads.nodes[roads.starts[i]].distance_to(roads.nodes[roads.ends[i]]) < 12:
+			i = chance.randi() % roads.starts.size()
+		var a := roads.starts[i]
+		var b := roads.ends[i]
+		main.put_player(roads.nodes[a].x, roads.nodes[a].y, 0.0, roads.height_at(a))
+		chase.start(car.handling)
+		main._physics_process(STEP)
+		var suspect := chase.suspect
+		suspect.place(a, b, car.handling.pos)
+		# Close behind, alongside, or slewed across the front.
+		var beside: Array = [[0.4, -5.4, 0.1], [1.9, -1.5, 0.15], [-2.0, -2.0, -0.2], [0.9, 4.6, 1.2]][n % 4]
+		var at: Vector2 = suspect.pos + CarState.facing(suspect.heading) * beside[1] + Vector2(cos(suspect.heading), -sin(suspect.heading)) * beside[0]
+		police.put_at(at.x, at.y, suspect.heading + beside[2], suspect.y)
+		suspect.speed = 6
+		chase.phase = Chase.Phase.CAUGHT
+		var seen := {}
+		var took := 0.0
+		var far := 0.0
+		while arrest.stage != Arrest.Stage.DONE and took < 60:
+			var was := arrest.stage
+			main._physics_process(STEP)
+			took += STEP
+			seen[arrest.stage] = true
+			if arrest.stage == Arrest.Stage.RUNNING and was != Arrest.Stage.RUNNING:
+				runs.append(snappedf(arrest.long - arrest.run, 0.1))
+				for s in 21:
+					var p := arrest._place_at(lerpf(arrest.run, arrest.long, s / 20.0))
+					if in_house(p):
+						clash.append(p)
+		most = maxf(most, took)
+		if not seen.has(Arrest.Stage.ARRESTING):
+			none.append(suspect.pos)
+			continue
+		sides[arrest.side] += 1
+		out += int(arrest.steps_out)
+		var room := Arrest._room(arrest.side)
+		if arrest._walled(suspect, room[0], room[1]) or in_house(suspect.pos) or in_house(car.handling.pos):
+			clash.append(suspect.pos)
+	expect("arrests that could not be shown, of %d" % count, none.size() <= 1, none)
+	expect("nobody goes through a wall for one", clash.is_empty(), clash)
+	expect("how often from the right and from the left, and with the officer getting out", sides[1.0] > sides[-1.0] and out > count / 2, [sides, out])
+	expect("metres run", runs.size() > count / 2 and runs.max() < Arrest.LONGEST_RUN + 0.2, runs)
+	expect("the longest took, in seconds", most < 35, most)
+	expect("afterwards the window is broken and the door open", not arrest._door().pane.visible and arrest._door().angle > 1, arrest._door().angle)
+	expect("and the officer is back, with the player at the wheel", not police.held and not chase.arresting and police.door.angle == 0 and police.body.find_child("vest", false, false).visible, main.hud._message())
+	# Skipped at once, and a new chase begun in the middle of one.
+	chase.start(car.handling)
+	main._physics_process(STEP)
+	expect("another chase begins with the car whole", arrest.stage == Arrest.Stage.IDLE and theirs.doors.all(func(d: CarDoor) -> bool: return d.pane.visible and d.angle == 0), arrest.stage)
+	chase.phase = Chase.Phase.CAUGHT
+	for i in int(20 / STEP):
+		main._physics_process(STEP)
+		if arrest.filming():
+			break
+	arrest.skip()
+	for i in int(1.5 / STEP):
+		main._physics_process(STEP)
+	expect("Enter skips to the end of it", arrest.stage == Arrest.Stage.DONE and not police.held and not chase.arresting, arrest.stage)
+	chase.start(car.handling)
+	chase.phase = Chase.Phase.CAUGHT
+	for i in int(20 / STEP):
+		main._physics_process(STEP)
+		if arrest.filming():
+			break
+	main.start_in(2)
+	main._physics_process(STEP)
+	expect("starting somewhere else ends it too", arrest.stage == Arrest.Stage.IDLE and not police.held and not arrest.cover.visible, arrest.stage)
+	chase.phase = Chase.Phase.WAITING
 
 
 func check_traffic() -> void:

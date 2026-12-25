@@ -13,7 +13,10 @@ instance uniform vec3 shoe = vec3(0.02);
 instance uniform vec3 bag = vec3(0.02);
 instance uniform int cloth = 0; // 0 nylon, 1 wool, 2 cotton
 instance uniform float zip = 0.0;
-instance uniform float phone = 0.0;
+instance uniform float phone = 0.0; // 1 shows what they hold: a phone, or a baton, or handcuffs
+instance uniform int kit = 0; // 1 is the police officer, 2 the suspect
+uniform sampler2D badge : source_color, filter_linear_mipmap;
+uniform bool mirrored = false; // drawn the other way round, so that words have to be turned back
 
 const int SKIN = 0;
 const int TOP = 1;
@@ -47,7 +50,32 @@ vec3 dent(vec3 normal, vec3 at, float height) {
 	return normalize(abs(size) * normal - slope);
 }
 
+// The officer's yellow vest: how much of it is here, and its colours.
+float vest(vec3 at, inout vec3 colour, inout float rough, inout vec3 light) {
+	float side = abs(at.x);
+	float worn = smoothstep(0.006, 0.0, side - mix(0.225, 0.150, smoothstep(1.26, 1.56, at.y))) * smoothstep(1.045, 1.050, at.y) * smoothstep(1.575, 1.568, at.y);
+	// Open at the neck, like a V in front.
+	worn *= smoothstep(-0.004, 0.004, side - (at.y - 1.42) * 0.55) + step(at.z, 0.0) * step(at.y, 1.54);
+	worn = clamp(worn, 0.0, 1.0);
+	vec3 yellow = vec3(0.60, 0.70, 0.03);
+	float band = max(step(abs(at.y - 1.115), 0.024), step(abs(at.y - 1.215), 0.024));
+	band = max(band, step(abs(side - 0.105), 0.022) * step(1.215, at.y));
+	vec3 fabric = mix(yellow, vec3(0.62, 0.64, 0.66), band);
+	fabric *= 1.0 - 0.75 * step(side, 0.006) * step(0.0, at.z);
+	float flip = mirrored ? -1.0 : 1.0;
+	vec2 back = vec2(0.5 + at.x * flip / 0.27, 0.5 - (at.y - 1.385) / 0.075);
+	vec2 front = vec2(0.5 - (at.x * flip - 0.088) / 0.11, 0.5 - (at.y - 1.385) / 0.030);
+	vec2 on = at.z < 0.0 ? back : front;
+	float lettered = step(0.0, on.x) * step(on.x, 1.0) * step(0.0, on.y) * step(on.y, 1.0);
+	fabric = mix(fabric, textureLod(badge, on, at.z < 0.0 ? 0.5 : 1.5).rgb, lettered);
+	colour = mix(colour, fabric, worn);
+	rough = mix(rough, mix(0.7, 0.35, band), worn);
+	light = yellow * 0.045 * worn * (1.0 - band) * (1.0 - lettered) + vec3(0.10) * band * worn * (1.0 - lettered);
+	return worn;
+}
+
 void fragment() {
+	vec3 glow = vec3(0.0);
 	vec3 shade = COLOR.rgb * COLOR.rgb;
 	// Round the body, then up it: a flat place to draw cloth on.
 	vec2 flat_at = vec2(atan(rest.x, rest.z + 0.0001) * 0.16, rest.y);
@@ -69,6 +97,9 @@ void fragment() {
 			colour = mix(colour, vec3(0.012), line);
 			bumps += zip * 0.003 * smoothstep(0.03, 0.022, abs(rest.x));
 		}
+		if (kit == 1) {
+			vest(rest, colour, rough, glow);
+		}
 	} else if (part == BOTTOM) {
 		// Worn pale at the thighs, dark and wet at the hems.
 		colour = bottom * mix(0.75, 1.15, dirt) * mix(1.0, 1.5, smoothstep(0.0, 0.14, rest.z) * smoothstep(0.45, 0.65, rest.y));
@@ -89,6 +120,16 @@ void fragment() {
 		rough = 0.95;
 		shine = 0.1;
 		bumps = sin(flat_at.x * 1500.0) * 0.0006 * near;
+		if (kit == 1) {
+			// Chequers round the band of the cap.
+			float up = (rest.y - 1.791) / 0.0135;
+			if (up > 0.0 && up < 3.0) {
+				float across = floor(atan(rest.x, rest.z - 0.055) / TAU * 44.0);
+				colour = mod(across + floor(up), 2.0) < 1.0 ? vec3(0.62) : vec3(0.008);
+			}
+			bumps = 0.0;
+			rough = 0.8;
+		}
 	} else if (part == BAG) {
 		colour = bag * mix(0.8, 1.1, dirt);
 		rough = 0.8;
@@ -97,14 +138,28 @@ void fragment() {
 	} else if (part == PHONE) {
 		colour = vec3(0.01);
 		rough = 0.15;
-		EMISSION = vec3(0.62, 0.78, 1.0) * 0.5 * step(0.5, shade.r);
-		shade = vec3(1.0);
+		if (kit == 0) {
+			glow = vec3(0.62, 0.78, 1.0) * 0.5 * step(0.5, shade.r);
+			shade = vec3(1.0);
+		} else if (kit == 2) {
+			colour = vec3(0.9);
+			METALLIC = 1.0;
+			rough = 0.25;
+		} else {
+			colour = vec3(0.6);
+			rough = 0.3;
+		}
 	} else if (part == EYE) {
 		colour = vec3(1.0);
 		rough = 0.12;
 	} else {
 		colour *= mix(0.92, 1.05, dirt);
+		if (kit == 1 && abs(rest.x) > 0.3) { // gloves
+			colour = vec3(0.012);
+			rough = 0.75;
+		}
 	}
+	EMISSION = glow;
 	ALBEDO = colour * shade;
 	ROUGHNESS = rough;
 	SPECULAR = shine;
