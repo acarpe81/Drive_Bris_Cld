@@ -26,6 +26,7 @@ var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
 var radio := Radio.new()
+var helicopter := Helicopter.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -67,6 +68,7 @@ func _ready() -> void:
 	add_child(music)
 	add_child(radio) # after the music, which it quietens
 	add_child(look)
+	add_child(helicopter)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
 	car.bumped.connect(radio.crash)
@@ -251,6 +253,8 @@ func _process(dt: float) -> void:
 	$Screen/Chase/Radio.visible = radio.words != ""
 	sounds.hushed = radio.talking()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
+	helicopter.hushed = radio.talking()
+	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, car.position)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)

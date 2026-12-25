@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -116,12 +116,24 @@ func check_driving() -> void:
 	var speed := car.handling.forward_speed()
 	expect("speed after 4 s of throttle, m/s", speed > 14 and speed < 26, speed)
 	expect("distance covered, m", car.handling.pos.distance_to(from) > 25, car.handling.pos.distance_to(from))
-	drive(4, 0, 1)
+	# From 50 mph, as the suspect flees.
+	car.handling.velocity = CarState.facing(car.handling.heading) * 22.35
+	from = car.handling.pos
+	var braked := 0.0
+	while car.handling.forward_speed() > 0.3 and braked < 5:
+		drive(STEP * 1.5, 0, 1)
+		braked += STEP
+	expect("stops from 50 mph in, seconds and m", braked < 1.6 and car.handling.pos.distance_to(from) < 18, [braked, car.handling.pos.distance_to(from)])
+	drive(3, 0, 1)
 	expect("speed after braking then reversing, m/s", car.handling.forward_speed() < 0.5, car.handling.forward_speed())
 	main.put_player(480, -73, -PI / 2)
 	drive(2, 1)
 	drive(1.2, 0.3, 0, -1)
 	expect("turning right changes the heading, degrees", rad_to_deg(car.handling.heading) < -130, rad_to_deg(car.handling.heading))
+	main.put_player(480, -73, -PI / 2)
+	car.handling.velocity = CarState.facing(car.handling.heading) * 18
+	drive(0.8, 0, 1, -0.3)
+	expect("it still steers while braking hard, degrees", rad_to_deg(car.handling.heading) < -96 and rad_to_deg(car.handling.heading) > -170, rad_to_deg(car.handling.heading))
 
 
 ## The points along the longest road of a name.
@@ -335,7 +347,7 @@ func check_chase() -> void:
 		var most := 0.0
 		var slow := 0.0
 		var ended := false
-		for i in int(40 / STEP):
+		for i in int(60 / STEP):
 			chase.update(STEP, car.handling, main.suspect_car.move)
 			if chase.phase != Chase.Phase.CHASING and not ended:
 				ended = true
@@ -805,6 +817,76 @@ func check_areas() -> void:
 	main.start_in(0)
 
 
+## Flies the helicopter through a chase with a police car that stays where it is, then one arrest and one escape.
+func check_helicopter() -> void:
+	var chase: Chase = main.chase
+	var helicopter: Helicopter = main.helicopter
+	main.put_player(main.street.start.x, main.street.start.z, main.street.start.heading)
+	main.traffic.count = 0
+	var place := func() -> Vector3: return Vector3(chase.suspect.pos.x, chase.suspect.y, chase.suspect.pos.y)
+	var fly := func(seconds: float, each := Callable()) -> void:
+		for i in int(seconds * 60):
+			for half in 2:
+				chase.update(STEP, car.handling, main.suspect_car.move)
+			helicopter.update(1.0 / 60, chase, place.call(), car.position)
+			if each:
+				each.call()
+	var flat := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+	chase.phase = Chase.Phase.WAITING
+	fly.call(1)
+	expect("no helicopter without a chase", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.visible and not helicopter.sound.playing, helicopter.doing)
+	var arrivals := []
+	var apart := []
+	var lowest := INF
+	for n in 3:
+		chase.chance.seed = n * 551 + 2
+		chase.phase = Chase.Phase.WAITING
+		fly.call(0.1)
+		chase.start(car.handling)
+		var took := 0.0
+		while took < 30 and helicopter.brightness < 1:
+			fly.call(0.1)
+			took += 0.1
+		arrivals.append(snappedf(took, 0.1))
+		fly.call(4) # the light swings onto the car
+		var tally := {"apart": 0.0, "lit": 0, "looks": 0, "low": INF}
+		fly.call(35, func() -> void:
+			chase.phase = Chase.Phase.CHASING # it does not get away
+			chase.escape = 0
+			tally.looks += 1
+			tally.lit += int(flat.call(helicopter.aim, place.call()) < Helicopter.POOL)
+			tally.apart = maxf(tally.apart, flat.call(helicopter.aim, place.call()))
+			tally.low = minf(tally.low, helicopter.position.y - Terrain.ground(Vector2(helicopter.position.x, helicopter.position.z))))
+		apart.append([snappedf(float(tally.lit) / tally.looks, 0.01), snappedf(tally.apart, 0.1)])
+		lowest = minf(lowest, tally.low)
+	expect("its light is on after, s", arrivals.max() < 12 and arrivals.min() > 3, arrivals)
+	expect("the light stays on the car: share of the time, and furthest off in m", apart.all(func(a: Array) -> bool: return a[0] > 0.97), apart)
+	expect("it stays high above the ground, m", lowest > 45, lowest)
+	expect("it can be heard", helicopter.sound.playing and helicopter.sound.volume_linear > 0.3, helicopter.sound.volume_linear)
+	chase.phase = Chase.Phase.CAUGHT
+	car.position = place.call()
+	fly.call(20)
+	expect("it circles above an arrest with its light on the car", helicopter.brightness == 1 and flat.call(helicopter.position, place.call()) < 45 and flat.call(helicopter.aim, place.call()) < 3, [flat.call(helicopter.position, place.call()), flat.call(helicopter.aim, place.call())])
+	car.position += Vector3(150, 0, 0)
+	fly.call(8)
+	expect("and leaves when the player does", helicopter.doing == Helicopter.Doing.LEAVING and helicopter.brightness == 0, helicopter.doing)
+	fly.call(30)
+	expect("until it is gone", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.sound.playing, helicopter.doing)
+	chase.start(car.handling)
+	fly.call(12)
+	chase.phase = Chase.Phase.ESCAPED
+	fly.call(3)
+	var searching := helicopter.brightness
+	fly.call(4)
+	expect("after an escape its light searches and goes out", searching == 1 and helicopter.brightness == 0, [searching, helicopter.brightness])
+	chase.start(car.handling)
+	fly.call(1)
+	expect("a new chase calls it back", helicopter.doing == Helicopter.Doing.FOLLOWING, helicopter.doing)
+	chase.phase = Chase.Phase.WAITING
+	fly.call(0.1)
+	main.traffic.count = Traffic.COUNT
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -840,6 +922,7 @@ func check_game() -> void:
 			called.append(main.get_node("Screen/Chase/Radio").text)
 	expect("the radio calls it in", called.size() > 1, called)
 	expect("the player drives off, m", most > 40, most)
+	expect("the helicopter has come", main.helicopter.visible and main.helicopter.sound.playing, main.helicopter.position.distance_to(car.position))
 	main.set_process(false)
 	main.set_physics_process(false)
 	var since := Time.get_ticks_usec()

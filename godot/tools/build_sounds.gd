@@ -24,6 +24,7 @@ func _init() -> void:
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
+	save("helicopter", helicopter())
 	save("tyres", tyres())
 	save("road", band(band(noise(3.0), 900, 0.5), 1500, 0.4))
 	save("scrape", scrape())
@@ -179,6 +180,46 @@ func engine(rpm: float) -> PackedFloat32Array:
 		var value := low[i] + 0.9 * block[i] + 0.6 * pipe[i] + (0.32 if rpm < 1200 else 0.2) * hiss[i]
 		sound[i] = tanh(value * 2.2)
 	return sound
+
+
+## A light helicopter overhead: the thump of four blades at 400 turns a minute, the wash of air that each one
+## drives down, the whine of the ten small blades inside its fin, and the hiss of its engines.
+func helicopter() -> PackedFloat32Array:
+	const SECONDS := 3.0
+	const BLADES := 80 # that pass in that time
+	var thumps := silence(SECONDS)
+	var slaps := silence(SECONDS)
+	var wash := noise(SECONDS)
+	var fin := noise(SECONDS)
+	var count := thumps.size()
+	var gap := float(count) / BLADES
+	var strength := [1.0, 0.84, 0.95, 0.78] # no two blades are quite alike, which gives the slower throb
+	var swell := silence(SECONDS)
+	for n in BLADES:
+		var start := int(n * gap + chance.randf_range(-0.01, 0.01) * gap)
+		var force: float = strength[n % 4] * chance.randf_range(0.94, 1.06)
+		var wide := int(gap * 0.3)
+		for i in wide:
+			thumps[posmod(start + i, count)] += force * sin(TAU * i / wide) * (1 - float(i) / wide)
+		for i in int(0.0022 * RATE):
+			slaps[posmod(start + i, count)] += force * sin(TAU * i / (0.0022 * RATE))
+		for i in int(gap):
+			swell[posmod(start + i, count)] += force * exp(-5.0 * i / gap) * minf(1, i / (gap * 0.06))
+	for i in count:
+		wash[i] *= swell[i] ** 1.5
+		fin[i] *= 0.6 + 0.4 * swell[i]
+	var low := band(thumps, 62, 0.8)
+	var middle := band(thumps, 170, 0.9)
+	var slap := band(slaps, 480, 0.7)
+	var air := band(wash, 650, 0.45)
+	var whine := band(band(fin, 600, 9), 600, 9)
+	var hiss := band(fin, 4200, 0.7)
+	for i in count:
+		var t := float(i) / RATE
+		var beat := 0.55 * low[i] + 1.2 * middle[i] + 1.3 * slap[i]
+		var tone := 0.02 * sin(TAU * 600 * t) + 0.007 * sin(TAU * 1200 * t + 1)
+		thumps[i] = tanh(1.6 * (beat + 1.7 * air[i] + 0.45 * whine[i] + tone * (0.6 + 0.4 * swell[i]) + 0.05 * hiss[i]))
+	return thumps
 
 
 ## Rubber sliding on a wet road: more hiss than squeal.

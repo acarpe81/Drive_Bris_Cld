@@ -17,7 +17,7 @@ const STOPPED_SPEED := 10.0 # m/s, so a badly damaged suspect counts as stopped
 const ARREST_DRAIN := 0.08 # share of the arrest bar lost each second when further away
 const SIGHT_DISTANCE := 140.0
 const CLOSE_DISTANCE := 70.0 # this close, the police can keep track of the suspect round corners
-const ESCAPE_SECONDS := 12.0 # out of sight for this long and the suspect is gone
+const ESCAPE_SECONDS := 25.0 # out of sight for this long and the suspect is gone
 const RAM_SPEED := 3.0 # slower bumps do no damage
 const RAM_DAMAGE := 0.02 # damage for each m/s of closing speed
 

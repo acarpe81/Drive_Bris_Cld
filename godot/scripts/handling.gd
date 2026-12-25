@@ -2,7 +2,7 @@ class_name Handling
 extends CarState
 ## The browser game's car handling (src/vehicle/physics.js), so that both versions drive the same.
 ## A "bicycle" model: one front and one rear tyre, each with limited grip. Distances are in metres,
-## heading 0 faces -Z and positive turns left.
+## heading 0 faces -Z and positive turns left. The brakes are stronger here than in the browser game.
 
 const MASS := 1700.0
 const YAW_INERTIA := 2200.0
@@ -14,7 +14,9 @@ const MAX_REVERSE_SPEED := 11.0
 const FRONT_GRIP := 1.3
 const REAR_GRIP := 1.43
 const TYRE_STIFFNESS := 11.0
-const BRAKE_SHARE := 0.85
+const BRAKE_SHARE := 0.85 # of the tyres' grip, which leaves some for steering
+const BRAKE_BITE := 1.4 # how much harder the brakes pull than such tyres really could
+const BRAKE_CURVE := 0.6 # below 1, a light press on a gamepad's trigger already brakes well
 const STABILITY := 5.0
 const HANDBRAKE_SIDE_GRIP := 0.45
 const DRAG := 0.6
@@ -62,22 +64,23 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 	var brake_share := 0.0
 	if brake > 0:
 		if forward > 0.3 or throttle > 0:
-			brake_share = brake
+			brake_share = brake ** BRAKE_CURVE
 		else:
 			drive = -brake * REVERSE_FORCE * clampf((MAX_REVERSE_SPEED + forward) / 2, 0, 1)
 	elif throttle > 0:
 		if forward < -0.3:
-			brake_share = throttle
+			brake_share = throttle ** BRAKE_CURVE
 		else:
 			drive = throttle * minf(MAX_DRIVE_FORCE, ENGINE_POWER / maxf(forward, 1))
 	braking = brake_share > 0
 
 	var axle_load := MASS * GRAVITY / 2
+	var bite := BRAKE_BITE if braking else 1.0
 	var coast := COAST_FORCE if drive == 0 else 0.0
 	var front := _tyre(forward, left + AXLE_DISTANCE * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,
-		drive / 2, brake_share * BRAKE_SHARE * FRONT_GRIP * axle_load + coast / 2, dt)
+		drive / 2, brake_share * BRAKE_SHARE * FRONT_GRIP * axle_load + coast / 2, bite, dt)
 	var rear := _tyre(forward, left - AXLE_DISTANCE * yaw_rate, 0.0, REAR_GRIP * axle_load, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
-		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * REAR_GRIP * axle_load + coast / 2, dt)
+		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * REAR_GRIP * axle_load + coast / 2, 1.0 if handbrake else bite, dt)
 
 	forward_accel = (front.x + rear.x - DRAG * speed * forward) / MASS
 	left_accel = (front.y + rear.y - DRAG * speed * left) / MASS
@@ -106,13 +109,14 @@ func _steer_limit(forward: float, left: float) -> float:
 	return minf(MAX_STEER, atan(cornering) + 0.06 + catching)
 
 
-## Force from one axle in the car's frame: x forwards, y to the left.
-func _tyre(along: float, across: float, angle: float, grip: float, side_grip: float, drive: float, resist: float, dt: float) -> Vector2:
+## Force from one axle in the car's frame: x forwards, y to the left. `bite` makes its brakes stronger without
+## using up more of its grip.
+func _tyre(along: float, across: float, angle: float, grip: float, side_grip: float, drive: float, resist: float, bite: float, dt: float) -> Vector2:
 	var rolling := along * cos(angle) + across * sin(angle)
 	var sliding := -along * sin(angle) + across * cos(angle)
-	var stopping := absf(rolling) * MASS / 2 / dt
+	var stopping := absf(rolling) * MASS / 2 / dt / bite
 	var lengthways := clampf(drive - signf(rolling) * minf(resist, stopping), -grip, grip)
 	var spare := sqrt(grip * grip - lengthways * lengthways) * side_grip
 	var slip := atan2(sliding, maxf(absf(rolling), 3))
 	var sideways := -spare * sin(1.4 * atan(TYRE_STIFFNESS * slip))
-	return Vector2(lengthways * cos(angle) - sideways * sin(angle), lengthways * sin(angle) + sideways * cos(angle))
+	return Vector2(lengthways * bite * cos(angle) - sideways * sin(angle), lengthways * sin(angle) + sideways * cos(angle))
