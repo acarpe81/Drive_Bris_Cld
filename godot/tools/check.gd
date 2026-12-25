@@ -667,13 +667,23 @@ func drag(x: float, y: float) -> void:
 	Input.flush_buffered_events()
 
 
+## Pushes the right stick of a gamepad to the right and downwards.
+func push(x: float, y: float) -> void:
+	for axis: Array in [[JOY_AXIS_RIGHT_X, x], [JOY_AXIS_RIGHT_Y, y]]:
+		var event := InputEventJoypadMotion.new()
+		event.axis = axis[0]
+		event.axis_value = axis[1]
+		Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
 ## Which way the camera looks: degrees to the left of the car's heading, and degrees upwards.
 func view() -> Vector2:
 	var way: Vector3 = -main.camera.global_basis.z
 	return Vector2(rad_to_deg(angle_difference(car.handling.heading, atan2(-way.x, -way.z))), rad_to_deg(asin(way.y)))
 
 
-## Looking round the car with the right mouse button held.
+## Looking round the car with the right mouse button held, and with the right stick.
 func check_mouse() -> void:
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	var after := func(seconds: float) -> void:
@@ -716,6 +726,35 @@ func check_mouse() -> void:
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	after.call(0.1)
 	expect("starting again looks straight ahead", main.look.turn == 0 and main.look.lift == 0, view())
+	push(0.15, -0.1)
+	after.call(2)
+	expect("a stick that does not rest quite in the middle changes nothing", main.look.turn == 0 and main.look.lift == 0, view())
+	push(1, 0)
+	after.call(0.5)
+	expect("the right stick pushed right looks right", view().x < -60 and view().x > -100, view())
+	push(0, -1)
+	after.call(1)
+	expect("pushed up it looks up", view().y > 5, view())
+	push(0, 1)
+	after.call(2)
+	expect("pushed down it looks down", view().y < -45, view())
+	push(0.6, 0)
+	kept = view()
+	after.call(0.5)
+	expect("a smaller push turns more slowly", absf(angle_difference(deg_to_rad(kept.x), deg_to_rad(view().x))) < deg_to_rad(30), view())
+	push(0, 0)
+	kept = view()
+	after.call(3)
+	expect("let go, the view stays in a car that stands still", view().is_equal_approx(kept), view())
+	car.handling.velocity = CarState.facing(car.handling.heading) * 10
+	push(-1, 0)
+	after.call(0.5)
+	push(0, 0)
+	kept = Vector2(main.look.turn, main.look.lift)
+	after.call(0.8)
+	var waited := kept == Vector2(main.look.turn, main.look.lift) and absf(kept.x) > 0.2
+	after.call(4)
+	expect("in a moving car it waits and then swings back", waited and absf(view().x) < 1 and absf(main.look.lift) < 0.01, [kept, view()])
 	# At every angle, in the middle of every street with a name.
 	var bad := []
 	var seen := 0
