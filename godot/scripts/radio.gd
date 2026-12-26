@@ -1,7 +1,8 @@
 class_name Radio
 extends Node
 ## The police radio. Control and the other officers talk about their own small jobs, and in a chase the player's
-## officer says where the suspect is going, street by street. When the player has lost it,
+## officer says where the suspect is going, street by street. Control knows who the suspect is and what they did, and
+## more about them comes out as the chase goes on. When the player has lost it,
 ## the helicopter's crew do. The voices are made by tools/radio.
 
 const FOLDER := "res://radio/"
@@ -18,6 +19,7 @@ const GUIDE_EVERY := 5.0 # seconds between its crew saying where a car is that t
 const ON_STREET_FOR := 0.4 # before its name is given out, so that crossing a street does not count
 const LOOK_EVERY := 0.2 # seconds between looking up the street
 const BETWEEN_RAMS := 9.0
+const TELL_AT := [24.0, 44.0] # seconds into a chase that there is something more to say about the suspect
 const FILL_AFTER := 7.0 # seconds of quiet in a chase
 const TURN := 0.7 # radians that make it "left" or "right"
 const HARD_CRASH := 9.0 # m/s
@@ -34,6 +36,9 @@ var gap := 0.0
 var quiet_for := 0.0 # seconds since anybody spoke
 var next_talk := FIRST_TALK
 var talks: Array = [] # still to come, in a new order each time round
+var stories: Array = [] # and so are these, of who the suspect is
+var story: Dictionary # the one for this chase
+var told := 0 # how much more has been said about the suspect
 var latest := {} # which way of saying each event was used last
 var since_crash := BETWEEN_CRASHES
 
@@ -107,9 +112,9 @@ func update(dt: float, chase: Chase, street_at: Callable) -> void:
 		pass # nothing is said until the handcuffs are on
 	elif chase.phase != phase:
 		if chase.phase == Chase.Phase.CAUGHT:
-			report("caught", true)
+			_end("caught")
 		elif chase.phase == Chase.Phase.ESCAPED:
-			report("escaped", true)
+			_end("escaped")
 		next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
 	if not (chase.phase == Chase.Phase.CAUGHT and chase.arresting):
 		phase = chase.phase
@@ -154,6 +159,8 @@ func say(clips: Array, at_once := false) -> void:
 	if at_once:
 		queue.clear()
 		player.stop()
+	if queue:
+		queue.append(GAP)
 	var speaker := ""
 	for number: float in clips: # as JSON gives them
 		var clip := int(number)
@@ -201,7 +208,23 @@ func _begin(chase: Chase) -> void:
 	street = ""
 	now_on = ""
 	heading = chase.suspect.heading
+	told = 0
+	var before := story
+	if stories.is_empty():
+		stories = book.stories.duplicate()
+		stories.shuffle()
+	story = stories.pop_back()
+	if story == before: # the last of one round and the first of the next
+		story = stories.pop_back()
+		stories.append(before)
 	report("start", true)
+	say(story.who)
+
+
+func _end(event: String) -> void:
+	report(event, true)
+	if story:
+		say(story[event])
 
 
 func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
@@ -248,6 +271,9 @@ func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
 	elif suspect.damage > 0.5 and not slowing:
 		slowing = true
 		report("slowing")
+	elif told < story.more.size() and elapsed > TELL_AT[told]:
+		say(story.more[told])
+		told += 1
 	elif here != street and now_on_for > ON_STREET_FOR and book.streets.four_seven.has(here):
 		var turned := angle_difference(heading, suspect.heading)
 		var clips := [book.streets.four_seven[here]]
