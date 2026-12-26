@@ -82,7 +82,10 @@ func set_up(street: Dictionary) -> void:
 		card.button_group = group
 		card.focus_mode = Control.FOCUS_NONE # the arrows up and down stay with the areas
 		card.add_theme_font_size_override("font_size", 16)
-		card.clip_text = true
+		if Deck.here():
+			card.autowrap_mode = TextServer.AUTOWRAP_WORD
+		else:
+			card.clip_text = true
 		for look: String in ["normal", "hover", "pressed", "hover_pressed"]:
 			card.add_theme_stylebox_override(look, chosen_card if look.ends_with("pressed") else plain_card)
 		card.pressed.connect(choose_car.bind(i))

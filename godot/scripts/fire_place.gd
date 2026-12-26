@@ -68,6 +68,8 @@ static func _car_at(main: Node3D, routes: Routes, id: int, chance: RandomNumberG
 	it.car.mass = it.car.kind.mass
 	it.car.pos = it.stop + left * 1.9
 	it.car.heading = it.stop_heading + chance.randf_range(-0.25, 0.25)
+	if not _has_room(main, it.stop, it.car):
+		return null
 	Terrain.settle(it.car)
 	it.out = -left
 	it.middle = Vector3(it.car.pos.x, it.car.y + 0.9, it.car.pos.y)
@@ -83,6 +85,18 @@ static func _car_at(main: Node3D, routes: Routes, id: int, chance: RandomNumberG
 		seat.size = place[2]
 		it.seats.append(seat)
 	return it
+
+
+## Whether a car stands clear of walls, railings and lamp posts, and can be seen from the street.
+static func _has_room(main: Node3D, from: Vector2, it: TrafficCar) -> bool:
+	var ahead := CarState.facing(it.heading) * (it.half + 0.4)
+	var side := Vector2(-ahead.y, ahead.x).normalized() * (it.wide + 0.4)
+	var corners := [it.pos + ahead + side, it.pos + ahead - side, it.pos - ahead - side, it.pos - ahead + side]
+	for i in 4:
+		for line: Array in [[from, corners[i]], [corners[i], corners[(i + 1) % 4]], [it.pos, corners[i]]]:
+			if not main._look(line[0], line[1], Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS).is_empty():
+				return false
+	return true
 
 
 static func _house_at(main: Node3D, routes: Routes, id: int, chance: RandomNumberGenerator) -> FirePlace:
