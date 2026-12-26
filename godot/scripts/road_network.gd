@@ -10,6 +10,7 @@ var starts := PackedInt32Array() # each straight goes from starts[i] to ends[i]
 var ends := PackedInt32Array()
 var widths := PackedFloat32Array()
 var for_route: Array[bool] = []
+var oneway: Array[bool] = [] # only from starts[i] to ends[i]
 ## Whether a node can always be driven through, because it is not on a dead end.
 var on_loop: Array[bool] = []
 
@@ -32,6 +33,7 @@ func _init(street: Dictionary) -> void:
 			ends.append(b)
 			widths.append(road.width)
 			for_route.append(road.cars != "none" and road.class != "service")
+			oneway.append(road.oneway)
 			a = b
 	links.resize(nodes.size())
 	for i in starts.size():

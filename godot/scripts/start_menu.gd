@@ -1,6 +1,6 @@
 class_name StartMenu
 extends CanvasLayer
-## Asks the player where to start and in which car. The game stands still behind it. Works by mouse, keys or gamepad.
+## Asks the player where to start and which game to play. The game stands still behind it. Works by mouse, keys or gamepad.
 
 signal chosen(area: int)
 signal closed
@@ -9,15 +9,18 @@ signal test_asked
 
 const PIN := Color(0.31, 0.55, 1)
 const GETAWAY := 2 # in CARS
+## The games there are. `script` is that of a GameMode; the police games, which came first, have none.
 const CARS := [
-	{"name": "Marked XC60", "picture": "marked"},
-	{"name": "Unmarked XC60", "picture": "unmarked"},
-	{"name": "Getaway driver", "picture": "getaway"},
+	{"name": "Marked XC60", "picture": "res://police_car/marked.jpg", "about": "Police: chase the suspect and make the arrest."},
+	{"name": "Unmarked XC60", "picture": "res://police_car/unmarked.jpg", "about": "Police, in plain midnight blue with hidden lights."},
+	{"name": "Getaway driver", "picture": "res://police_car/getaway.jpg", "about": "Lose the police before they box you in."},
+	{"name": "Ambulance", "picture": "res://ambulance/ambulance.jpg", "script": "res://scripts/ambulance_game.gd",
+		"about": "Rush to people who are hurt or ill, and race them to the BRI or Southmead Hospital."},
 ]
 # A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
 const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]
 const BACK_BUTTONS := [JOY_BUTTON_B, JOY_BUTTON_BACK]
-const CONTROLLER := "Controller: up and down for where to start, left and right for the car, A or X to go."
+const CONTROLLER := "Controller: up and down for where to start, left and right for the game, A or X to go."
 const REACH := 26.0 # how near to a pin on the map the mouse has to be
 
 var pins: Array[Vector2] = [] # as shares of the map's width and height
@@ -35,6 +38,7 @@ var cards: Array[Button] = []
 @onready var list: VBoxContainer = $Page/Columns/Left/List
 @onready var picture: TextureRect = $Page/Columns/Middle/Picture
 @onready var about: Label = $Page/Columns/Middle/About
+@onready var job: Label = $Page/Columns/Middle/Job
 @onready var cars: HBoxContainer = $Page/Columns/Middle/Cars
 @onready var map: TextureRect = $Page/Columns/Map
 @onready var marks: Control = $Page/Columns/Map/Marks
@@ -46,6 +50,10 @@ func set_up(street: Dictionary) -> void:
 		_fit_small_screen()
 	var b: Dictionary = street.bounds
 	$Page/Credit.text = street.attribution.text
+	# As large as fits, in the shape of the city.
+	var room := map.custom_minimum_size
+	var shape := Vector2(b.maxX - b.minX, b.maxZ - b.minZ)
+	map.custom_minimum_size = shape * minf(room.x / shape.x, room.y / shape.y)
 	for i in Areas.ALL.size():
 		var at: Vector2 = Areas.spot(street, i).at
 		pins.append(Vector2((at.x - b.minX) / (b.maxX - b.minX), (at.y - b.minZ) / (b.maxZ - b.minZ)))
@@ -62,7 +70,7 @@ func set_up(street: Dictionary) -> void:
 	for i in CARS.size():
 		var card := Button.new()
 		card.text = CARS[i].name
-		card.icon = load("res://police_car/%s.jpg" % CARS[i].picture)
+		card.icon = load(CARS[i].picture)
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
@@ -71,7 +79,8 @@ func set_up(street: Dictionary) -> void:
 		card.toggle_mode = true
 		card.button_group = group
 		card.focus_mode = Control.FOCUS_NONE # the arrows up and down stay with the areas
-		card.add_theme_font_size_override("font_size", 18)
+		card.add_theme_font_size_override("font_size", 16)
+		card.clip_text = true
 		for look: String in ["normal", "hover", "pressed", "hover_pressed"]:
 			card.add_theme_stylebox_override(look, chosen_card if look.ends_with("pressed") else plain_card)
 		card.pressed.connect(choose_car.bind(i))
@@ -93,7 +102,7 @@ func _fit_small_screen() -> void:
 	$Page/Gap.custom_minimum_size.y = 0
 	$Page/Columns.add_theme_constant_override("separation", 20)
 	$Page/Columns/Left.custom_minimum_size.x = 262
-	picture.custom_minimum_size.y = 262
+	picture.custom_minimum_size.y = 222
 	map.custom_minimum_size = Vector2(420, 398)
 
 
@@ -107,7 +116,7 @@ func open(at: int, in_car: int, closable: bool) -> void:
 
 
 func _show_hint() -> void:
-	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the car.    Esc: " + ("back to the game" if can_close else "quit")
+	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the game.    Esc: " + ("back to the game" if can_close else "quit")
 	if Input.get_connected_joypads():
 		hint.text = CONTROLLER + ("    B: back to the game" if can_close else "") + "\n" + hint.text
 	if Deck.here():
@@ -121,10 +130,11 @@ func show_detail(level: String) -> void:
 	_show_hint()
 
 
-## Which car to start in, once an area is chosen.
+## Which game to play, once an area is chosen.
 func choose_car(i: int) -> void:
 	car = i
 	cards[i].button_pressed = true
+	job.text = CARS[i].about
 
 
 func choose(i: int) -> void:

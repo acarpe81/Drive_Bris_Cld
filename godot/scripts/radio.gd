@@ -103,7 +103,7 @@ func talking() -> bool:
 ## `street_at` gives the name of the street at a place.
 func update(dt: float, chase: Chase, street_at: Callable) -> void:
 	since_crash += dt
-	_speak(dt)
+	speak(dt)
 	var started := chase.phase == Chase.Phase.CHASING and (phase != Chase.Phase.CHASING or chase.elapsed < elapsed)
 	elapsed = chase.elapsed
 	if started:
@@ -174,7 +174,16 @@ func say(clips: Array, at_once := false) -> void:
 	queue.append(int(book.close))
 
 
-func _speak(dt: float) -> void:
+## Stops whoever is speaking, and forgets what was going on.
+func silence() -> void:
+	queue.clear()
+	player.stop()
+	words = ""
+	phase = Chase.Phase.WAITING
+
+
+## Plays what is waiting to be said. `update` does this too.
+func speak(dt: float) -> void:
 	if player.playing:
 		quiet_for = 0
 		return

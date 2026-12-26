@@ -1462,7 +1462,7 @@ func check_getaway() -> void:
 	press(KEY_L)
 	await process_frame
 	await process_frame
-	for i in 3: # once more than there are cars to pass
+	for i in StartMenu.GETAWAY - main.menu.car:
 		press(KEY_RIGHT)
 		await process_frame
 	expect("the arrows reach the third choice", main.menu.car == StartMenu.GETAWAY and main.menu.cards[2].button_pressed, main.menu.car)

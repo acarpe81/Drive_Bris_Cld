@@ -91,7 +91,7 @@ text = "Drive Bristol"
 label_settings = SubResource("title")
 
 [node name="Question" type="Label" parent="Page"]
-text = "Where do you want to start, and in which car?"
+text = "Where do you want to start, and what do you want to do?"
 label_settings = SubResource("words")
 
 [node name="Gap" type="Control" parent="Page"]
@@ -112,12 +112,16 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 14
 
 [node name="Picture" type="TextureRect" parent="Page/Columns/Middle"]
-custom_minimum_size = Vector2(0, 319)
+custom_minimum_size = Vector2(0, 278)
 expand_mode = 1
 stretch_mode = 6
 
 [node name="About" type="Label" parent="Page/Columns/Middle"]
 custom_minimum_size = Vector2(0, 60)
+label_settings = SubResource("words")
+autowrap_mode = 2
+
+[node name="Job" type="Label" parent="Page/Columns/Middle"]
 label_settings = SubResource("words")
 autowrap_mode = 2
 
