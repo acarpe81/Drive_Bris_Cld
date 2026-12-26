@@ -286,7 +286,7 @@ func _watch_speed(dt: float) -> void:
 		set_detail(detail + 1)
 
 
-## The browser game's chase camera (src/chaseCamera.js), which the mouse can swing round the car.
+## The browser game's chase camera (src/chaseCamera.js), which look_around.gd can swing round the car.
 func _follow(dt: float) -> void:
 	hud.filming = arrest.filming()
 	if arrest.filming():
@@ -299,26 +299,28 @@ func _follow(dt: float) -> void:
 	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
 	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
 	look.update(dt, car.handling.velocity.length())
+	var turn := PI if look.behind else look.turn
+	var lift := 0.0 if look.behind else look.lift
 	# Until the next step, the smoothed place is still the one the car was moved from.
 	var at := car.position if placed == Engine.get_physics_frames() else car.get_global_transform_interpolated().origin
-	var side := yaw + look.turn
+	var side := yaw + turn
 	var back := Vector3(sin(side), 0, cos(side))
 	var distance := 6.7 + 2.6 * pull
-	# Move in closer instead of looking at the inside of a building. Behind a car on a high bridge is only the
-	# bridge, but houses can stand beside it.
+	# Move in closer instead of looking at the inside of a building. Behind and ahead of a car on a high bridge
+	# is only the bridge, but houses can stand beside it.
 	var from := Vector2(at.x, at.z)
 	var high := 1.5 + 0.5 * pull
-	var sunk := high * sin(look.lift) # raising the camera also brings it nearer on the map
-	var flat := cos(look.lift)
-	var hit := {} if car.handling.high and absf(look.turn) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))
+	var sunk := high * sin(lift) # raising the camera also brings it nearer on the map
+	var flat := cos(lift)
+	var hit := {} if car.handling.high and absf(sin(turn)) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))
 	if hit:
 		distance = (maxf(0.3, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5) + sunk) / flat
 	# Look along the hill, up or down, instead of into it.
 	tilt += (car.handling.climb - tilt) * (1 - exp(-3 * dt))
-	var slope := tilt * cos(look.turn)
+	var slope := tilt * cos(turn)
 	# The mouse raises and lowers the view round a point at the height of the car's windows.
 	var middle := at + Vector3(0, 1.25, 0)
-	var raised := Basis(Vector3(-back.z, 0, back.x), look.lift)
+	var raised := Basis(Vector3(-back.z, 0, back.x), lift)
 	camera.position = middle + raised * (back * distance + Vector3(0, high - slope * distance * 0.8, 0))
 	var under := Terrain.surface(Vector2(camera.position.x, camera.position.z), at.y)
 	# Close to a wall, a low view would be inside the car.
