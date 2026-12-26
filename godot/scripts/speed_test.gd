@@ -6,7 +6,7 @@ extends CanvasLayer
 signal done
 
 const PLACES := [1, 8] # in Areas.ALL: the busiest streets, and terraces with gardens and parked cars
-const SETTLE := 2.0 # seconds before counting, while things load and the light settles
+const SETTLE := 3.0 # seconds before counting, while things load and the light settles
 const LOOK := 4.0 # seconds of counting, in which the view goes once round the car
 const SMOOTH := 40.0 # frames a second
 
@@ -44,6 +44,11 @@ func _init(of: Node3D) -> void:
 	hide()
 
 
+## How long it takes.
+static func seconds() -> int:
+	return roundi(Graphics.levels().size() * PLACES.size() * (SETTLE + LOOK))
+
+
 func start() -> void:
 	before = {"area": main.area, "getaway": main.chase.getaway, "sync": DisplayServer.window_get_vsync_mode()}
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # or no level could be faster than the screen
@@ -55,6 +60,7 @@ func start() -> void:
 	rows.clear()
 	level = 0
 	running = true
+	last = Time.get_ticks_usec()
 	show()
 	_begin_level()
 
@@ -83,7 +89,7 @@ func _process(dt: float) -> void:
 	var now := Time.get_ticks_usec()
 	var took := (now - last) / 1000.0
 	last = now
-	since += dt
+	since += maxf(dt, took / 1000) # Godot counts a very slow frame as a shorter one
 	if since < SETTLE:
 		return
 	main.look.turn = wrapf((since - SETTLE) / LOOK * TAU, -PI, PI)

@@ -223,12 +223,17 @@ func first_detail() -> int:
 
 func set_detail(level: int) -> void:
 	detail = level
-	var d := Graphics.apply(level, get_viewport(), environment)
+	var d := Graphics.apply(level, get_viewport(), environment, $Sun)
 	people.count = d.people
 	traffic.count = d.cars
 	lamps.see(d.lamp_light, d.lamp_shadows)
 	trees.near = d.trees
 	lawn.see(d.lawn)
+	CarLook.plain = d.plain_cars
+	car.throw_shadow()
+	suspect_car.throw_shadow()
+	for unit in pursuit.units:
+		unit.car.throw_shadow()
 	settling = 2.0
 	slow_for = 0.0
 

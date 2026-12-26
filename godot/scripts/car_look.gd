@@ -22,6 +22,8 @@ var pitch := 0.0
 var crumple: Crumple
 var fixed: Array[Array] = [] # parts that move whole when the car is dented: the part, the place on the car it goes along with, and how far it has moved
 var steam: GPUParticles3D
+static var plain := false # whether cars throw the shadows of boxes; see `throw_shadow`
+var boxes: Array[MeshInstance3D] = []
 
 
 ## A plain material that dents with the car. It takes the brightness of a lamp under the same name as Godot's own
@@ -313,3 +315,33 @@ static func spray(track: float, axle: float) -> GPUParticles3D:
 	made.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	made.visibility_aabb = AABB(Vector3(-15, -2, -15), Vector3(30, 8, 40))
 	return made
+
+
+## Lets two plain boxes throw the car's shadow in place of its hundreds of thousands of triangles, which every light
+## near it would draw again, or goes back, as `plain` says. They fit inside a car of this half length, half width and height.
+func throw_shadow(long: float, wide: float, high: float) -> void:
+	if plain == (not boxes.is_empty()):
+		return
+	for box in boxes:
+		box.free()
+	boxes.clear()
+	for part: GeometryInstance3D in model.find_children("*", "GeometryInstance3D", true, false):
+		if plain and part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			part.set_meta("cast", true)
+		elif not plain and part.has_meta("cast"):
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			part.remove_meta("cast")
+	if not plain:
+		return
+	# Size and middle: up to the windows, and the cabin above.
+	for shape: Array in [[Vector3(wide * 1.86, high * 0.36, long * 1.9), Vector3(0, high * 0.36, 0)],
+			[Vector3(wide * 1.5, high * 0.4, long * 1.1), Vector3(0, high * 0.7, long * 0.15)]]:
+		var box := MeshInstance3D.new()
+		box.mesh = BoxMesh.new()
+		box.mesh.size = shape[0]
+		box.position = shape[1]
+		box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		box.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		body.add_child(box)
+		boxes.append(box)

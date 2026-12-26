@@ -113,7 +113,7 @@ func _show_hint() -> void:
 	if Deck.here():
 		hint.text = CONTROLLER + ("    B: back" if can_close else "")
 	var change := "%s and %s" % [Pad.shoulder("L"), Pad.shoulder("R")]
-	hint.text += "\nGraphics: %s.    %s: change    %s: speed test, about %d seconds" % [detail, change if Pad.used else "G", Pad.name_of("V", "Y"), Graphics.levels().size() * 12]
+	hint.text += "\nGraphics: %s.    %s: change    %s: speed test, about %d seconds" % [detail, change if Pad.used else "G", Pad.name_of("V", "Y"), SpeedTest.seconds()]
 
 
 func show_detail(level: String) -> void:

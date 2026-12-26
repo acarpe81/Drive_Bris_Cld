@@ -84,7 +84,12 @@ func use_car(without_markings: bool) -> void:
 	look.model.add_child(CarLook.ground_shade(Vector2(0.93, 2.33), TRACK, AXLE))
 	door = CarDoor.new(body, 1, DOOR, [], HINGE, 0.965, DOOR_PARTS)
 	look.dent_doors()
+	throw_shadow()
 	_add_lights()
+
+
+func throw_shadow() -> void:
+	look.throw_shadow(LONG, WIDE, 1.65)
 
 
 ## Whether the officer can be seen at the wheel.
@@ -299,6 +304,7 @@ func flash(time: float) -> void:
 		beams[side].light_energy = BEAM * (1.8 if mine and unmarked else 1.0) * (1.0 - smoothstep(0.1, 0.2, crumple.corners[side]))
 		# Hidden lamps throw less light on the street than a light bar, but at both ends at once.
 		var glow := 5.0 if unmarked else 9.0
+		beacons[side].visible = lights_on # even a dark lamp draws its shadows, six times over
 		beacons[side].light_energy = glow * sin(PI * half) if mine or (lights_on and unmarked) else 0.0
 	_shine("sign", 11.0 if lights_on else 0.0)
 	_shine("brake", 6.0 if handling.braking else 0.0)

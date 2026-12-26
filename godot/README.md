@@ -34,7 +34,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 
 | Path | Holds |
 | --- | --- |
-| `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
+| `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, and the order things happen in |
 | `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad. Clicking that stick, or C, looks behind |
 | `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, the forces of a crash, and the driving physics |
@@ -49,6 +49,8 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/terrain.gd` | How high the ground and the bridges are. Everything moves on a flat plan and asks this for its height |
 | `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
+| `scripts/graphics.gd`, `speed_test.gd`, `deck.gd` | Graphics levels, the test that chooses one, and whether this is a Steam Deck |
+| `scripts/pad.gd` | All gamepads read as one, and the names of their buttons |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter, which joins a chase after about a minute: its flying, searchlight and sound, and its shape |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
@@ -93,6 +95,22 @@ police car's handling, but is lighter, so a ram moves it further.
 
 The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
 `tools/shot.gd` and its `getaway`, `tail` and `by`.
+
+## Steam Deck
+
+On a Deck (`scripts/deck.gd` says how the game knows) the words are larger, name the Deck's buttons, and there are graphics
+levels of its own in `scripts/graphics.gd`. L1 and R1 on the start screen change the level. A gamepad's buttons are always read
+through `Pad`, because the Deck's own controls take a number too. `SteamDeck=1` in the environment tries all this on another computer.
+
+```sh
+godot/tools/deck/pack.sh # makes build/DriveBristol-SteamDeck.tar.gz
+```
+
+That download has the Linux and the Windows version, which share one file with the city. Y on the start screen, or V, runs a
+speed test (`scripts/speed_test.gd`), to compare the two and to choose a level. `tools/deck/READ-ME.txt` tells the player how to install it.
+
+What costs most is drawing shapes again for shadows. The police car has some 280,000 triangles that cast them, and each blue light
+draws them six times, so on the Deck the detailed cars cast the shadows of plain boxes (`CarLook.throw_shadow`).
 
 ## The people
 
