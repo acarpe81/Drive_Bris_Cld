@@ -140,9 +140,8 @@ def light_bar(middle):
         middle("trim", block((0.045, 0.012, 0.075), (foot, y - 0.050, s), 0.004), block((0.030, y - 0.05 - rail + 0.02, 0.055), (foot + side * 0.004, (y - 0.05 + rail) / 2, s), 0.005), block((0.050, 0.014, 0.070), (side * 0.602, rail - 0.006, s), 0.005))
 
 
-def corner_lamps(add):
-    """Smaller flashing lamps on the grille, wings, plate and tail. `add(name, patch)` puts each on both
-    sides; names ending in _0 and _1 take turns."""
+def _bar(add, case="led_case"):
+    """Makes a function that adds a row of LEDs in a case."""
 
     def bar(name, at, out, size, along=(1, 0, 0), lens=3, stand=0.004):
         out = np.array(out, float) / np.linalg.norm(out)
@@ -152,12 +151,18 @@ def corner_lamps(add):
         up = np.cross(out, along)
         turn = lambda p: Patch(p.v @ np.array([along, up, out]) + at, p.f if np.linalg.det(np.array([along, up, out])) > 0 else p.f[:, ::-1], p.n @ np.array([along, up, out]))
         w, h = size
-        case = turn(block((w + 0.010, h + 0.010, 0.012), (0, 0, stand), 0.004))
-        add("trim", case)
-        add("led_case", turn(block((w, h, 0.004), (0, 0, stand + 0.0065), 0.0015)))
+        add("trim", turn(block((w + 0.010, h + 0.010, 0.012), (0, 0, stand), 0.004)))
+        add(case, turn(block((w, h, 0.004), (0, 0, stand + 0.0065), 0.0015)))
         for k in range(lens):
             add(name, turn(ball((w / lens * 0.78, h * 0.72, 0.007), ((k - (lens - 1) / 2) * w / lens, 0, stand + 0.0085), detail=(8, 12))))
 
+    return bar
+
+
+def corner_lamps(add):
+    """Smaller flashing lamps on the grille, wings, plate and tail. `add(name, patch)` puts each on both
+    sides; the two sides take turns."""
+    bar = _bar(add)
     # Two upright bars behind the grille on each side, as on the real car.
     for x, name in ((0.400, "strobe"), (0.310, "head")):
         at = on_nose(x, 0.765) + [0, 0, -0.004]
@@ -176,9 +181,60 @@ def corner_lamps(add):
         bar(name, at - n * 0.040, n, (0.115, 0.022), lens=6)
 
 
-def plates(middle):
-    for end, at in ((1, on_nose(0.2, 0.536) + [-0.2, 0, 0.010]), (-1, on_tail(0.2, 0.845) + [-0.2, 0, -0.006])):
-        middle("trim", block((0.545, 0.132, 0.026), at + [0, 0, -0.006 * end], 0.008))
+def hidden_lamps(add, tail):
+    """The unmarked car's lamps, all behind something: the grille, the vents, the windows and the lamps that
+    every car has. `tail` is the red cover of a tail lamp. `add` is as for `corner_lamps`."""
+    bar = _bar(add, case="trim")
+    ahead = (0, 0.02, 1)
+    for y in (0.805, 0.700):  # between the upright bars, which are 31 mm apart
+        bar("covert", on_nose(0.279, y) + [0, 0, -0.032], ahead, (0.217, 0.036), lens=7)
+    bar("covert", on_nose(0.300, 0.416) + [0, 0, -0.045], ahead, (0.150, 0.022), lens=6)
+    bar("covert", on_nose(0.765, 0.622) + [-0.010, 0, -0.030], (0.55, 0, 1), (0.085, 0.022), lens=4)  # in the vent, for junctions
+    at = on_top(0.400, 0.375)  # inside the windscreen, under the sun visors
+    bar("visor", at + [0, -0.030, -0.020], ahead, (0.340, 0.034), lens=12)
+    at = on_side(-1.480, 1.478)  # inside the last side window
+    n = shape.normals(at[None])[0]
+    bar("covert", at - n * 0.030, n, (0.170, 0.030), along=(0, 0, 1), lens=7)
+    for x, name in ((0.430, "visor"), (0.215, "rear")):  # inside, at the top of the back window
+        at = on_tail(x, 1.440)
+        n = shape.normals(at[None])[0]
+        bar(name, at - n * 0.030, n, (0.190, 0.038), lens=8)
+    bar("covert", on_tail(0.318, 0.845) + [0, 0, 0.002], (0, 0, -1), (0.020, 0.090), lens=1)  # beside the number plate
+    add("cluster", tail.pushed(0.0008))
+    for x, y in ((0.665, 0.902), (0.725, 0.910)):  # the main beams, over the ones that stay dark
+        at = on_nose(x, y)
+        out = shape.normals(at[None])[0] * [0.45, 0.2, 1]
+        out /= np.linalg.norm(out)
+        add("main", ball([0.0252] * 3, at - out * 0.0455))
+
+
+DOTS = {"P": "11110 10001 10001 11110 10000 10000 10000", "O": "01110 10001 10001 10001 10001 10001 01110", "L": "10000 10000 10000 10000 10000 10000 11111",
+        "I": "01110 00100 00100 00100 00100 00100 01110", "C": "01110 10001 10000 10000 10000 10001 01110", "E": "11111 10000 10000 11110 10000 10000 11111"}
+
+
+def matrix_sign(middle, words="POLICE", gap=0.0135):
+    """A row of letters in red LEDs inside the back window, read from behind."""
+    at = on_tail(0, 1.330) + [0, -0.062, 0.030]
+    middle("trim", block((len(words) * 6 * gap + 0.03, 9 * gap, 0.030), at, 0.005))
+    v, f = [], []
+    for i, letter in enumerate(words):
+        for row, bits in enumerate(DOTS[letter].split()):
+            for column, on in enumerate(bits):
+                if on == "1":
+                    x, y = (i * 6 + column - (len(words) * 6 - 2) / 2) * gap, (3 - row) * gap
+                    k = len(v)
+                    v += [at + [x + a * gap * 0.40, y + b * gap * 0.40, -0.0158] for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))]
+                    f += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+    p = Patch(v, f)
+    middle("sign", p if p.n[0, 2] < 0 else p.reversed())
+
+
+PLATES = ((1, on_nose(0.2, 0.536) + [-0.2, 0, 0.010]), (-1, on_tail(0.2, 0.845) + [-0.2, 0, -0.006]))
+
+
+def plates(middle, name):
+    """The number plates, as `name`_front and `name`_rear."""
+    for end, at in PLATES:
         z = at[2] + 0.0085 * end
         # Pictures are laid out left to right as you read them, facing the plate.
         w, h = 0.260, 0.0555
@@ -188,7 +244,12 @@ def plates(middle):
         p = Patch(v, f, None, np.array([(0, 1), (1, 1), (1, 0), (0, 0)], float))
         if p.n[0, 2] * end < 0:
             p = Patch(v, f[:, ::-1], None, p.uv)
-        middle("plate_front" if end > 0 else "plate_rear", p)
+        middle(name + ("_front" if end > 0 else "_rear"), p)
+
+
+def plate_holders(middle):
+    for end, at in PLATES:
+        middle("trim", block((0.545, 0.132, 0.026), at + [0, 0, -0.006 * end], 0.008))
     for x in (-0.12, 0.12):
         middle("bowl", block((0.05, 0.012, 0.02), on_tail(0.12, 0.945) * [np.sign(x), 1, 1] + [0, -0.006, 0.002], 0.003))
 

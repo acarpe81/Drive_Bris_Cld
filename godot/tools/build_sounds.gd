@@ -24,11 +24,18 @@ func _init() -> void:
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
+	save("helicopter", helicopter())
 	save("tyres", tyres())
 	save("road", band(band(noise(3.0), 900, 0.5), 1500, 0.4))
 	save("scrape", scrape())
 	for i in 3:
 		save("crash_%d" % i, crash(), false)
+		save("step_%d" % i, footstep(), false)
+	save("car_door", car_door(), false)
+	save("baton", baton(), false)
+	save("glass", breaking_glass(), false)
+	save("thud", thud(), false)
+	save("cuffs", handcuffs(), false)
 	quit()
 
 
@@ -181,6 +188,46 @@ func engine(rpm: float) -> PackedFloat32Array:
 	return sound
 
 
+## A light helicopter overhead: the thump of four blades at 400 turns a minute, the wash of air that each one
+## drives down, the whine of the ten small blades inside its fin, and the hiss of its engines.
+func helicopter() -> PackedFloat32Array:
+	const SECONDS := 3.0
+	const BLADES := 80 # that pass in that time
+	var thumps := silence(SECONDS)
+	var slaps := silence(SECONDS)
+	var wash := noise(SECONDS)
+	var fin := noise(SECONDS)
+	var count := thumps.size()
+	var gap := float(count) / BLADES
+	var strength := [1.0, 0.84, 0.95, 0.78] # no two blades are quite alike, which gives the slower throb
+	var swell := silence(SECONDS)
+	for n in BLADES:
+		var start := int(n * gap + chance.randf_range(-0.01, 0.01) * gap)
+		var force: float = strength[n % 4] * chance.randf_range(0.94, 1.06)
+		var wide := int(gap * 0.3)
+		for i in wide:
+			thumps[posmod(start + i, count)] += force * sin(TAU * i / wide) * (1 - float(i) / wide)
+		for i in int(0.0022 * RATE):
+			slaps[posmod(start + i, count)] += force * sin(TAU * i / (0.0022 * RATE))
+		for i in int(gap):
+			swell[posmod(start + i, count)] += force * exp(-5.0 * i / gap) * minf(1, i / (gap * 0.06))
+	for i in count:
+		wash[i] *= swell[i] ** 1.5
+		fin[i] *= 0.6 + 0.4 * swell[i]
+	var low := band(thumps, 62, 0.8)
+	var middle := band(thumps, 170, 0.9)
+	var slap := band(slaps, 480, 0.7)
+	var air := band(wash, 650, 0.45)
+	var whine := band(band(fin, 600, 9), 600, 9)
+	var hiss := band(fin, 4200, 0.7)
+	for i in count:
+		var t := float(i) / RATE
+		var beat := 0.55 * low[i] + 1.2 * middle[i] + 1.3 * slap[i]
+		var tone := 0.02 * sin(TAU * 600 * t) + 0.007 * sin(TAU * 1200 * t + 1)
+		thumps[i] = tanh(1.6 * (beat + 1.7 * air[i] + 0.45 * whine[i] + tone * (0.6 + 0.4 * swell[i]) + 0.05 * hiss[i]))
+	return thumps
+
+
 ## Rubber sliding on a wet road: more hiss than squeal.
 func tyres() -> PackedFloat32Array:
 	var source := noise(2.5)
@@ -230,4 +277,86 @@ func crash() -> PackedFloat32Array:
 			if t > bit[0]:
 				falling += bit[1] * exp(-(t - bit[0]) * 70) * (1 - bit[0])
 		sound[i] = tanh(1.5 * (value + 0.9 * glass[i] * falling)) * minf(1, t * 900) * minf(1, (1.1 - t) * 20)
+	return sound
+
+
+## Rings and thumps that all start at once: each is a pitch, how loud, and how fast it dies away.
+func struck(sound: PackedFloat32Array, start: float, tones: Array) -> void:
+	for tone: Array in tones:
+		var phase := chance.randf() * TAU
+		for i in range(int(start * RATE), sound.size()):
+			var t := float(i) / RATE - start
+			if t * tone[2] > 9:
+				break
+			sound[i] += tone[1] * sin(phase + TAU * tone[0] * t) * exp(-t * tone[2]) * minf(1, t * 3000)
+
+
+## A short burst of noise near a pitch, dying away.
+func burst(sound: PackedFloat32Array, start: float, seconds: float, pitch: float, sharp: float, loud: float, fade: float) -> void:
+	var made := band(noise(seconds), pitch, sharp)
+	var at := int(start * RATE)
+	for i in mini(made.size(), sound.size() - at):
+		var t := float(i) / RATE
+		sound[at + i] += loud * made[i] * exp(-t * fade) * minf(1, t * 2000)
+
+
+## A boot on a wet road: the heel, then the sole.
+func footstep() -> PackedFloat32Array:
+	var sound := silence(0.22)
+	struck(sound, 0, [[chance.randf_range(85, 110), 0.9, 60]])
+	burst(sound, 0, 0.1, chance.randf_range(700, 1000), 0.8, 2.0, 70)
+	burst(sound, 0.035, 0.18, chance.randf_range(2200, 3200), 0.7, 1.1, 32)
+	return sound
+
+
+## The latch, and then the check strap and the hinges as it swings.
+func car_door() -> PackedFloat32Array:
+	var sound := silence(0.75)
+	for at: float in [0.0, 0.05]:
+		struck(sound, at, [[310, 0.5, 55], [1240, 0.35, 90], [2150, 0.2, 120], [120, 0.7, 45]])
+		burst(sound, at, 0.05, 2600, 1.0, 1.5, 120)
+	burst(sound, 0.12, 0.45, 480, 2.0, 0.5, 5)
+	struck(sound, 0.55, [[95, 0.8, 32], [230, 0.4, 45]])
+	return sound
+
+
+## Steel on a car's window that holds.
+func baton() -> PackedFloat32Array:
+	var sound := silence(0.4)
+	struck(sound, 0, [[140, 1.0, 38], [410, 0.6, 45], [1130, 0.35, 60], [2890, 0.3, 50], [4350, 0.18, 45]])
+	burst(sound, 0, 0.06, 1800, 0.7, 2.5, 110)
+	return sound
+
+
+## Toughened glass goes all at once, into thousands of small pieces, which then patter down.
+func breaking_glass() -> PackedFloat32Array:
+	var sound := silence(1.5)
+	struck(sound, 0, [[125, 1.0, 30], [360, 0.5, 40]])
+	burst(sound, 0, 0.35, 3200, 0.5, 3.0, 17)
+	burst(sound, 0, 0.6, 6800, 0.7, 3.0, 8)
+	for i in 170:
+		var at := 0.02 + 1.2 * chance.randf() ** 1.8
+		struck(sound, at, [[chance.randf_range(3200, 9500), chance.randf_range(0.03, 0.22) * (1.25 - at), chance.randf_range(60, 190)]])
+	return sound
+
+
+## Somebody landing on the road.
+func thud() -> PackedFloat32Array:
+	var sound := silence(0.5)
+	struck(sound, 0, [[58, 1.0, 17], [92, 0.7, 24]])
+	burst(sound, 0, 0.3, 380, 0.7, 2.4, 20)
+	burst(sound, 0.09, 0.3, 1500, 0.6, 0.8, 16)
+	struck(sound, 0.12, [[75, 0.5, 28]])
+	return sound
+
+
+## The ratchet of a handcuff, closing fast and then slower.
+func handcuffs() -> PackedFloat32Array:
+	var sound := silence(0.65)
+	var at := 0.02
+	for i in 9:
+		struck(sound, at, [[3150, 0.5, 130], [4720, 0.4, 150], [7300, 0.3, 190]])
+		burst(sound, at, 0.02, 4200, 1.0, 1.0, 300)
+		at += 0.024 + 0.006 * i
+	struck(sound, at, [[1900, 0.5, 60], [3150, 0.6, 50], [5300, 0.4, 55]])
 	return sound

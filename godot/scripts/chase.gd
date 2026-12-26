@@ -17,11 +17,13 @@ const STOPPED_SPEED := 10.0 # m/s, so a badly damaged suspect counts as stopped
 const ARREST_DRAIN := 0.08 # share of the arrest bar lost each second when further away
 const SIGHT_DISTANCE := 140.0
 const CLOSE_DISTANCE := 70.0 # this close, the police can keep track of the suspect round corners
-const ESCAPE_SECONDS := 12.0 # out of sight for this long and the suspect is gone
+const ESCAPE_SECONDS := 25.0 # out of sight for this long and the suspect is gone
 const RAM_SPEED := 3.0 # slower bumps do no damage
 const RAM_DAMAGE := 0.02 # damage for each m/s of closing speed
 
 var phase := Phase.WAITING
+## Caught, but not in handcuffs yet (arrest.gd).
+var arresting := false
 var roads: RoadNetwork
 var suspect: Suspect
 var chance := RandomNumberGenerator.new()
@@ -72,6 +74,7 @@ func start(player: CarState) -> void:
 	suspect.place(chosen[1], chosen[2], player.pos)
 	suspect.speed = START_SPEED
 	phase = Phase.CHASING
+	arresting = false
 	elapsed = 0
 	arrest = 0
 	escape = 0
@@ -91,11 +94,15 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 	if phase == Phase.WAITING or phase == Phase.ESCAPED:
 		return
 	if phase == Phase.CAUGHT:
-		# The suspect stays where it was stopped, still solid.
-		suspect.velocity = Vector2.ZERO
-		suspect.speed = 0
+		# The suspect gives up, pulls up and stays there, still solid.
+		suspect.speed = move_toward(suspect.speed, 0, Suspect.BRAKING * dt)
+		suspect.velocity = CarState.facing(suspect.heading) * suspect.speed
+		suspect.turning = 0
 		suspect.braking = true
-		bumped.emit(CarState.collide(player, suspect), suspect.pos)
+		move.call(dt)
+		var hit := CarState.collide(player, suspect)
+		suspect.read_velocity()
+		bumped.emit(hit, (player.pos + suspect.pos) / 2)
 		return
 	elapsed += dt
 	suspect.think(dt, player.pos)

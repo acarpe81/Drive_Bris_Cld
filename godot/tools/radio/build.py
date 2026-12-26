@@ -96,12 +96,22 @@ def level(sound):
     return sound * LOUDNESS / np.sqrt(np.mean(sound[talking] ** 2))
 
 
-def over_the_air(sound):
+def rotor(length):
+    """A helicopter heard from inside: a rush of air that beats as each blade goes by."""
+    t = np.arange(length) / LINE
+    rush = np.random.default_rng(99).normal(size=length)  # the same every time
+    return scipy.signal.lfilter([1], [1, -0.7], rush) * (0.35 + np.maximum(0, np.sin(math.tau * 21 * t)) ** 3)
+
+
+def over_the_air(sound, in_helicopter=False):
     """What is left of a voice after a police radio: a narrow band, squeezed by a speech codec and played by a small
     speaker. The real one (TETRA) uses a codec of the same family as Speex, at about the same rate."""
     sound = scipy.signal.resample_poly(np.pad(sound, 1200), 1, 3)
     sound = scipy.signal.sosfilt(scipy.signal.butter(3, [280, 3300], "bandpass", fs=LINE, output="sos"), sound)
     sound *= 0.5 / np.abs(sound).max()
+    if in_helicopter:
+        behind = rotor(len(sound))
+        sound = sound + behind * 0.012 / np.sqrt(np.mean(behind**2))
     coded = ffmpeg(sound, LINE, "-c:a", "libspeex", "-b:a", "5950", "-f", "ogg")
     plain = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-"],
                            input=coded, stdout=subprocess.PIPE, check=True).stdout
@@ -117,7 +127,7 @@ def over_the_air(sound):
 
 
 def make(line):
-    sound = over_the_air(speak(line))
+    sound = over_the_air(speak(line), lines.PEOPLE[line[0]].get("rotor", False))
     return ffmpeg(sound, RATE, "-c:a", "libvorbis", "-q:a", "3", "-bitexact", "-map_metadata", "-1", "-f", "ogg"), len(sound) / RATE
 
 

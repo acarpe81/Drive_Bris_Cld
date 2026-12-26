@@ -43,10 +43,11 @@ def make(data, rigs, index):
     from mathutils import Matrix, Quaternion
 
     from body import BONES, PARTS, PHONE, Body, Source, join, thin
-    from cast import CAST, dress, mix
+    import arrest
+    from cast import CAST, SCENE, dress, mix
     from move import FPS, PARENT, Mover
 
-    who = CAST[index]
+    who = (CAST + SCENE)[index]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = FPS
@@ -106,17 +107,28 @@ def make(data, rigs, index):
         'idle': mover.idle(), 'idle_phone': mover.idle(phone=True), 'idle_pockets': mover.idle(pockets=True),
         'fall': mover.fall(), 'get_up': mover.get_up(),
     }
+    if who['job']:
+        clips = {name: clips[name] for name in ('walk', 'run', 'idle')}
+        # The other one of the two, to hold on to: only his measurements matter.
+        him = next(p for p in SCENE if p['job'] == 'suspect')
+        other = Mover(Body(Source(data, rigs), mix(him['kind'], 0, him['race'], him['weight'], him['muscle'], him['old']), him['height']))
+        if who['job'] == 'officer':
+            clips['arrest'] = arrest.moved(arrest.officer(mover, arrest.Shadow(other, arrest.suspect(other))), mover, *arrest.STANCE), 0.0
+            clips['get_out'] = arrest.moved(arrest.get_out(mover), mover, *arrest.BY_CAR), 0.0
+        else:
+            clips['arrest'] = arrest.suspect(mover), 0.0
+            clips['sit'] = arrest.sitting(mover), 0.0
     rig.animation_data_create()
     speeds = {}
     for name, (poses, speed) in clips.items():
         speeds[name] = round(float(speed), 3)
-        loops = name not in ('fall', 'get_up')
-        gap = {'run': 1 / 1.5}.get(name, 2 if name.startswith('idle') else 1)
+        loops = name not in ('fall', 'get_up', 'arrest', 'get_out')
+        gap = {'run': 1 / 1.5}.get(name, 2 if name.startswith('idle') or name == 'sit' else 1)
         action = bpy.data.actions.new(name)
         rig.animation_data.action = action
         last = {}
         for i, pose in enumerate(poses + poses[:1] if loops else poses):
-            turns, hips = mover.solve(pose)
+            turns, hips = pose if isinstance(pose, tuple) else mover.solve(pose)
             for bone in BONES:
                 parent = PARENT.get(bone)
                 local = turns[parent].T @ turns[bone] if parent else turns[bone]
@@ -139,6 +151,17 @@ def make(data, rigs, index):
     return {**keep, 'height': who['height'], 'speeds': speeds, 'triangles': counts, 'size': os.path.getsize(path)}
 
 
+def draw_badge():
+    """POLICE, for the officer's vest, in white on blue."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = subprocess.run(['fc-match', '-f', '%{file}', 'Liberation Sans:bold'], capture_output=True, text=True).stdout
+    badge = Image.new('RGB', (512, 128), (12, 32, 92))
+    draw = ImageDraw.Draw(badge)
+    draw.rectangle([5, 5, 506, 122], outline=(225, 228, 232), width=5)
+    draw.text((256, 66), 'POLICE', font=ImageFont.truetype(font, 112), fill=(240, 242, 245), anchor='mm')
+    badge.save(f'{OUT}/police.png')
+
+
 def make_apart(data, rigs, index):
     """Each person in a Blender of their own."""
     done = subprocess.run([sys.executable, __file__, data, rigs, f'--one={index}'], capture_output=True, text=True)
@@ -149,16 +172,26 @@ def make_apart(data, rigs, index):
 
 
 if __name__ == '__main__':
-    from cast import CAST, HATS
+    from arrest import BY_CAR, EVENTS, LENGTH, OUT_EVENTS, OUT_LENGTH, STANCE
+    from cast import CAST, HATS, SCENE
     data, rigs, *names = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True)
     if names and names[0].startswith('--one='):
         print('\nMADE ' + json.dumps(make(data, rigs, int(names[0][6:]))))
         sys.exit()
-    jobs = [i for i, who in enumerate(CAST) if not names or who['name'] in names]
+    jobs = [i for i, who in enumerate(CAST + SCENE) if not names or who['name'] in names]
     with ThreadPoolExecutor(4) as pool:
         made = list(pool.map(lambda i: make_apart(data, rigs, i), jobs))
     for m in made:
         print(m['name'], m['triangles'], m['speeds'], m.pop('size') // 1024, 'KB')
-    if not names:
-        json.dump({'hats': HATS, 'cast': made}, open(f'{OUT}/people.json', 'w'), indent=1)
+    scene = [m for m in made if m['name'] in [who['name'] for who in SCENE]]
+    # People made on their own take the place of those of the same name.
+    book = json.load(open(f'{OUT}/people.json')) if names else {'hats': HATS}
+    for part, some in (('cast', [m for m in made if m not in scene]), ('scene', scene)):
+        kept = [m for m in book.get(part, []) if m['name'] not in [m['name'] for m in some]]
+        book[part] = kept + some if names else some
+    # When things happen in the arrest, and where the officer stands for it: x to the car's right, y ahead of it.
+    if scene:
+        draw_badge()
+    book['arrest'] = {'length': LENGTH, 'events': EVENTS, 'stance': STANCE, 'out_length': OUT_LENGTH, 'out': OUT_EVENTS, 'by_car': BY_CAR}
+    json.dump(book, open(f'{OUT}/people.json', 'w'), indent=1)

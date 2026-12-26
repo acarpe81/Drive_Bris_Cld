@@ -13,6 +13,7 @@ var player: CarState
 var chase: Chase
 var map_look := ShaderMaterial.new()
 var marks := Control.new()
+var filming := false # while a film plays, most of this is out of the way
 
 @onready var status: Label = $Chase/Status
 @onready var bars: Control = $Chase/Bars
@@ -50,7 +51,10 @@ func update(car: CarState, time: float) -> void:
 	map_look.set_shader_parameter("heading", car.heading)
 	marks.queue_redraw()
 	$Speed.text = "%d mph" % roundi(car.velocity.length() * 2.23694)
-	bars.visible = chase.phase != Chase.Phase.WAITING
+	bars.visible = chase.phase != Chase.Phase.WAITING and not filming
+	for part: Control in [$Map, $Speed, $Street, $Siren, $Music, status]:
+		part.visible = not filming
+	$Keys.modulate.a = 0.0 if filming else 1.0
 	arrest.value = chase.arrest
 	escape.value = chase.escape
 	status.text = _message()
@@ -81,13 +85,15 @@ func street_at(at: Vector2, high := false) -> String:
 func _message() -> String:
 	var metres := "%d m" % roundi(chase.distance)
 	match chase.phase:
+		Chase.Phase.CAUGHT when chase.arresting:
+			return "You've got them! They are pulling up."
 		Chase.Phase.CAUGHT:
 			return "Suspect arrested in %d seconds. Press N for another chase." % roundi(chase.elapsed)
 		Chase.Phase.ESCAPED:
 			return "The suspect got away. Press N to try again."
 		Chase.Phase.CHASING:
 			if not chase.visible:
-				return "Out of sight! Head for the orange marker."
+				return "Out of sight! Head for the orange marker, or the helicopter's light."
 			if chase.distance < Chase.CATCH_DISTANCE:
 				return "Stay close, or ram them off the road! " + metres
 			return "Catch the red car. " + metres

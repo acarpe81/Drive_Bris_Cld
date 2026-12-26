@@ -94,6 +94,12 @@ class Mover:
             fore = turn(X, flex) @ up
             fore = turn(up, -sign * twist) @ fore
             chest = g['spine_03']
+            if f'reach_{s}' in pose:
+                # The wrist goes to a place, and the elbow bends towards a side of the chest.
+                want, bend = pose[f'reach_{s}']
+                if callable(want):
+                    want = want(g, place)
+                up, fore = self._reach(chest.T @ (np.asarray(want, float) - place(f'upperarm_{s}')), np.asarray(bend, float), rest_up, rest_low)
             g[f'upperarm_{s}'] = chest @ between(rest_up, up)
             g[f'lowerarm_{s}'] = chest @ between(rest_low, fore)
             g[f'hand_{s}'] = g[f'lowerarm_{s}'] @ turn(X, pose.get('wrist', 0))
@@ -122,6 +128,19 @@ class Mover:
             toes = pose.get(f'toes_{s}', 0)
             g[f'ball_{s}'] = g[f'foot_{s}'] @ turn(X, toes)
         return g, root
+
+    @staticmethod
+    def _reach(way, bend, rest_up, rest_low):
+        """Which way the two parts of the arm point, for the wrist to end up `way` from the shoulder."""
+        l1, l2 = np.linalg.norm(rest_up), np.linalg.norm(rest_low)
+        far = np.linalg.norm(way)
+        way = way / far
+        far = min(max(far, abs(l1 - l2) * 1.05), (l1 + l2) * 0.998)
+        bend = bend - way * (bend @ way)
+        bend /= np.linalg.norm(bend)
+        along = (l1 * l1 + far * far - l2 * l2) / (2 * far)
+        up = way * along + bend * math.sqrt(max(l1 * l1 - along * along, 0))
+        return up, way * far - up
 
     def _foot(self, p, stance, stride, tiptoe, strike, lift):
         """Where the ankle is, and how the foot tips, at one moment of a step on a moving belt."""

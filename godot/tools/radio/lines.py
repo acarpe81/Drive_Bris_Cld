@@ -10,6 +10,8 @@ PEOPLE = {
     "one_two": {"voice": {"bm_fable": 0.6, "bm_lewis": 0.4}, "speed": 1.06, "pitch": 0.9, "broad": True, "name": "HB12"},
     "three_one": {"voice": {"bf_alice": 0.5, "bf_emma": 0.5}, "speed": 1.12, "pitch": 1.05, "broad": False, "name": "HB31"},
     "two_two": {"voice": {"bm_fable": 0.6, "bm_daniel": 0.4}, "speed": 1.1, "pitch": 1.07, "broad": True, "name": "HB22"},
+    # The crew of the helicopter, heard over its rotor.
+    "nine_nine": {"voice": {"bf_alice": 0.7, "bf_isabella": 0.3}, "speed": 1.12, "pitch": 0.94, "broad": False, "name": "HB99", "rotor": True},
 }
 
 # While nothing much is happening: one conversation at a time, as (who, what).
@@ -77,7 +79,8 @@ CHATTER = [
      ("one_two", "One two, received.")],
 ]
 
-# What happens in the game, and what may be said about it. One is picked each time.
+# What happens in the game, and what may be said about it. One is picked each time. The ones with the helicopter's
+# crew in them are left out until it has arrived.
 EVENTS = {
     "start": [
         [("four_seven", "Control from Hotel Bravo four seven, vehicle failing to stop! Red hatchback."),
@@ -85,7 +88,12 @@ EVENTS = {
         [("four_seven", "Four seven, active message! Red hatchback, making off from me."),
          ("control", "Received, four seven. All units, stand by. You have priority.")],
         [("four_seven", "Control, four seven, I'm behind a red hatchback and it's not stopping for me."),
-         ("control", "Four seven, received, pursuit is authorised. Keep the commentary coming.")],
+         ("control", "Four seven, received, pursuit is authorised. Helicopter's on its way from Filton.")],
+    ],
+    "air_over": [
+        [("nine_nine", "Hotel Bravo nine nine, we're overhead. Light's on the vehicle.")],
+        [("nine_nine", "Control, nine nine, we're over the top of it."), ("control", "Nine nine, received.")],
+        [("nine_nine", "Four seven from nine nine, we're above you. We can see it.")],
     ],
     "left": [[("four_seven", "Left, left, left!")], [("four_seven", "It's gone left.")]],
     "right": [[("four_seven", "Right, right, right!")], [("four_seven", "It's gone right.")]],
@@ -95,7 +103,8 @@ EVENTS = {
     "filler": [
         [("control", "Four seven, how's the traffic?"), ("four_seven", "Traffic is light. Road surface is wet.")],
         [("one_two", "Control, one two, I'm making towards that."), ("control", "One two, received.")],
-        [("control", "Four seven, no helicopter tonight, I'm afraid."), ("four_seven", "Received. Still with it.")],
+        [("control", "Nine nine, can you still see it?"), ("nine_nine", "Yes, yes. Clear as day with the light on.")],
+        [("nine_nine", "Nine nine, still above it. Just the driver in the car.")],
         [("three_one", "Three one, show me making for four seven."), ("control", "Received, three one.")],
         [("control", "Four seven, are you happy to continue?"), ("four_seven", "Yes, yes. Still a safe distance.")],
         [("two_two", "Two two, I'm at Cumberland Basin if it comes this way."), ("control", "Two two, thank you.")],
@@ -111,7 +120,11 @@ EVENTS = {
     ],
     "lost": [
         [("four_seven", "Control, I've lost sight of it."), ("control", "Received. All units, keep looking.")],
-        [("four_seven", "Loss, loss! I can't see it."), ("control", "Received, four seven. Checking the cameras.")],
+        [("four_seven", "Loss, loss! I can't see it."), ("control", "Received, four seven. Any unit with a sighting?")],
+    ],
+    "lost_air_over": [
+        [("four_seven", "Control, I've lost sight of it."), ("nine_nine", "Nine nine still has it. Head for the light.")],
+        [("four_seven", "Loss, loss! I can't see it."), ("nine_nine", "We've got it, four seven. Follow our light.")],
     ],
     "found": [
         [("four_seven", "Got it, got it! Back behind it.")],
@@ -126,12 +139,16 @@ EVENTS = {
         [("four_seven", "Vehicle's stopped, driver's detained. No injuries."),
          ("control", "All received. Gert lush, that."),
          ("one_two", "Nice one, four seven.")],
+        [("four_seven", "It's stopped, it's stopped! One detained."),
+         ("nine_nine", "Nice work, four seven. We'll keep the light on for you.")],
     ],
     "escaped": [
         [("four_seven", "Control, that's a total loss. It's gone."),
          ("control", "Received, four seven. All units, look out for a red hatchback.")],
         [("four_seven", "Four seven, I've lost it. Pursuit is over."),
          ("control", "Received. Never mind, we'll have it next time.")],
+        [("nine_nine", "Nine nine, it's gone under cover. We've lost it as well."),
+         ("control", "Received. All units, look out for a red hatchback.")],
     ],
     "crash": [
         [("four_seven", "Control, four seven. Some damage to the police vehicle."), ("control", "Received. Again?")],
@@ -140,9 +157,10 @@ EVENTS = {
     ],
 }
 
-# How a street's name is given out. The officer sees the car turn into it; the control room sees it on a camera.
+# How a street's name is given out. The officer sees the car turn into it. When the
+# officer has lost it, the helicopter's crew say where it is.
 SPOTTED = {
     "four_seven": ["Now on {0}.", "{0}, {0}.", "Onto {0}.", "That's {0}."],
-    "control": ["Four seven, cameras have it on {0}.", "Four seven, CCTV puts it on {0}.", "It's on {0}, four seven, {0}."],
+    "nine_nine": ["Four seven, it's on {0}.", "It's on {0}, four seven, {0}.", "{0} now. Follow the light."],
 }
-SHORTEST = {"four_seven": 90, "control": 200}  # metres; a car is through a shorter street before it can be named
+SHORTEST = {"four_seven": 90, "nine_nine": 150}  # metres; a car is through a shorter street before it can be named

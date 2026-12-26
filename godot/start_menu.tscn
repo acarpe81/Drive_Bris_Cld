@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/start_menu.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/minimap.png" id="2"]
@@ -13,6 +13,28 @@ corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
 [sub_resource type="StyleBoxFlat" id="chosen"]
+bg_color = Color(0.16, 0.36, 0.8, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="card"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.12, 0.16, 0.2, 0.85)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="chosen_card"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
 bg_color = Color(0.16, 0.36, 0.8, 1)
 corner_radius_top_left = 6
 corner_radius_top_right = 6
@@ -44,6 +66,8 @@ process_mode = 3
 layer = 2
 visible = false
 script = ExtResource("1")
+plain_card = SubResource("card")
+chosen_card = SubResource("chosen_card")
 
 [node name="Shade" type="ColorRect" parent="."]
 anchor_right = 1.0
@@ -67,7 +91,7 @@ text = "Drive Bristol"
 label_settings = SubResource("title")
 
 [node name="Question" type="Label" parent="Page"]
-text = "Where do you want to start?"
+text = "Where do you want to start, and in which car?"
 label_settings = SubResource("words")
 
 [node name="Gap" type="Control" parent="Page"]
@@ -96,6 +120,9 @@ stretch_mode = 6
 custom_minimum_size = Vector2(0, 60)
 label_settings = SubResource("words")
 autowrap_mode = 2
+
+[node name="Cars" type="HBoxContainer" parent="Page/Columns/Middle"]
+theme_override_constants/separation = 15
 
 [node name="Map" type="TextureRect" parent="Page/Columns"]
 custom_minimum_size = Vector2(567, 537)

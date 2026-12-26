@@ -1,9 +1,11 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,unmarked][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up][,air:right:up:back] ...
 ## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
 ## of the car, turned to the right by some degrees and looking up by some more, without the car.
 ## `look` turns the view round the car, as the mouse does, by some degrees to the left and some upwards.
+## `chase` also brings the helicopter over the suspect; `air` looks at it from some metres to its right, above and
+## behind it.
 ## `name,area,number,0` stands where a game starts in one of Areas.ALL. `clean` leaves out the words and the small
 ## map. The pictures in areas/, for the start menu, are made with both, 800 wide.
 ## Without a graphics card, use a small screen and FRAMES=8 for a quicker, rougher picture.
@@ -34,6 +36,7 @@ func run() -> void:
 		var heading := deg_to_rad(float(bits[3]))
 		main.put_player(float(bits[1]), float(bits[2]), heading)
 		main.car.lights_on = "lights" in bits
+		main.car.use_car("unmarked" in bits)
 		main.car.show()
 		main.get_node("Screen").show()
 		main.camera.fov = fov
@@ -50,6 +53,10 @@ func run() -> void:
 			main.car.put_at(behind.x, behind.y, suspect.heading)
 			main.yaw = suspect.heading
 			main._physics_process(1.0 / 120)
+		if "chase" in bits:
+			var place := Vector3(main.chase.suspect.pos.x, main.chase.suspect.y, main.chase.suspect.pos.y)
+			for i in 1500:
+				main.helicopter.update(1.0 / 60, main.chase, place, main.car.position)
 		main.get_node("Screen/Keys").visible = false
 		if "clean" in bits:
 			main.get_node("Screen").hide()
@@ -63,6 +70,12 @@ func run() -> void:
 				await process_frame
 				main.set_process(false)
 				main.camera.look_at_from_position(Vector3(float(n[1]), float(n[2]), float(n[3])), Vector3(float(n[4]), float(n[5]), float(n[6])))
+			elif bit.begins_with("air:"):
+				var n := bit.split(":")
+				await process_frame
+				main.set_process(false)
+				var middle: Vector3 = main.helicopter.position + Vector3(0, 1.6, 0)
+				main.camera.look_at_from_position(middle + main.helicopter.body.basis * Vector3(float(n[1]), float(n[2]), float(n[3])), middle)
 			elif bit.begins_with("walk:"):
 				var n := bit.split(":")
 				await process_frame

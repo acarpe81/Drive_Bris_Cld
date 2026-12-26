@@ -35,11 +35,12 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | Path | Holds |
 | --- | --- |
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
-| `scripts/look_around.gd` | Turning the view round the car with the mouse, while the right button is held |
-| `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
+| `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad |
+| `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
 | `people/` | Their figures and movements, made by `tools/people`, and `people.json` with the colours they wear |
@@ -47,6 +48,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
+| `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter in a chase: its flying, searchlight and sound, and its shape |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/radio.gd`, `radio/` | The police radio: who says what, and when; and the voices, made by `tools/radio` |
@@ -87,11 +89,34 @@ and its bone weights from [MPFB](https://github.com/makehumancommunity/mpfb2), b
 and every movement are worked out by the scripts there. `cast.py` says who there is and what they wear. The
 export (`tools/export/walks.js`) finds the pavements, footpaths and places to cross.
 
+If GitHub is out of reach, the extension MPFB from extensions.blender.org holds the same data in its `data` folder, with
+the targets packed by gzip. Give names after the two folders to make only those people again, such as `officer suspect`.
+
+## The arrest
+
+Once the suspect is caught, both cars stop, and an officer gets out, breaks the driver's window, drags the driver out
+and handcuffs them. Enter skips it.
+
+- `tools/people/arrest.py` works out the movements of both people on one clock, in the measure of the suspect's car, so that
+  hands, door and window meet. `EVENTS` there says when each thing happens, and `people.json` carries that to the game.
+- `scripts/arrest.gd` looks for room beside the driver's door. Without any it uses the other door, with everything drawn
+  the other way round, or moves the cars a little behind a cut. It also finds the officer's way round the cars, and picks camera
+  places that nothing blocks.
+- `scripts/car_door.gd` cuts the door out of the finished model when the game loads, along an outline given in
+  `suspect_car.gd` and `police_car.gd`. After a change to the shape of either car, look at those outlines again.
+
 ## The police car
 
-A marked Volvo XC60 as British forces run them, measured from photographs. It has no maker's name or badge, and
-its force and number plate are invented. `police_car/car.glb` and `markings.png` are kept in the repository, so they only need
-making again after a change to `tools/police_car`, which takes about half a minute:
+A Volvo XC60 as British forces run them, measured from photographs: marked, or unmarked in midnight blue. It has no
+maker's name or badge, and its force and number plates are invented. `car.glb` holds both cars: what only one of them
+has is under `Marked` or `Unmarked`, and `use_car` in `scripts/police_car.gd` keeps one of the two. `marked.jpg` and
+`unmarked.jpg` are the start screen's pictures, cut from pictures made with `tools/shot.gd`.
+
+The unmarked car's lamps are behind the grille, the vents and the windows, beside the rear plate, and in its ordinary
+main beams and tail lamps, with a sign that says POLICE in the back window. Where exactly they sit is a guess.
+
+`police_car/car.glb` and `markings.png` are kept in the repository, so they only need making again
+after a change to `tools/police_car`, which takes about half a minute:
 
 ```sh
 pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow
@@ -103,7 +128,7 @@ godot --headless --path godot --import
 | --- | --- |
 | `shape.py` | The bodywork as one solid, described by its outlines from the side, the front and above |
 | `body.py` | Cuts that solid into panels, windows, lamps, grille and joints |
-| `parts.py`, `officer.py` | Wheels, light bar, lamps, plates and inside; the officer driving, who is one of the people in `people/` |
+| `parts.py`, `officer.py` | Wheels, light bar, lamps shown and hidden, plates and inside; the officer driving, who is one of the people in `people/` |
 | `livery.py` | The chequers, stripes, crest and lettering |
 | `mesh.py`, `build.py` | Shared shapes; colours, soft shadows in the corners, and the finished files |
 
@@ -126,7 +151,7 @@ goes round; `music/loops.json` says where to, in seconds.
 ## The police radio
 
 Control and four officers of the invented Harbourside Constabulary talk while you drive, and in a chase the player's
-officer (HB47) says which street the suspect is on. The voices are synthetic, made with
+officer (HB47) says which street the suspect is on. The helicopter's crew (HB99) take over when the player has lost it. The voices are synthetic, made with
 [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0), so nobody was recorded. `radio/voices.bin` holds all the
 clips and `radio/radio.json` says what is in it. They are kept in the repository, and only need making again after a
 change to `tools/radio` or to the names of the streets. It needs `assets/` from the steps above, and `kokoro-v1.0.onnx` and

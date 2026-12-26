@@ -13,6 +13,7 @@ var street: Dictionary
 var car := PoliceCar.new()
 var chase: Chase
 var suspect_car := SuspectCar.new()
+var arrest: Arrest
 var traffic: Traffic
 var traffic_view: TrafficView
 var people: People
@@ -26,6 +27,7 @@ var tilt := 0.0 # how steeply the camera's view climbs
 var sounds := Sounds.new()
 var music := Music.new()
 var radio := Radio.new()
+var helicopter := Helicopter.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -63,10 +65,13 @@ func _ready() -> void:
 	suspect_car.name = "Suspect"
 	suspect_car.suspect = chase.suspect
 	add_child(suspect_car)
+	arrest = Arrest.new(chase, car, suspect_car, traffic, people, book)
+	add_child(arrest)
 	add_child(sounds)
 	add_child(music)
 	add_child(radio) # after the music, which it quietens
 	add_child(look)
+	add_child(helicopter)
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
 	car.bumped.connect(radio.crash)
@@ -79,22 +84,27 @@ func _ready() -> void:
 	_process(1.0 / 60)
 	music.process_mode = Node.PROCESS_MODE_ALWAYS
 	menu.set_up(street)
-	menu.chosen.connect(start_in)
+	menu.chosen.connect(_start_as_asked)
 	menu.closed.connect(_go_on)
 	ask_where(false)
 
 
-## Stops the game to ask where to start. `closable` is true when there is a game to go back to.
+## Stops the game to ask where to start, and in which car. `closable` is true when there is a game to go back to.
 func ask_where(closable := true) -> void:
 	get_tree().paused = true
 	hud.hide()
-	menu.open(area, closable)
+	menu.open(area, int(car.unmarked), closable)
 
 
 func _go_on() -> void:
 	menu.hide()
 	hud.show()
 	get_tree().paused = false
+
+
+func _start_as_asked(which: int) -> void:
+	car.use_car(menu.car == 1)
+	start_in(which)
 
 
 ## Puts the player in one of Areas.ALL, with no chase going on.
@@ -201,15 +211,20 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	arrest.update(dt)
 	car.drive(dt)
 	chase.update(dt, car.handling, suspect_car.move)
 	var chasing := chase.phase == Chase.Phase.CHASING
 	var suspect: Suspect = chase.suspect if chasing else null
 	var alarm := car.lights_on or sounds.siren_on
-	traffic.update(dt, car.handling, suspect, alarm, slide, people.in_the_road())
-	people.update(dt, car.handling, suspect, traffic.cars, alarm)
+	var caught := chase.phase == Chase.Phase.CAUGHT
+	var in_the_way := people.in_the_road()
+	if caught:
+		in_the_way.append(chase.suspect)
+	traffic.update(dt, car.handling, suspect, alarm, slide, in_the_way)
+	people.update(dt, car.handling, chase.suspect if caught else suspect, traffic.cars, alarm)
 	car.show_state(dt)
-	if chasing or chase.phase == Chase.Phase.CAUGHT:
+	if chasing or caught:
 		suspect_car.show_state(dt)
 	else:
 		suspect_car.hide()
@@ -249,8 +264,11 @@ func _process(dt: float) -> void:
 	radio.update(minf(dt, 0.1), chase, hud.street_at)
 	$Screen/Chase/Radio.text = radio.words
 	$Screen/Chase/Radio.visible = radio.words != ""
-	sounds.hushed = radio.talking()
+	sounds.hushed = radio.talking() or arrest.filming()
 	sounds.update(minf(dt, 0.1), car, chase, traffic)
+	helicopter.hushed = sounds.hushed
+	helicopter.filmed = arrest.filming()
+	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, car.position)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
@@ -270,6 +288,14 @@ func _watch_speed(dt: float) -> void:
 
 ## The browser game's chase camera (src/chaseCamera.js), which the mouse can swing round the car.
 func _follow(dt: float) -> void:
+	hud.filming = arrest.filming()
+	if arrest.filming():
+		arrest.film(camera, dt, (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second)
+		# Afterwards, straight back behind the car.
+		yaw = car.handling.heading
+		pull = 0
+		look.clear()
+		return
 	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
 	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
 	look.update(dt, car.handling.velocity.length())

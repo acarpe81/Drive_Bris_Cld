@@ -1,21 +1,31 @@
 class_name StartMenu
 extends CanvasLayer
-## Asks the player where to start. The game stands still behind it. Works by mouse, keys or gamepad.
+## Asks the player where to start and in which car. The game stands still behind it. Works by mouse, keys or gamepad.
 
 signal chosen(area: int)
 signal closed
 
 const PIN := Color(0.31, 0.55, 1)
+const CARS := [
+	{"name": "Marked XC60", "picture": "marked"},
+	{"name": "Unmarked XC60", "picture": "unmarked"},
+]
 const REACH := 26.0 # how near to a pin on the map the mouse has to be
 
 var pins: Array[Vector2] = [] # as shares of the map's width and height
 var area := 0
+var car := 0 # in CARS
 var can_close := false # whether there is a game to go back to
 var buttons: Array[Button] = []
+var cards: Array[Button] = []
+
+@export var plain_card: StyleBox
+@export var chosen_card: StyleBox
 
 @onready var list: VBoxContainer = $Page/Columns/Left/List
 @onready var picture: TextureRect = $Page/Columns/Middle/Picture
 @onready var about: Label = $Page/Columns/Middle/About
+@onready var cars: HBoxContainer = $Page/Columns/Middle/Cars
 @onready var map: TextureRect = $Page/Columns/Map
 @onready var marks: Control = $Page/Columns/Map/Marks
 @onready var hint: Label = $Page/Hint
@@ -36,16 +46,42 @@ func set_up(street: Dictionary) -> void:
 		button.pressed.connect(choose.bind(i))
 		list.add_child(button)
 		buttons.append(button)
+	var group := ButtonGroup.new()
+	for i in CARS.size():
+		var card := Button.new()
+		card.text = CARS[i].name
+		card.icon = load("res://police_car/%s.jpg" % CARS[i].picture)
+		card.expand_icon = true
+		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		card.custom_minimum_size.y = 138
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.toggle_mode = true
+		card.button_group = group
+		card.focus_mode = Control.FOCUS_NONE # the arrows up and down stay with the areas
+		card.add_theme_font_size_override("font_size", 18)
+		for look: String in ["normal", "hover", "pressed", "hover_pressed"]:
+			card.add_theme_stylebox_override(look, chosen_card if look.ends_with("pressed") else plain_card)
+		card.pressed.connect(choose_car.bind(i))
+		cars.add_child(card)
+		cards.append(card)
 	marks.draw.connect(_draw_marks)
 	marks.gui_input.connect(_on_map_input)
 
 
-func open(at: int, closable: bool) -> void:
+func open(at: int, in_car: int, closable: bool) -> void:
 	can_close = closable
-	hint.text = "Arrows and Enter, a number, or the mouse to choose.    Esc: " + ("back to the game" if closable else "quit")
+	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the car.    Esc: " + ("back to the game" if closable else "quit")
 	show()
 	buttons[at].grab_focus()
+	choose_car(in_car)
 	_show_area(at)
+
+
+## Which car to start in, once an area is chosen.
+func choose_car(i: int) -> void:
+	car = i
+	cards[i].button_pressed = true
 
 
 func choose(i: int) -> void:
@@ -63,6 +99,16 @@ func _show_area(i: int) -> void:
 	picture.texture = load("res://areas/%s.jpg" % Areas.ALL[i].picture)
 	about.text = Areas.ALL[i].about
 	marks.queue_redraw()
+
+
+## Before the buttons see it, as they would take left and right to be a move to another button.
+func _input(event: InputEvent) -> void:
+	if not visible:
+		return
+	for i in 2:
+		if event.is_action_pressed(["ui_left", "ui_right"][i]):
+			get_viewport().set_input_as_handled()
+			choose_car(i)
 
 
 func _unhandled_input(event: InputEvent) -> void:
