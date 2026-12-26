@@ -740,6 +740,8 @@ func check_radio() -> void:
 	suspect.pos = from[from.size() / 2]
 	var said := listen(4)
 	expect("a chase is called in, with the street", said.size() >= 3 and "Park Street" in said[-1], said)
+	var tell := func(clips: Array) -> Array: return clips.map(func(clip: float) -> String: return "%s: %s" % [radio.book.names[radio.book.clips[int(clip)][0]], radio.book.clips[int(clip)][1]])
+	expect("after control says who the suspect is", said.slice(1, -1) == tell.call(radio.story.who), said)
 	suspect.pos = to[to.size() / 2]
 	suspect.heading = PI / 2
 	said = listen(2)
@@ -747,6 +749,11 @@ func check_radio() -> void:
 	said = listen(12)
 	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
 	expect("the helicopter is not heard before it arrives", not said.any(func(w: String) -> bool: return "HB99" in w), radio.air_over)
+	var more := []
+	for at: float in Radio.TELL_AT:
+		chase.elapsed = at + 1
+		more.append(listen(2).slice(0, radio.story.more[more.size()].size()))
+	expect("more about the suspect comes out later", more == radio.story.more.map(tell), more)
 	chase.elapsed = Radio.AIR_OVER_AFTER + 1
 	said = listen(1)
 	expect("the helicopter's crew say when they are overhead", said.size() > 0 and "HB99" in said[0], said)
@@ -761,7 +768,24 @@ func check_radio() -> void:
 	expect("so is finding it", said.size() >= 1 and "HB47" in said[0], said)
 	chase.phase = Chase.Phase.CAUGHT
 	said = listen(3)
-	expect("an arrest is reported", said.any(func(w: String) -> bool: return "detained" in w or "custody" in w) and "HB47" not in said[-1], said)
+	expect("an arrest is reported", said.any(func(w: String) -> bool: return "detained" in w or "custody" in w), said)
+	var ending: Array = tell.call(radio.story.caught)
+	expect("and how the suspect took it", said.slice(-ending.size()) == ending, said)
+	var met := {}
+	var twice := 0
+	for i in radio.book.stories.size() * 3:
+		var before := radio.story
+		chase.phase = Chase.Phase.CHASING
+		chase.elapsed = 0
+		radio.update(STEP, chase, main.hud.street_at)
+		met[radio.story.who[0]] = true
+		twice += int(radio.story == before)
+		chase.phase = Chase.Phase.ESCAPED
+		said = listen(3)
+		ending = tell.call(radio.story.escaped)
+		if said.slice(-ending.size()) != ending:
+			twice += 100
+	expect("every suspect has a turn, %d of them, never twice running" % met.size(), met.size() == radio.book.stories.size() and twice == 0, twice)
 	radio.switch()
 	expect("the radio can be turned off", listen(120).is_empty() and radio.words == "" and not radio.talking(), radio.on)
 	radio.switch()
@@ -1451,6 +1475,12 @@ func check_getaway() -> void:
 	var spot := Areas.spot(main.street, 0)
 	expect("the player starts in the red car, in the place asked for", chase.getaway and theirs.visible and me.pos.distance_to(spot.at) < 1 and main.my_car() == theirs, me.pos.distance_to(spot.at))
 	expect("with one police car behind it, lights on, m", chase.phase == Chase.Phase.CHASING and pursuit.cars() == [car] and car.visible and car.lights_on and chase.distance > 25 and chase.distance < 130, chase.distance)
+	var radio: Radio = main.radio
+	radio.remembers = false
+	radio.on = true
+	radio.phase = Chase.Phase.WAITING
+	var said := listen(3)
+	expect("control tells the others who the player is", radio.story.who.all(func(clip: float) -> bool: return "Control: " + str(radio.book.clips[int(clip)][1]) in said), said)
 	expect("the list of keys leaves out the police's", "siren" not in main.hud.get_node("Keys").text and "horn" in main.hud.get_node("Keys").text, main.hud.get_node("Keys").text)
 	press(KEY_Q)
 	press(KEY_E)

@@ -183,7 +183,10 @@ goes round; `music/loops.json` says where to, in seconds.
 ## The police radio
 
 Control and four officers of the invented Harbourside Constabulary talk while you drive, and in a chase the player's
-officer (HB47) says which street the suspect is on. The helicopter's crew (HB99) take over when the player has lost it. The voices are synthetic, made with
+officer (HB47) says which street the suspect is on. Each chase has a suspect with a story of their own, also when the
+player is the getaway driver: control says who it is and what they did as the chase is called in, more comes out at 24
+and 44 seconds, and there is an ending for an arrest and for an escape. The helicopter's crew (HB99) take over when the
+player has lost it. The voices are synthetic, made with
 [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0), so nobody was recorded. `radio/voices.bin` holds all the
 clips and `radio/radio.json` says what is in it. They are kept in the repository, and only need making again after a
 change to `tools/radio` or to the names of the streets. It needs `assets/` from the steps above, and `kokoro-v1.0.onnx` and
@@ -195,7 +198,8 @@ python3 godot/tools/radio/build.py path/to/models              # everything, abo
 python3 godot/tools/radio/build.py path/to/models "Park Street" # only try out the lines with these words
 ```
 
-`lines.py` has who speaks and everything they say. `accent.py` gives them a Bristol accent, mainly by sounding the r in
-words like "park" and "harbour". `build.py` speaks the lines and makes them sound as if they came over a police radio.
+`lines.py` has who speaks and everything they say. To add a suspect, add one to its `STORIES`; all of them are
+invented. `accent.py` gives them a Bristol accent, mainly by sounding the r in words like "park" and "harbour".
+`build.py` speaks the lines and makes them sound as if they came over a police radio.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, Environment Agency; see [map/README.md](../map/README.md).
