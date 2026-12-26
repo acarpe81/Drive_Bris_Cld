@@ -14,7 +14,7 @@ instance uniform vec3 bag = vec3(0.02);
 instance uniform int cloth = 0; // 0 nylon, 1 wool, 2 cotton
 instance uniform float zip = 0.0;
 instance uniform float phone = 0.0; // 1 shows what they hold: a phone, or a baton, or handcuffs
-instance uniform int kit = 0; // 1 is the police officer, 2 the suspect
+instance uniform int kit = 0; // 1 is the police officer, 2 the suspect, 3 an ambulance crew
 uniform sampler2D badge : source_color, filter_linear_mipmap;
 uniform bool mirrored = false; // drawn the other way round, so that words have to be turned back
 
@@ -50,7 +50,7 @@ vec3 dent(vec3 normal, vec3 at, float height) {
 	return normalize(abs(size) * normal - slope);
 }
 
-// The officer's yellow vest: how much of it is here, and its colours.
+// The yellow vest of an officer or a paramedic: how much of it is here, and its colours.
 float vest(vec3 at, inout vec3 colour, inout float rough, inout vec3 light) {
 	float side = abs(at.x);
 	float worn = smoothstep(0.006, 0.0, side - mix(0.225, 0.150, smoothstep(1.26, 1.56, at.y))) * smoothstep(1.045, 1.050, at.y) * smoothstep(1.575, 1.568, at.y);
@@ -97,7 +97,7 @@ void fragment() {
 			colour = mix(colour, vec3(0.012), line);
 			bumps += zip * 0.003 * smoothstep(0.03, 0.022, abs(rest.x));
 		}
-		if (kit == 1) {
+		if (kit == 1 || kit == 3) {
 			vest(rest, colour, rough, glow);
 		}
 	} else if (part == BOTTOM) {
@@ -154,8 +154,8 @@ void fragment() {
 		rough = 0.12;
 	} else {
 		colour *= mix(0.92, 1.05, dirt);
-		if (kit == 1 && abs(rest.x) > 0.3) { // gloves
-			colour = vec3(0.012);
+		if ((kit == 1 || kit == 3) && abs(rest.x) > 0.3) { // gloves
+			colour = kit == 3 ? vec3(0.10, 0.16, 0.42) : vec3(0.012);
 			rough = 0.75;
 		}
 	}

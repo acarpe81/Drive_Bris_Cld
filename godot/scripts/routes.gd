@@ -17,7 +17,7 @@ func _init(roads: RoadNetwork, clear_view: Callable, yards := false) -> void:
 	while grew: # drives that hang on to a street, and those that hang on to them
 		grew = false
 		for i in roads.starts.size():
-			if roads.yards[i] and joined.has(roads.starts[i]) != joined.has(roads.ends[i]):
+			if (roads.yards[i] or roads.for_route[i]) and joined.has(roads.starts[i]) != joined.has(roads.ends[i]):
 				joined[roads.starts[i]] = true
 				joined[roads.ends[i]] = true
 				grew = true
@@ -27,7 +27,7 @@ func _init(roads: RoadNetwork, clear_view: Callable, yards := false) -> void:
 	for i in roads.starts.size():
 		var a := roads.starts[i]
 		var b := roads.ends[i]
-		if not (roads.for_route[i] or (yards and roads.yards[i])) or not joined.has(a) or a == b:
+		if not (roads.for_route[i] or (yards and roads.yards[i])) or not joined.has(a) or not joined.has(b) or a == b:
 			continue
 		# Points along the way too, so that the nearest point to a car is one on its own street.
 		var from := graph.get_point_position(a)

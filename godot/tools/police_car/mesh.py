@@ -191,9 +191,9 @@ def walls(p, move, skip=None):
     return Patch(q.v, q.f, n[same]) if len(same) else q
 
 
-def body_mesh(h):
-    """The right half of the body, on a grid of `h` metres."""
-    x, y, s = np.arange(-0.035, 1.02, h), np.arange(0.2, 1.72, h), np.arange(-2.5, 2.4, h)
+def body_mesh(h, wide=1.02, high=1.72, tail=-2.5, nose=2.4):
+    """The right half of the body, on a grid of `h` metres that reaches this far."""
+    x, y, s = np.arange(-0.035, wide, h), np.arange(0.2, high, h), np.arange(tail, nose, h)
     ys = np.meshgrid(y, s, indexing="ij")
     grid = np.stack([shape.solid(np.full_like(ys[0], a), *ys).astype(np.float32) for a in x])
     v, f, _, _ = marching_cubes(grid, 0)
