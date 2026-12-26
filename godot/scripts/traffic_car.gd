@@ -4,6 +4,7 @@ extends CarState
 
 var kind: Dictionary
 var id := 0
+var paint := Color(0.4, 0.4, 0.42)
 var manner := 1.0 # a little faster or slower than others
 var lane: Dictionary
 ## The way ahead as points, with the length of each stretch that ends there, and the group of traffic
@@ -13,7 +14,6 @@ var lengths := PackedFloat32Array()
 var stops := PackedInt32Array()
 var done := 0.0 # metres along the path
 var speed := 0.0
-var spin := 0.0 # radians a second
 var shift := 0.0 # metres to the left of its lane
 var held := false # by the car in front
 var waited := 0.0
@@ -22,6 +22,14 @@ var passing := 0.0 # seconds left of going round something
 var stuck_for := 0.0
 var loose := 0.0 # above zero while knocked out of its lane and sliding, below once it has stopped
 var braking := false
+
+
+func struck(at: Vector2, way: Vector2, lost: float, sharp := 1.0) -> float:
+	if crumple == null and lost > Crumple.LEAST:
+		crumple = Crumple.new(half, wide, kind.high, kind.folds)
+		crumple.paint = paint
+		crumple.claim()
+	return super(at, way, lost, sharp)
 
 
 func point_at(distance: float) -> Vector2:

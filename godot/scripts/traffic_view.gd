@@ -20,6 +20,7 @@ func _init(of: Traffic, colours: Dictionary) -> void:
 
 
 func _ready() -> void:
+	var looks := {}
 	for kind: Dictionary in Traffic.KINDS:
 		var parts := {}
 		for part in ["body", "wheels", "head", "tail", "sign"]:
@@ -29,12 +30,19 @@ func _ready() -> void:
 			var many := MultiMesh.new()
 			many.transform_format = MultiMesh.TRANSFORM_3D
 			many.use_colors = part != "wheels"
+			many.use_custom_data = part != "wheels"
 			many.mesh = load(path)
 			many.instance_count = traffic.count
+			if part != "wheels":
+				# Lamps of all kinds share a material, but each kind has a size of its own.
+				var look: ShaderMaterial = many.mesh.surface_get_material(0).duplicate()
+				Crumple.new(kind.half, kind.wide, kind.high, kind.folds).dress(look)
+				looks[many] = look
 			many.visible_instance_count = 0
 			var node := MultiMeshInstance3D.new()
 			node.name = "%s_%s" % [kind.name, part]
 			node.multimesh = many
+			node.material_override = looks.get(many)
 			node.custom_aabb = AABB(Vector3(-3000, -5, -3000), Vector3(6000, 160, 6000))
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			if part != "body":
@@ -70,10 +78,13 @@ func show_cars(watcher: Vector2, time: float, ahead: float) -> void:
 		for part: String in parts:
 			var many: MultiMesh = parts[part]
 			many.set_instance_transform(i, at)
+			if part != "wheels":
+				many.set_instance_custom_data(i, Color(car.crumple.layer if car.crumple else 0, 0, 0))
 			match part:
 				"body":
 					var paint: Array = paints[car.kind.name][car.id % 24]
 					many.set_instance_color(i, Color(paint[0], paint[1], paint[2]))
+					car.paint = Color(paint[0], paint[1], paint[2])
 				"head":
 					many.set_instance_color(i, Color(7, 6.4, 5.4) if not hazard else Color(6, 2.2, 0.1) if flash else Color(0.1, 0.1, 0.1))
 				"tail":
@@ -89,7 +100,7 @@ func show_cars(watcher: Vector2, time: float, ahead: float) -> void:
 
 func _place(car: TrafficCar, ahead: float) -> Transform3D:
 	var at := car.pos + car.velocity * ahead
-	return Terrain.stance(at, car.heading + car.spin * ahead, car.y, car.half * 0.62, 0.8)
+	return Terrain.stance(at, car.heading + car.yaw_rate * ahead, car.y, car.half * 0.62, 0.8)
 
 
 func _move_beams(watcher: Vector2, ahead: float) -> void:

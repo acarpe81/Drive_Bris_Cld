@@ -18,8 +18,7 @@ const ARREST_DRAIN := 0.08 # share of the arrest bar lost each second when furth
 const SIGHT_DISTANCE := 140.0
 const CLOSE_DISTANCE := 70.0 # this close, the police can keep track of the suspect round corners
 const ESCAPE_SECONDS := 25.0 # out of sight for this long and the suspect is gone
-const RAM_SPEED := 3.0 # slower bumps do no damage
-const RAM_DAMAGE := 0.02 # damage for each m/s of closing speed
+const RAM_SPEED := 3.0 # slower bumps are not worth a word on the radio
 
 var phase := Phase.WAITING
 ## Caught, but not in handcuffs yet (arrest.gd).
@@ -101,6 +100,7 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 		suspect.braking = true
 		move.call(dt)
 		var hit := CarState.collide(player, suspect)
+		suspect.yaw_rate = 0
 		suspect.read_velocity()
 		bumped.emit(hit, (player.pos + suspect.pos) / 2)
 		return
@@ -108,11 +108,13 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 	suspect.think(dt, player.pos)
 	move.call(dt)
 	var closing := CarState.collide(player, suspect)
-	suspect.read_velocity()
+	if closing > 0:
+		suspect.take_hit()
+	else:
+		suspect.read_velocity()
 	bumped.emit(closing, (player.pos + suspect.pos) / 2)
 	if closing > RAM_SPEED:
 		rams += 1
-		suspect.damage = minf(1, suspect.damage + closing * RAM_DAMAGE)
 
 	_measure(player)
 	if distance < CATCH_DISTANCE:

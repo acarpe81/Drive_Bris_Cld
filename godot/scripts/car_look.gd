@@ -6,6 +6,8 @@ class_name CarLook
 const GLASS := ["clear", "lens", "glass", "privacy", "shade"]
 ## Parts too small, too flat or too hidden for their shadows to be seen.
 const NO_SHADOW := ["letters", "seam", "chrome", "projector", "screen", "drl", "beam", "tail", "red", "bowl", "inside", "groove", "led_case", "grille", "dark"]
+## Parts behind the doors, which must not come through them when they are dented.
+const INSIDE := ["inside", "cloth", "screen", "uniform", "vest", "skin", "dark"]
 ## Lamps that the game turns on and off. Names may end in the side they are on.
 const SWITCHED := ["lamp", "strobe", "red", "head", "brake", "covert", "visor", "rear", "cluster", "main", "sign"]
 
@@ -17,11 +19,37 @@ var lamps := {} # name to material
 var wheel := 0.0
 var roll := 0.0
 var pitch := 0.0
+var crumple: Crumple
+var fixed: Array[Array] = [] # parts that move whole when the car is dented: the part, the place on the car it goes along with, and how far it has moved
+var steam: GPUParticles3D
+
+
+## A plain material that dents with the car. It takes the brightness of a lamp under the same name as Godot's own
+## materials do.
+class Part:
+	extends ShaderMaterial
+	var emission_energy_multiplier := 0.0:
+		set(value):
+			emission_energy_multiplier = value
+			set_shader_parameter("glow", value)
+
+	func _init(from: BaseMaterial3D) -> void:
+		resource_name = from.resource_name
+		shader = load("res://shaders/car_part.gdshader")
+		set_shader_parameter("colour", from.albedo_color)
+		set_shader_parameter("roughness", from.roughness)
+		set_shader_parameter("metallic", from.metallic)
+		set_shader_parameter("specular", from.metallic_specular)
+		set_shader_parameter("shaded", from.vertex_color_use_as_albedo)
+		if from.emission_enabled:
+			set_shader_parameter("light", from.emission)
+			emission_energy_multiplier = from.emission_energy_multiplier
 
 
 ## `shape` has the shader's sizes: axle, wheel, arch and dirt. `without` is a part of the model to leave out,
 ## and `paint` a colour to use instead of the model's own and its markings.
-func _init(file: String, shape: Dictionary, without := "", paint := Color.TRANSPARENT) -> void:
+func _init(file: String, shape: Dictionary, without := "", paint := Color.TRANSPARENT, dents: Crumple = null) -> void:
+	crumple = dents
 	wheel = shape.wheel
 	model = (load(file) as PackedScene).instantiate()
 	model.name = "Model"
@@ -36,16 +64,101 @@ func _init(file: String, shape: Dictionary, without := "", paint := Color.TRANSP
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		var from := mesh.mesh.surface_get_material(0) as BaseMaterial3D
 		var name := from.resource_name
-		if not done.has(name):
-			done[name] = _finish(from, shape, file.get_base_dir(), paint)
-		mesh.material_override = done[name]
+		# Wheels keep their shape, and so do small parts that are models of their own.
+		var bends := crumple != null and mesh.get_parent() != null and _is_flat(mesh)
+		var kind := name if bends else name + " whole"
+		if not done.has(kind):
+			done[kind] = _finish(from, shape, file.get_base_dir(), paint, bends)
+		mesh.material_override = done[kind]
+		if crumple and not bends and mesh.get_parent() == body:
+			fixed.append([mesh, mesh.position, Vector3.ZERO])
 		if name.contains("@") or name in GLASS or name in NO_SHADOW or lamps.has(name):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+	if crumple:
+		for i in 4:
+			fixed.append([hubs[i], hubs[i].position, Vector3.ZERO])
+		_add_steam()
+		crumple.changed.connect(_dent)
+
+
+## Whether a part of the body is modelled in the measure of the whole car.
+func _is_flat(mesh: Node3D) -> bool:
+	var node := mesh
+	while node != body:
+		if node == null or node == model or not node.transform.is_equal_approx(Transform3D.IDENTITY):
+			return false
+		node = node.get_parent() as Node3D
+	return true
+
+
+## Lets the inside of doors, which are cut out after the model is finished, dent too.
+func dent_doors() -> void:
+	if crumple == null:
+		return
+	var done := {}
+	for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		var from := mesh.material_override as StandardMaterial3D
+		if from == null or from.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var door := mesh.get_parent() as CarDoor
+		if (door and (mesh.position + door.position).length() < 0.001) or (door == null and mesh.get_parent() == body and mesh.name.begins_with("Jamb")):
+			if not done.has(from):
+				done[from] = Part.new(from)
+				done[from].shader = load("res://shaders/car_lining.gdshader")
+				crumple.dress(done[from])
+				done[from].set_shader_parameter("within", 0.06)
+			mesh.material_override = done[from]
+		elif door and mesh.mesh is BoxMesh: # the armrest and the pocket
+			fixed.append([mesh, Vector3(crumple.wide * door.side, 0.7, door.position.z + mesh.position.z), Vector3.ZERO])
+
+
+## The car has been hit, or mended.
+func _dent() -> void:
+	for entry in fixed:
+		var part: Node3D = entry[0]
+		var by := crumple.shift_at(entry[1])
+		if part in hubs:
+			by = Vector3(by.x, 0, by.z).limit_length(0.12) # the wheels are held by more than the bodywork
+		elif part.get_parent() is CarDoor and part is MeshInstance3D and part.mesh is BoxMesh:
+			by *= 1.35 # behind the door's skin, wherever that creases
+		part.position += by - entry[2]
+		entry[2] = by
+
+
+## Steam from a broken radiator, and smoke once the engine has suffered.
+func show_steam(speed: float) -> void:
+	var much := clampf((crumple.nose - 0.22) / 0.25, 0, 1)
+	steam.emitting = much > 0
+	steam.amount_ratio = maxf(0.05, much * (1.0 - 0.6 * clampf(speed / 20, 0, 1)))
+	var dark := clampf((crumple.harm - 0.65) / 0.3, 0, 1)
+	((steam.draw_pass_1 as QuadMesh).material as StandardMaterial3D).albedo_color = Color(0.62, 0.64, 0.66).lerp(Color(0.09, 0.09, 0.095), dark)
+
+
+func _add_steam() -> void:
+	steam = spray(0.35, 0)
+	steam.name = "Steam"
+	steam.position = Vector3(0, 0.95, -crumple.half + 0.75)
+	steam.amount = 60
+	steam.lifetime = 2.4
+	steam.local_coords = false
+	steam.emitting = false
+	var rise: ParticleProcessMaterial = steam.process_material
+	rise.emission_box_extents = Vector3(0.45, 0.05, 0.3)
+	rise.spread = 22
+	rise.initial_velocity_min = 0.5
+	rise.initial_velocity_max = 1.5
+	rise.inherit_velocity_ratio = 0.15
+	rise.gravity = Vector3(0.25, 0.7, 0.1)
+	rise.damping_min = 0.4
+	rise.damping_max = 0.9
+	model.add_child(steam)
+
+
 ## The suspect's car has a painted "shell" under skins called name@order. The police car has a "body" and
 ## "letters" that share one picture of its markings, which lies next to the model.
-func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Color) -> Material:
+func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Color, bends := false) -> Material:
 	var name := from.resource_name
 	from = from.duplicate() # or a car made later from the same file would get these changes too
 	if paint.a > 0 and name in ["body", "plain"]:
@@ -58,15 +171,29 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Col
 		if paint.a > 0 and name == "privacy":
 			from.albedo_color.a = 0.70 # clear enough to see the lamps behind it
 		pane.set_shader_parameter("colour", from.albedo_color)
+		if bends:
+			crumple.dress(pane)
 		return pane
 	if name not in ["shell", "body", "letters"] and not skinned:
-		if from.emission_enabled and name.get_slice("_", 0) in SWITCHED:
-			lamps[name] = from
-			from.emission_energy_multiplier = 0
 		if from.roughness > 0.6:
 			from.metallic_specular = 0.2 # or rubber and cloth look brown under the street lamps
+		var lamp := from.emission_enabled and name.get_slice("_", 0) in SWITCHED
+		if bends and from.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+			var part := Part.new(from)
+			crumple.dress(part)
+			if name in INSIDE:
+				part.set_shader_parameter("within", 0.12)
+			if lamp:
+				lamps[name] = part
+				part.emission_energy_multiplier = 0
+			return part
+		if lamp:
+			lamps[name] = from
+			from.emission_energy_multiplier = 0
 		if from.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			from.render_priority = 60
+		if name == "tyre":
+			from.cull_mode = BaseMaterial3D.CULL_DISABLED # the ribs of the tread are modelled facing inwards
 		return from
 
 	var look := ShaderMaterial.new()
@@ -74,6 +201,8 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Col
 	for key: String in shape:
 		look.set_shader_parameter(key, shape[key])
 	look.set_shader_parameter("roughness", from.roughness)
+	if bends:
+		crumple.dress(look)
 	if name == "shell" or name == "body":
 		look.set_shader_parameter("colour", from.albedo_color)
 	if name == "body" and paint.a > 0:

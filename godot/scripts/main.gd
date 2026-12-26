@@ -28,6 +28,7 @@ var sounds := Sounds.new()
 var music := Music.new()
 var radio := Radio.new()
 var helicopter := Helicopter.new()
+var debris := Debris.new()
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -72,6 +73,9 @@ func _ready() -> void:
 	add_child(radio) # after the music, which it quietens
 	add_child(look)
 	add_child(helicopter)
+	add_child(debris)
+	Crumple.spill = debris.spill
+	car.scraped.connect(func(at: Vector2) -> void: debris.scrape(at, car.handling.y))
 	for source: Object in [car, suspect_car, chase, traffic]:
 		source.bumped.connect(sounds.crash)
 	car.bumped.connect(radio.crash)
@@ -129,6 +133,8 @@ func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 
 
 func reset() -> void:
+	car.mend()
+	debris.clear()
 	var spot := Areas.spot(street, area)
 	put_player(spot.at.x, spot.at.y, spot.heading)
 	if chase.phase != Chase.Phase.WAITING:

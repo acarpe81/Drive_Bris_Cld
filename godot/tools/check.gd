@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,9 +37,10 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
+			car.mend()
 			await call("check_" + part)
 			print("      %s took %.1f s" % [part, (Time.get_ticks_msec() - since) / 1000.0])
 	print("%d wrong" % failures)
@@ -147,11 +148,14 @@ func road_named(name: String) -> PackedVector2Array:
 	return best
 
 
-## Steers along a line and returns the heights passed.
+## Steers along a line and returns the heights passed. After clipping a corner, it backs off and tries again.
 func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
+	car.mend()
 	main.put_player(way[0].x, way[0].y, CarState.heading_to(way[0], way[1]))
 	var heights := [car.handling.y]
 	var next := 1
+	var stuck := 0.0
+	var backing := 0.0
 	for i in int(seconds / STEP):
 		var at: Vector2 = car.handling.pos
 		while next < way.size() and at.distance_to(way[next]) < 6:
@@ -162,6 +166,11 @@ func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
 		var aim := way[next - 1] + line * ((at - way[next - 1]).dot(line) + 8)
 		var error := angle_difference(car.handling.heading, CarState.heading_to(at, aim))
 		car.pedals = {"throttle": 1.0 if car.handling.forward_speed() < speed else 0.0, "brake": 0.0, "steer": clampf(error * 3, -1, 1), "handbrake": false}
+		stuck = stuck + STEP if car.handling.velocity.length() < 0.5 else 0.0
+		backing = 1.5 if stuck > 1 else backing - STEP
+		if backing > 0:
+			stuck = 0
+			car.pedals = {"throttle": 0.0, "brake": 1.0, "steer": clampf(error * -3, -1, 1), "handbrake": false}
 		car.drive(STEP)
 		if i % 12 == 0:
 			heights.append(car.handling.y)
@@ -228,7 +237,7 @@ func check_streets() -> void:
 		var length := 0.0
 		for i in range(1, way.size()):
 			length += way[i].distance_to(way[i - 1])
-		follow(way, 11, length / 8 + 4)
+		follow(way, 11, length / 8 + 12)
 		if car.handling.pos.distance_to(way[-1]) > 12:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
@@ -297,8 +306,9 @@ func check_walls() -> void:
 		drive(5, 1)
 		if in_house(car.handling.pos):
 			inside.append(degrees)
+		var from: Vector2 = car.handling.pos
 		drive(3, 0, 1)
-		if car.handling.forward_speed() > -2:
+		if car.handling.pos.distance_to(from) < 1: # it may since have backed into something else
 			stuck.append(degrees)
 	expect("walls stop the car at every angle, went in at", inside.is_empty(), inside)
 	expect("the car can back away again, stuck at", stuck.is_empty(), stuck)
@@ -1080,6 +1090,147 @@ func check_cars() -> void:
 	car.use_car(false)
 	main.start_in(0)
 	car.set_process(true)
+
+
+## Drives into the wall of a house at a speed, turned from it by some degrees. Returns the speed that the blow took.
+func crash_into_wall(speed: float, degrees := 0.0) -> float:
+	var heading := deg_to_rad(20)
+	main.put_player(430, -78, heading)
+	car.mend()
+	var wall: Dictionary = main._look(car.handling.pos, car.handling.pos + CarState.facing(heading) * 200)
+	var out := Vector2(wall.normal.x, wall.normal.z)
+	if out.dot(CarState.facing(heading)) > 0:
+		out = -out
+	var at := Vector2(wall.position.x, wall.position.z)
+	heading = CarState.heading_to(out, Vector2.ZERO)
+	main.put_player(at.x + out.x * 5, at.y + out.y * 5, heading + deg_to_rad(degrees))
+	car.handling.velocity = -out * speed
+	var hardest := [0.0]
+	var note := func(hard: float, _at: Vector2) -> void: hardest[0] = maxf(hardest[0], hard)
+	car.bumped.connect(note)
+	drive(5.5 / speed + 0.5, 0)
+	car.bumped.disconnect(note)
+	return hardest[0]
+
+
+func check_damage() -> void:
+	# The sums of a crash.
+	for degrees: float in [0, 35, 90, 180]:
+		var a := CarState.new()
+		var b := CarState.new()
+		a.mass = 2050
+		b.mass = 1250
+		for c: CarState in [a, b]:
+			c.crumple = Crumple.new(c.half, c.wide, 1.6, Vector2(1.2, 0.8))
+		a.velocity = Vector2(0, -16)
+		b.heading = deg_to_rad(degrees)
+		b.pos = Vector2(0.8, -4)
+		var hit := 0.0
+		for i in 60:
+			hit = maxf(hit, CarState.collide(a, b))
+			a.pos += a.velocity * STEP
+			b.pos += b.velocity * STEP
+		var kept := a.velocity * a.mass + b.velocity * b.mass
+		expect("at %d degrees, weight times speed is the same before and after" % degrees, kept.distance_to(Vector2(0, -16 * 2050)) < 1 and hit > 9, [hit, kept / 2050])
+		expect("  the lighter car is damaged more, and an uneven hit turns it", b.crumple.harm > a.crumple.harm and a.crumple.harm > 0 and absf(b.yaw_rate) > 0.15, [a.crumple.harm, b.crumple.harm, a.yaw_rate, b.yaw_rate])
+		var energy := a.velocity.length_squared() * a.mass + b.velocity.length_squared() * b.mass + a.yaw_rate ** 2 * a.inertia() + b.yaw_rate ** 2 * b.inertia()
+		expect("  no energy comes from nowhere", energy < 256 * 2050, energy / (256 * 2050))
+
+	# Into a wall, faster and faster.
+	var crushed := []
+	var health := []
+	for speed: float in [1.4, 5, 10, 15, 25, 35]:
+		var lost := crash_into_wall(speed)
+		crushed.append(snappedf(car.crumple.nose, 0.01))
+		health.append(snappedf(car.handling.health, 0.01))
+		print("      at %d mph: lost %.1f m/s, crush %.2f m, corners %s, harm %.2f, turning %.2f, moving %.1f" % [speed * 2.237, lost, car.crumple.nose, car.crumple.corners, car.crumple.harm, car.handling.yaw_rate, car.handling.forward_speed()])
+	var rising := range(1, crushed.size()).all(func(i: int) -> bool: return crushed[i] >= crushed[i - 1])
+	expect("metres of crush grow with speed, from none at walking pace", rising and crushed[0] == 0 and crushed[1] > 0.03 and crushed[1] < 0.3 and crushed[3] > 0.35, crushed)
+	expect("the engine suffers, but never stops", health[0] == 1 and health[-1] < 0.7 and health[-1] >= 0.5, health)
+	var cabin := 0.0
+	var worst := 0.0
+	for z in range(-23, 24):
+		for x in range(-9, 10, 3):
+			var by := car.crumple.shift_at(Vector3(x / 10.0, 0.7, z / 10.0)).length()
+			worst = maxf(worst, by)
+			if z > -8 and z < 13:
+				cabin = maxf(cabin, by)
+	expect("the cabin holds in the worst crash, while the front folds up", cabin < 0.2 and worst > 0.5, [cabin, worst])
+	var from := car.handling.pos
+	car.handling.velocity = Vector2.ZERO
+	drive(1.5, 0, 1)
+	expect("a wreck can still back away", car.handling.pos.distance_to(from) > 1, car.handling.pos.distance_to(from))
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	from = car.handling.pos
+	drive(5, 1)
+	expect("and drive on, slower: m/s after 5 s", car.handling.forward_speed() > 9 and car.handling.pos.distance_to(from) > 20, car.handling.forward_speed())
+
+	# One corner at a time.
+	for degrees: float in [-35, 35]:
+		crash_into_wall(14, degrees)
+		var c := car.crumple.corners
+		var left := degrees < 0
+		expect("turned %d degrees, one front corner takes it and the car pulls to that side" % degrees, (c[0] > c[1] + 0.1) == left and (c[1] > c[0] + 0.1) != left and (car.handling.pull > 0.003) == left and absf(car.handling.pull) > 0.003, [c, car.handling.pull])
+		expect("  and the lamp there goes out", car.beams.size() == 2, car.handling.yaw_rate)
+		car.flash(0.1)
+		expect("  while the other still shines", (car.beams[0].light_energy < 3) == left and (car.beams[1].light_energy < 3) != left, [car.beams[0].light_energy, car.beams[1].light_energy])
+	car.mend()
+	var untouched := car.crumple.nose == 0 and car.handling.health == 1 and car.handling.pull == 0 and car.look.fixed.all(func(e: Array) -> bool: return (e[0] as Node3D).position.is_equal_approx(e[1]) or e[2].is_zero_approx())
+	expect("mended, it is as new", untouched and car.crumple.moved.count(Vector3.ZERO) == car.crumple.moved.size(), car.crumple.nose)
+
+	# How long the sums take, as they must not make the picture stutter.
+	var since := Time.get_ticks_usec()
+	for i in 10:
+		car.crumple.press(Vector2(0, -2.3), Vector2(0, 1), 9, 1, Vector2.ZERO, 0, 0)
+	expect("milliseconds for a crash", (Time.get_ticks_usec() - since) / 10000.0 < 16, (Time.get_ticks_usec() - since) / 10000.0)
+	since = Time.get_ticks_usec()
+	for i in 10:
+		car.crumple.scrape(Vector2(0.95, -1), 0.05)
+	expect("milliseconds for a scrape", (Time.get_ticks_usec() - since) / 10000.0 < 6, (Time.get_ticks_usec() - since) / 10000.0)
+	car.mend()
+
+	# More wrecks than there is room for.
+	var wrecks: Array[TrafficCar] = []
+	for i in 40:
+		var wreck := TrafficCar.new()
+		wreck.kind = Traffic.KINDS[i % 5]
+		wreck.half = wreck.kind.half
+		wreck.struck(Vector2(0, -wreck.half), Vector2(0, 1), 9)
+		wrecks.append(wreck)
+	var layers := wrecks.map(func(w: TrafficCar) -> int: return w.crumple.layer).filter(func(n: int) -> bool: return n > 0)
+	var twice := layers.filter(func(n: int) -> bool: return layers.count(n) > 1)
+	expect("each dented car has its own dents", twice.is_empty() and layers.size() == Crumple.LAYERS - 3 and wrecks[-1].crumple.layer > 0 and layers.min() > 2, layers)
+	wrecks.clear()
+
+	# A nudge behind the back wheel turns the suspect round, and it drives on.
+	var chase: Chase = main.chase
+	main.traffic.count = 0
+	main.traffic.cars.clear()
+	var line := road_named("Hotwell Road")
+	chase.chance.seed = 5
+	chase.start(car.handling)
+	var suspect := chase.suspect
+	for i in int(3 / STEP):
+		chase.update(STEP, car.handling, main.suspect_car.move)
+	var ahead := CarState.facing(suspect.heading)
+	var right := Vector2(-ahead.y, ahead.x)
+	car.put_at((suspect.pos - ahead * 2.4 - right * 1.95).x, (suspect.pos - ahead * 2.4 - right * 1.95).y, suspect.heading - 0.12, suspect.y)
+	car.handling.velocity = suspect.velocity + right * 5 + ahead * 1
+	var was := suspect.heading
+	var round := 0.0
+	var skidded := false
+	for i in int(8 / STEP):
+		if i < 40:
+			car.handling.pos += car.handling.velocity * STEP
+		chase.update(STEP, car.handling, main.suspect_car.move)
+		skidded = skidded or suspect.adrift > 0
+		if skidded and i < 2.5 / STEP:
+			round = maxf(round, absf(angle_difference(was, suspect.heading)))
+	expect("a nudge beside the back wheel spins the suspect, degrees", skidded and rad_to_deg(round) > 25, rad_to_deg(round))
+	expect("who then gets going again", suspect.adrift == 0 and absf(suspect.speed) > 3, suspect.speed)
+	chase.phase = Chase.Phase.WAITING
+	main.traffic.count = Traffic.COUNT
+	main.start_in(0)
 
 
 func press(key: Key) -> void:

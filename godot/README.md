@@ -37,7 +37,8 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
 | `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad |
 | `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
-| `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
+| `scripts/car_state.gd`, `handling.gd` | Where a car is, the forces of a crash, and the driving physics |
+| `scripts/crumple.gd`, `debris.gd` | The dents in a car and what they do to it; glass, bits and sparks that fly off |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
 | `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
@@ -104,6 +105,19 @@ and handcuffs them. Enter skips it.
   places that nothing blocks.
 - `scripts/car_door.gd` cuts the door out of the finished model when the game loads, along an outline given in
   `suspect_car.gd` and `police_car.gd`. After a change to the shape of either car, look at those outlines again.
+
+## Crashes
+
+- `CarState.collide` and `hit_wall` treat a car as a box with a weight. A blow away from its middle turns it, both cars
+  feel the same force, so a small car comes off worse than a bus, and gentle bumps bounce while hard ones do not.
+- `scripts/crumple.gd` turns the speed that a car loses into dents. The depth grows evenly with that speed, a rule from
+  crash investigation (Campbell, 1974); `DEPTH` and `LEAST` say how fast. A lamp post sinks in deeper than a wall,
+  the ends of a car fold up, and the cabin holds.
+- The dents are kept in a loose grid of points through the car. `shaders/crumple.gdshaderinc` bends every part of the
+  model along with it, adds the creases, and shows bare metal and cracked glass. A new part of a car needs one of the
+  shaders that include it, or `CarLook` will leave it where it was.
+- `Handling.feel` says what the damage does: less power, pulling to the damaged side and less grip. The car can always
+  be driven. R mends it.
 
 ## The police car
 
