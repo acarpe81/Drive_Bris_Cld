@@ -1,6 +1,6 @@
 """Who walks about: bodies, clothes and the colours each may wear."""
 from body import thin
-from dress import (backpack, baton, beanie, chest_radio, coat, duty_belt, flat_cap, handcuffs, head_and_hands, leggings, long_hair,
+from dress import (air_set, backpack, baton, branch, beanie, chest_radio, coat, duty_belt, fire_helmet, flat_cap, handcuffs, head_and_hands, leggings, long_hair,
                    peaked_cap, phone, scarf, shoes, short_hair, shoulder_bag, tied_hair, trousers)
 
 PALE, OLIVE, BROWN, DARK = [0.37, 0.225, 0.165], [0.28, 0.17, 0.112], [0.145, 0.078, 0.048], [0.080, 0.043, 0.028]
@@ -55,12 +55,14 @@ CAST = [
            walk={'wide': 0.065, 'sway': 1.2}),
 ]
 
-# The two in the arrest (arrest.py), who are never among the people on the pavements.
+# The two in the arrest (arrest.py) and the one with the fire hose, who are never among the people on the pavements.
 SCENE = [
     person('officer', 'male', 1.82, muscle='average', old=0.2, top={'ease': 0.030, 'sleeve': 0.012, 'collar': 'round'}, hat='police', hair='crop', boot=True, job='officer',
            skin=([0.36, 0.215, 0.155],), hairs=[HAIR[1]], tops=[[0.010, 0.011, 0.014]], bottoms=[[0.009, 0.0095, 0.011]], cloth=2, zip=False),
     person('suspect', 'male', 1.76, top={'ease': 0.022, 'sleeve': 0.020, 'collar': 'hood'}, hair='short', beard=0.55, job='suspect',
            skin=(PALE,), hairs=[HAIR[0]], tops=[[0.115, 0.115, 0.122]], bottoms=[[0.016, 0.017, 0.021]], cloth=2, zip=False),
+    person('firefighter', 'male', 1.80, top={'ease': 0.032, 'sleeve': 0.024, 'collar': 'stand', 'flare': 0.01}, hat='fire', bag='air', boot=True, job='firefighter',
+           skin=([0.33, 0.20, 0.145],), hairs=[HAIR[0]], tops=[[0.185, 0.125, 0.055]], bottoms=[[0.175, 0.118, 0.052]], cloth=2, zip=False),
 ]
 
 
@@ -70,7 +72,7 @@ def dress(body, who):
     upper = coat(body, long=who['long'] or None, **who['top'])
     face, hands, *eyes = head_and_hands(body, who['beard'])
     lower = legs(body, under=who['long'] + 0.09 if who['long'] else None)
-    held = {'officer': baton, 'suspect': handcuffs}.get(who['job'], phone)
+    held = {'officer': baton, 'suspect': handcuffs, 'firefighter': branch}.get(who['job'], phone)
     out = [(face, 3000), (hands, 1000), *[(e, 80) for e in eyes], (upper, 2700), (lower, 1500), (held(body), 800)]
     out += [(s, 260) for s in shoes(body, boot=who['boot'])]
     hair = {
@@ -83,6 +85,9 @@ def dress(body, who):
     if who['hat'] == 'police':
         cap, peak = peaked_cap(body)
         out += [(cap, 1100), (peak, 200)]
+    elif who['hat'] == 'fire':
+        helmet, visor = fire_helmet(body)
+        out += [(helmet, 1400), (visor, 80)]
     elif who['hat']:
         out.append((hats[who['hat']](), 700))
     if who['job'] == 'officer':
@@ -92,6 +97,8 @@ def dress(body, who):
     if who['bag'] == 'pack':
         bag, *straps = backpack(body, upper)
         out += [(bag, 500), *[(s, 200) for s in straps]]
+    elif who['bag'] == 'air':
+        out += [(p, 260) for p in air_set(body, upper)]
     elif who['bag'] == 'shoulder':
         bag, strap = shoulder_bag(body, upper)
         out += [(bag, 300), (strap, 160)]

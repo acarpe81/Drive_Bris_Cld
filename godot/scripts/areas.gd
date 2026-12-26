@@ -23,6 +23,8 @@ const ALL: Array[Dictionary] = [
 		"about": "Ladies Mile, a long and quiet straight over open grass."},
 	{"name": "Redland", "picture": "redland", "street": "Chandos Road", "near": Vector2(-395, -1892), "towards": Vector2(-204, -1993),
 		"about": "Chandos Road, among terraced streets with parked cars on both sides."},
+	{"name": "Southmead", "picture": "southmead", "street": "Southmead Road", "near": Vector2(-62, -4881), "towards": Vector2(-105, -4837),
+		"about": "Southmead Road, in the north of the city, with a fire station and a big hospital close by."},
 ]
 
 

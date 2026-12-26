@@ -256,6 +256,35 @@ class Mover:
             poses.append(pose)
         return poses, 0.0
 
+    def _aiming(self, breath=0.0):
+        """The arms of somebody who holds a fire hose with both hands, and leans into it."""
+        on = lambda bone, *at: (lambda g, place: place(bone) + g[bone] @ np.array(at, float))
+        return {
+            'reach_r': (on('spine_03', 0.165, 0.250, 0.035 + 0.002 * breath), (0.35, -1, -0.8)),
+            'reach_l': (on('spine_03', 0.095, 0.400, 0.055 + 0.002 * breath), (-1, -0.1, -0.7)),
+        }
+
+    def hose(self, seconds=4.0):
+        """Standing with the feet apart, one ahead of the other."""
+        n = round(seconds * FPS / 2)
+        y = self.h['foot_l'][1]
+        poses = []
+        for i in range(n):
+            breath = math.sin(math.tau * i / n)
+            pose = self.standing(0)
+            pose |= {'foot_l': ([-0.13, y + 0.24, self.ankle], 0, 10), 'foot_r': ([0.15, y - 0.24, self.ankle], 0, 34), 'hips': [0, 0.02, -0.062 + 0.002 * breath],
+                     'pelvis': lean(5, 0, -10), 'spine': (9 + 0.8 * breath, 0, 6), 'head': (-9, 0, 4)}
+            poses.append(pose | self._aiming(breath))
+        return poses, 0.0
+
+    def hose_walk(self, **stroll):
+        """The same arms over careful steps."""
+        poses, speed = self.walk(**stroll)
+        for i, pose in enumerate(poses):
+            sway = math.cos(math.tau * i / len(poses))
+            pose |= {'pelvis': lean(5, 0, -3 * sway), 'spine': (9, 0, 3 * sway), 'head': (-9, 0, 0)} | self._aiming()
+        return poses, speed
+
     # Falling and getting up go through a few set positions.
 
     def _lying(self):

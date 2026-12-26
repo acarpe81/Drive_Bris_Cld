@@ -16,6 +16,8 @@ const CARS := [
 	{"name": "Getaway driver", "picture": "res://police_car/getaway.jpg", "about": "Lose the police before they box you in."},
 	{"name": "Ambulance", "picture": "res://ambulance/ambulance.jpg", "script": "res://scripts/ambulance_game.gd",
 		"about": "Rush to people who are hurt or ill, and race them to the BRI or Southmead Hospital."},
+	{"name": "Fire engine", "picture": "res://fire_engine/fire_engine.jpg", "script": "res://scripts/fire_game.gd",
+		"about": "Race from the fire station to the blaze, then take the hose and put it out."},
 ]
 # A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
 const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]
@@ -204,9 +206,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			detail_asked.emit(1)
 		else:
 			test_asked.emit()
-	elif key >= KEY_1 and key < KEY_1 + buttons.size():
+	elif key >= KEY_0 and key <= KEY_9 and (key - KEY_1 + 10) % 10 < buttons.size(): # 0 is the tenth
 		get_viewport().set_input_as_handled()
-		choose(key - KEY_1)
+		choose((key - KEY_1 + 10) % 10)
 
 
 ## The pin nearest to a place on the map, or -1.

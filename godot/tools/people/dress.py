@@ -427,6 +427,69 @@ def baton(body):
     return out
 
 
+BRANCH_TIP = 0.30 # metres from the fist to the end of the nozzle
+
+
+def branch(body):
+    """The nozzle of a fire hose, held by a pistol grip in the right hand, with the start of the hose behind it. It points
+    the way the forearm does, and counts as a PHONE, which the shader can hide."""
+    at, way, across = _hand(body, 'r')
+    over = at + across * 0.075
+    grip = tube([at - across * 0.055, at + across * 0.06], [[0.017, 0.021]] * 2, PHONE, 'hand_r', 8)
+    line = [(-0.16, 0.036), (-0.05, 0.036), (-0.045, 0.027), (0.06, 0.027), (0.065, 0.036), (0.16, 0.036), (0.165, 0.030), (0.21, 0.030), (0.215, 0.041), (0.285, 0.041), (0.30, 0.034)]
+    barrel = tube([over + way * a for a, _ in line], [[r, r] for _, r in line], PHONE, 'hand_r', 12)
+    # Black, with bright metal at the couplings.
+    along = (barrel.v - over) @ way
+    barrel.c[:] = np.where(((along > 0.062) & (along < 0.162))[:, None], 1.0, 0.12)
+    grip.c[:] = 0.12
+    return join_one([barrel, grip])
+
+
+def branch_end(body):
+    at, way, across = _hand(body, 'r')
+    return at + across * 0.075 + way * BRANCH_TIP
+
+
+def fire_helmet(body):
+    """A shell that comes down over the ears, with a comb along the top, and the dark visor pushed up at the front."""
+    keep = lambda r: r[:, 2] > np.interp(r[:, 1], [-0.1, -0.02, 0.04, 0.1], [-0.075, -0.070, 0.0, 0.046])
+    shell = _head_shell(body, keep, lambda r: 0.030 + 0.012 * step(-0.02, 0.10, r[:, 2]))
+    a = head_centre(body)
+    top = shell.v[:, 2].max()
+    comb = tube([[0, a[1] + 0.115, a[2] + 0.075], [0, a[1] + 0.07, top - 0.012], [0, a[1] - 0.01, top + 0.004], [0, a[1] - 0.08, top - 0.022], [0, a[1] - 0.125, a[2] + 0.03]], [[0.020, 0.014]] * 5, HAT, 'head')
+    brim = ring([0, a[1] + 0.002, a[2] + 0.022], 0.108, 0.136, 0.008, 0.010, body_top(body), HAT, 0.022)
+    brim.w = bound_to(brim.v, 'head')
+    hat = fuse([shell, comb, brim], 0.0075, 4, HAT)
+    v, f = [], []
+    for row, (z, out) in enumerate(((0.050, 0.010), (0.075, 0.013), (0.105, 0.006), (0.120, -0.006))):
+        for i in range(13):
+            t = (-1 + i / 6) * 1.15
+            v.append([math.sin(t) * (0.112 + out), a[1] + 0.004 + math.cos(t) * (0.138 + out), a[2] + z])
+    for row in range(3):
+        for i in range(12):
+            one, two = row * 13 + i, (row + 1) * 13 + i
+            f.append([one + 1, one, two, two + 1])
+    v = np.array(v)
+    return hat, Piece(v, f, bound_to(v, 'head'), SHOE) # as shiny as the shoes
+
+
+def air_set(body, coat_piece):
+    """The cylinder and the back plate of a breathing set."""
+    h = body.heads
+    middle = (h['spine_02'] + h['neck_01']) / 2
+    back = coat_piece.v[(np.abs(coat_piece.v[:, 0]) < 0.08) & (np.abs(coat_piece.v[:, 2] - middle[2]) < 0.12), 1].min()
+    z = middle[2] - 0.05
+    bottle = tube([[0, back - 0.095, z - 0.27], [0, back - 0.095, z - 0.24], [0, back - 0.095, z + 0.17], [0, back - 0.095, z + 0.21], [0, back - 0.095, z + 0.22]], [[0.030, 0.030], [0.072, 0.072], [0.072, 0.072], [0.045, 0.045], [0.010, 0.010]], BAG, 'spine_03', 16)
+    plate = ball([0, back - 0.015, z - 0.02], [0.11, 0.022, 0.25], BAG, 'spine_03', 8, 14, 0.5)
+    plate.c[:] = 0.15
+    valve = ball([0, back - 0.095, z - 0.29], [0.035, 0.03, 0.03], BAG, 'spine_03', 6, 10, 0.6)
+    valve.c[:] = 0.15
+    _, *straps = backpack(body, coat_piece)
+    for s in straps:
+        s.c[:] = 0.12
+    return [bottle, plate, valve, *straps]
+
+
 def handcuffs(body):
     """A ring round each wrist. The game shows them once they are on, and they count as a PHONE too."""
     rings = []

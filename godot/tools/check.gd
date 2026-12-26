@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit ambulance deck game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit ambulance deck fire game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -38,7 +38,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "ambulance", "deck", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "ambulance", "deck", "fire", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
@@ -1790,6 +1790,128 @@ func check_deck() -> void:
 	press(KEY_F12) # hands back on the keys, for the parts after this
 	await process_frame
 	main.start_in(0)
+
+
+## The fire engine game: the station, a call-out, the hose, and what wins and loses.
+func check_fire() -> void:
+	main.take_on("res://scripts/fire_game.gd")
+	var game: FireGame = main.mode
+	var engine: FireEngine = game.vehicle
+	engine.player_drives = false
+	game.chance.seed = 5
+	main.start_in(0)
+	await physics_frame
+	expect("both fire stations are on the map", main.stations.size() == 2, main.stations.map(func(s: FireStation) -> String: return s.title))
+	expect("the engine stands in one, behind its door", game.station != null and game.station.inside(engine.handling.pos) and game.station.shut.collision_layer != 0, engine.handling.pos)
+	var fire := game.place
+	expect("there is a call, to a street with a name", fire != null and fire.road != "" and game.message().begins_with("Fire call"), game.message())
+	var stood := engine.handling.pos
+	engine.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+	for i in 240:
+		main._physics_process(STEP)
+	expect("it waits for the door", engine.handling.pos.distance_to(stood) < 0.5, engine.handling.pos.distance_to(stood))
+	game.station._process(4)
+	var hits := [0.0]
+	var hit := func(speed: float, _at: Vector2) -> void: hits[0] = maxf(hits[0], speed)
+	engine.bumped.connect(hit)
+	for i in 900:
+		engine.pedals = {"throttle": 0.5 if engine.handling.forward_speed() < 5 else 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+		main._physics_process(STEP)
+		if engine.handling.pos.distance_to(stood) > 13:
+			break
+	engine.bumped.disconnect(hit)
+	expect("and then drives out without touching anything, m", engine.handling.pos.distance_to(stood) > 12 and hits[0] < 0.5, "%.1f, hit at %.1f m/s" % [engine.handling.pos.distance_to(stood), hits[0]])
+	expect("the way there is shown, m", game.left > 300 and game.left < 5000 and game.way.size() > 5, game.left)
+
+	# How it drives.
+	var h := Handling.new()
+	engine.handling = h
+	engine._equip()
+	var seconds := 0.0
+	while h.forward_speed() < 13.4 and seconds < 60:
+		h.step(1, 0, 0, false, STEP)
+		seconds += STEP
+	expect("30 mph takes a lorry's time, s", seconds > 4 and seconds < 12, seconds)
+	var far := 0.0
+	while h.forward_speed() > 0.2:
+		h.step(0, 1, 0, false, STEP)
+		far += h.forward_speed() * STEP
+	expect("and stops from there in, m", far > 9 and far < 22, far)
+
+	# At the fire. A minute's burning makes it spread.
+	for i in 900:
+		game.blaze.update(0.1)
+	expect("a fire left alone spreads", game.blaze.burning() > 2 and game.blaze.damage > 0.1, "%d burn, %.2f lost" % [game.blaze.burning(), game.blaze.damage])
+	main.put_player(fire.stop.x, fire.stop.y, fire.stop_heading, fire.middle.y)
+	await physics_frame
+	for i in 30:
+		engine.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		main._physics_process(STEP)
+	expect("near it, the game says to get out", game.can_get_out() and "get out" in game.message(), game.message())
+	press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	var man := game.man
+	expect("Enter does so", game.on_foot() and engine.held, game.message())
+	expect("beside the engine and not in a wall", not in_house(man.pos) and absf(engine.handling.inside(man.pos).x) > 1.25, man.pos)
+	var before := game.blaze.strength()
+	var most := 0.0
+	seconds = 0
+	while game.stage == FireGame.Stage.WORKING and seconds < 150:
+		var worst := 0
+		for i in game.blaze.flames.size():
+			if game.blaze.flames[i].heat > game.blaze.flames[worst].heat:
+				worst = i
+		if int(seconds * 120) % 60 == 0:
+			look_at_fire(man, fire.seats[worst].at)
+		var close := Vector2(fire.middle.x, fire.middle.z).distance_to(man.pos) < 13
+		man.asked = {"move": Vector2(0, 0 if close else 1), "spray": seconds > 1}
+		main._physics_process(STEP)
+		seconds += STEP
+		if game.jet.landed != Vector3.INF and seconds > 4:
+			most = maxf(most, game.used)
+	expect("the water puts it out, s", game.stage == FireGame.Stage.SAVED and seconds > 8, "%.0f s, it burned at %.2f" % [seconds, before])
+	expect("  with water from the tank, litres", most > 100 and game.tank < FireGame.TANK, most)
+	expect("  and the game says how it went", game.tone() == GameMode.Tone.GOOD and "saved" in game.message(), game.message())
+	press(KEY_ENTER)
+	press(KEY_N)
+	await process_frame
+	await process_frame
+	expect("N gives the next call, from the station", game.stage == FireGame.Stage.TURNOUT and not game.on_foot() and game.station.inside(engine.handling.pos), game.message())
+
+	# Nobody comes.
+	for i in 6000:
+		game.blaze.update(0.1)
+	main._physics_process(STEP)
+	expect("a fire that nobody comes to is lost", game.tone() == GameMode.Tone.BAD, game.message())
+	# Every sort of place, all over the map.
+	var kinds := {}
+	var wrong := []
+	for i in 60:
+		var there := FirePlace.find(main, main.routes(), engine.handling.pos, 200, 3000, game.chance)
+		if there == null:
+			wrong.append("none")
+			continue
+		kinds[there.what] = kinds.get(there.what, 0) + 1
+		var from := Vector3(there.stop.x, there.middle.y, there.stop.y)
+		for seat in there.seats:
+			if there.car == null and (seat.at - from).dot(seat.out) > 0:
+				wrong.append("%s faces away from %s" % [there.what, there.road])
+	expect("fires start in many sorts of places", kinds.size() >= 4 and wrong.is_empty(), "%s %s" % [kinds, wrong])
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	expect("the start screen shows which game it is", main.menu.visible and StartMenu.CARS[main.menu.car].name == "Fire engine", StartMenu.CARS[main.menu.car].name)
+	main.take_on("")
+	main.start_in(0)
+	expect("and the police car comes back", main.my_car() == car and car.visible and not engine.visible and not game.blaze.light.visible, main.my_car().name)
+
+
+func look_at_fire(man: Firefighter, at: Vector3) -> void:
+	for i in 4: # the camera moves as they turn
+		var way := (at - man.view(man.foot()).origin).normalized()
+		man.turn = atan2(-way.x, -way.z)
+		man.pitch = asin(way.y)
 
 
 func check_game() -> void:

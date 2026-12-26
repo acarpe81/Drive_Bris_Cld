@@ -36,6 +36,12 @@ func _init() -> void:
 	save("glass", breaking_glass(), false)
 	save("thud", thud(), false)
 	save("cuffs", handcuffs(), false)
+	save("fire", fire())
+	save("hose", hose())
+	save("steam", steam(), false)
+	save("alarm", alarm(), false)
+	save("shutter", shutter())
+	save("air_brake", air_brake(), false)
 	quit()
 
 
@@ -359,4 +365,86 @@ func handcuffs() -> PackedFloat32Array:
 		burst(sound, at, 0.02, 4200, 1.0, 1.0, 300)
 		at += 0.024 + 0.006 * i
 	struck(sound, at, [[1900, 0.5, 60], [3150, 0.6, 50], [5300, 0.4, 55]])
+	return sound
+
+
+## A house on fire: a low, uneven roar, with wood that cracks.
+func fire() -> PackedFloat32Array:
+	var seconds := 6.0
+	var roar := band(band(noise(seconds), 95, 0.5), 140, 0.4)
+	var rush := band(noise(seconds), 620, 0.4)
+	var hiss := band(noise(seconds), 4200, 0.6)
+	var sound := silence(seconds)
+	for i in sound.size():
+		var t := float(i) / sound.size() * TAU # whole waves, so that the ends of the loop meet
+		var swell := 1 + 0.35 * sin(t * 5 + 1) + 0.25 * sin(t * 13) + 0.15 * sin(t * 29 + 2)
+		sound[i] = 5.0 * roar[i] * swell + 0.7 * rush[i] * swell * swell + 0.12 * hiss[i]
+	for i in 150:
+		var at := chance.randf() * (seconds - 0.12)
+		var loud := chance.randf() ** 3
+		burst(sound, at, 0.05, chance.randf_range(900, 4200), 1.2, 0.6 + 3.2 * loud, chance.randf_range(90, 260))
+	for i in 9:
+		var at := chance.randf() * (seconds - 0.5)
+		struck(sound, at, [[chance.randf_range(90, 170), 0.5, 30], [chance.randf_range(300, 700), 0.25, 60]])
+		burst(sound, at, 0.12, 1300, 0.6, 2.2, 45)
+	return sound
+
+
+## Water under pressure leaving the branch.
+func hose() -> PackedFloat32Array:
+	var seconds := 3.0
+	var low := band(noise(seconds), 480, 0.5)
+	var high := band(noise(seconds), 2600, 0.45)
+	var sound := silence(seconds)
+	for i in sound.size():
+		var t := float(i) / sound.size() * TAU
+		sound[i] = low[i] * (1 + 0.2 * sin(t * 47)) + 0.8 * high[i] * (1 + 0.12 * sin(t * 19))
+	return sound
+
+
+## A fire going out: it spits, and then sighs.
+func steam() -> PackedFloat32Array:
+	var sound := silence(2.2)
+	burst(sound, 0, 2.1, 5200, 0.5, 2.2, 1.8)
+	burst(sound, 0, 1.6, 2300, 0.6, 1.4, 2.6)
+	for i in 30:
+		burst(sound, chance.randf() ** 1.6 * 1.6, 0.05, chance.randf_range(2500, 6000), 1.5, 1.6, 120)
+	return sound
+
+
+## The station's call-out tones: up and down three times, and then a long one.
+func alarm() -> PackedFloat32Array:
+	var sound := silence(3.2)
+	var phase := 0.0
+	for i in sound.size():
+		var t := float(i) / RATE
+		var step := int(t / 0.32)
+		var pitch := 880.0 if step >= 6 else 988.0 if step % 2 else 740.0
+		phase += pitch / RATE
+		var within := fposmod(t, 0.32) if step < 6 else t - 1.92
+		var loud := minf(1, within * 120) * (exp(-within * 1.6) if step < 6 else exp(-within * 2.4))
+		sound[i] = loud * (sin(TAU * phase) + 0.45 * sin(TAU * 2 * phase) + 0.22 * sin(TAU * 3 * phase) + 0.1 * sin(TAU * 5 * phase))
+	return sound
+
+
+## A big door rolling up: a motor, and slats that knock past the guides.
+func shutter() -> PackedFloat32Array:
+	var seconds := 2.0
+	var sound := silence(seconds)
+	var rumble := band(noise(seconds), 210, 0.6)
+	for i in sound.size():
+		var t := float(i) / RATE
+		sound[i] = 1.6 * rumble[i] + 0.16 * sin(TAU * 100 * t) + 0.1 * sin(TAU * 200 * t) + 0.05 * sin(TAU * 450 * t)
+	for i in 16:
+		var at := i * seconds / 16
+		struck(sound, at, [[330, 0.22, 60], [870, 0.14, 80], [140, 0.3, 45]])
+		burst(sound, at, 0.05, 1900, 0.9, 0.8, 110)
+	return sound
+
+
+## The air that a lorry's brakes let go.
+func air_brake() -> PackedFloat32Array:
+	var sound := silence(0.9)
+	burst(sound, 0, 0.8, 3400, 0.5, 2.4, 6)
+	burst(sound, 0, 0.5, 1200, 0.6, 1.2, 11)
 	return sound
