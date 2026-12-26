@@ -150,6 +150,8 @@ func _act(figure: Figure, w: Walker) -> void:
 		figure.player.play(clip, 0.0 if fresh else soon)
 		if fresh and clip not in ["fall", "get_up"]:
 			figure.player.seek(fmod(w.seed * 0.137, figure.player.current_animation_length))
+		elif fresh and w.doing == Walker.Doing.LYING:
+			figure.player.seek(figure.player.current_animation_length) # already on the ground
 		figure.clip = clip
 		for mesh in figure.meshes:
 			mesh.set_instance_shader_parameter("phone", 1.0 if clip.ends_with("phone") else 0.0)

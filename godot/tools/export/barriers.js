@@ -66,22 +66,23 @@ export function buildBarriers(map, land, roads) {
     });
   }
 
-  const { minX, minZ, maxX, maxZ } = map.bounds;
-  const corners = [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]];
+  const corners = map.outline;
   const wet = (x, z) => map.water.some((w) => insideShape(x, z, w));
-  corners.forEach((a, i) => along(a, corners[(i + 1) % 4], (x, z) => roads.near(x, z, 2.2).length || wet(x, z) || inHouse(x, z), (c, d) => fence(wood, c, d, [1.2, 0.8, 0.4], 3, 0.045)));
-  for (const { points, width, cars, heights } of map.roads) {
+  corners.forEach((a, i) => along(a, corners[(i + 1) % corners.length], (x, z) => roads.near(x, z, 2.2).length || wet(x, z) || inHouse(x, z), (c, d) => fence(wood, c, d, [1.2, 0.8, 0.4], 3, 0.045)));
+  for (const { points, width, cars, heights, from: first, to: last } of map.roads) {
     if (cars === 'none') continue;
     for (const end of [0, -1]) {
+      if (!map.nodes[end ? last : first].edge) continue;
       const [x, z] = points.at(end);
-      const side = Math.abs(x - minX) < 0.1 || Math.abs(x - maxX) < 0.1;
-      if (!side && Math.abs(z - minZ) > 0.1 && Math.abs(z - maxZ) > 0.1) continue;
-      // Red and white blocks from one pavement to the other.
-      const count = Math.ceil((width + 4.4) / 1.5);
+      const [ux, uz] = edgeAt(corners, x, z);
+      const [nx, nz] = points.at(end ? -2 : 1);
+      // Red and white blocks from one pavement to the other, along the edge of the map even if the road meets it askew.
+      const across = Math.abs((nx - x) * uz - (nz - z) * ux) / (Math.hypot(nx - x, nz - z) || 1);
+      const count = Math.ceil((width + 4.4) / Math.max(0.35, across) / 1.5);
       for (let n = 0; n < count; n++) {
         const from = (n - count / 2) * 1.5;
         const block = (off) => {
-          const [px, pz] = side ? [x, z + off] : [x + off, z];
+          const [px, pz] = [x + ux * off, z + uz * off];
           return [px, (heights ? heights.at(end) : land.at(px, pz)) + 0.95, pz];
         };
         (n % 2 ? white : red).bar(block(from + 0.04), block(from + 1.46), 0.2, 1, true);
@@ -94,6 +95,19 @@ export function buildBarriers(map, land, roads) {
     if (beams.position.length) group.add(new THREE.Mesh(beams.geometry(), new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.DoubleSide })));
   }
   return { rails, group };
+}
+
+/** Which way the edge of the map runs at a place on it. */
+function edgeAt(corners, x, z) {
+  let best = [Infinity, 1, 0];
+  corners.forEach(([ax, az], i) => {
+    const [bx, bz] = corners[(i + 1) % corners.length];
+    const long = Math.hypot(bx - ax, bz - az);
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / long ** 2));
+    const off = Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az));
+    if (off < best[0]) best = [off, (bx - ax) / long, (bz - az) / long];
+  });
+  return best.slice(1);
 }
 
 /** The outline of every cliff, as { line, top }: `top` is true along the upper side. */

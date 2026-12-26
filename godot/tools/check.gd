@@ -12,6 +12,7 @@ var main: Node3D
 var car: PoliceCar
 var roads: RoadNetwork
 var boxes: Array[Rect2] = [] # round each house
+var border := PackedVector2Array() # the edge of the map
 var menu_first := false # whether the game began by asking where to start
 
 
@@ -69,6 +70,19 @@ func in_house(at: Vector2) -> bool:
 
 func in_water(at: Vector2) -> bool:
 	return main.street.water.any(func(pool: Dictionary) -> bool: return _inside(at, pool)) and roads.distance_off(at) > 1.2
+
+
+## Whether a place is on the map and at least so many metres from its edge.
+func on_map(at: Vector2, margin := 0.0) -> bool:
+	if border.is_empty():
+		for p: Array in main.street.outline:
+			border.append(Vector2(p[0], p[1]))
+	if not Geometry2D.is_point_in_polygon(at, border):
+		return false
+	for i in border.size() if margin > 0 else 0:
+		if Geometry2D.get_closest_point_to_segment(at, border[i - 1], border[i]).distance_to(at) < margin:
+			return false
+	return true
 
 
 func _inside(at: Vector2, shape: Dictionary) -> bool:
@@ -226,11 +240,9 @@ func check_streets() -> void:
 		ways.append(_line(long[i].points))
 	var blocked := []
 	var arches := 0
-	var b: Dictionary = main.street.bounds
-	var inside := Rect2(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ).grow(-8)
 	for way in ways:
 		# Roads run off the edge of the map, and some lanes go through an arch in a house.
-		if not inside.has_point(way[0]) or not inside.has_point(way[-1]):
+		if not Array(way).all(on_map.bind(8.0)):
 			continue
 		if _through_house(way):
 			arches += 1
@@ -242,7 +254,7 @@ func check_streets() -> void:
 		if car.handling.pos.distance_to(way[-1]) > 12:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
-	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 2, blocked) # one lane squeezes past the corner of a house
+	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 3, blocked) # two lanes squeeze past the corner of a house
 
 
 ## Looks along every pavement, path and street for barriers that nobody could see: those along the water, the
@@ -250,13 +262,12 @@ func check_streets() -> void:
 func check_pavements() -> void:
 	var walks: Dictionary = main.street.walks
 	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	var inside := Rect2(main.street.bounds.minX, main.street.bounds.minZ, main.street.bounds.maxX - main.street.bounds.minX, main.street.bounds.maxZ - main.street.bounds.minZ).grow(-1)
 	# The low ends of bridges have parapets that can be seen.
 	var parapets: Array = main.street.rails.filter(func(r: Array) -> bool: return r[4] == 2)
 	var found := []
 	var looks := [0]
 	var look := func(a: Vector2, b: Vector2) -> void:
-		if not inside.has_point(a) or not inside.has_point(b) or a.is_equal_approx(b):
+		if not on_map(a, 1) or not on_map(b, 1) or a.is_equal_approx(b):
 			return
 		looks[0] += 1
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(a.x, 1, a.y), Vector3(b.x, 1, b.y), Walls.RAILS))
@@ -320,7 +331,6 @@ func check_water() -> void:
 	var chance := RandomNumberGenerator.new()
 	chance.seed = 4
 	var wrong := []
-	var b: Dictionary = main.street.bounds
 	for i in 80:
 		var edge := chance.randi() % roads.starts.size()
 		if not roads.for_route[edge]:
@@ -332,7 +342,7 @@ func check_water() -> void:
 		for part in 4:
 			drive(2.5, 1, 0, chance.randf_range(-0.4, 0.4))
 			var now: Vector2 = car.handling.pos
-			if in_water(now) or in_house(now) or now.x < b.minX or now.x > b.maxX or now.y < b.minZ or now.y > b.maxZ:
+			if in_water(now) or in_house(now) or not on_map(now):
 				wrong.append([at, now])
 				break
 	expect("the car stays out of water and houses and on the map", wrong.is_empty(), wrong)

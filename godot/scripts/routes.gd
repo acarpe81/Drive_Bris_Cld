@@ -8,17 +8,26 @@ var against: Array[PackedInt32Array] = [] # pairs of points that the signs allow
 
 
 ## `clear_view` says whether no house stands between two places. Some lanes on the map go through one, by an arch that
-## the game does not have.
-func _init(roads: RoadNetwork, clear_view: Callable) -> void:
+## the game does not have. With `yards`, the way may end in a drive or a yard, such as a hospital's.
+func _init(roads: RoadNetwork, clear_view: Callable, yards := false) -> void:
 	var joined: Dictionary[int, bool] = {}
 	for id in roads.largest_network():
 		joined[id] = true
+	var grew := yards
+	while grew: # drives that hang on to a street, and those that hang on to them
+		grew = false
+		for i in roads.starts.size():
+			if roads.yards[i] and joined.has(roads.starts[i]) != joined.has(roads.ends[i]):
+				joined[roads.starts[i]] = true
+				joined[roads.ends[i]] = true
+				grew = true
+	for id in joined:
 		graph.add_point(id, Vector3(roads.nodes[id].x, roads.height_at(id), roads.nodes[id].y))
 	var made := roads.nodes.size()
 	for i in roads.starts.size():
 		var a := roads.starts[i]
 		var b := roads.ends[i]
-		if not roads.for_route[i] or not joined.has(a) or a == b:
+		if not (roads.for_route[i] or (yards and roads.yards[i])) or not joined.has(a) or a == b:
 			continue
 		# Points along the way too, so that the nearest point to a car is one on its own street.
 		var from := graph.get_point_position(a)
@@ -30,7 +39,7 @@ func _init(roads: RoadNetwork, clear_view: Callable) -> void:
 			var flat := Vector2(at.x, at.z)
 			if not roads.heights.has(a) and not roads.heights.has(b):
 				at.y = Terrain.ground(flat)
-			graph.add_point(made, at)
+			graph.add_point(made, at, 3.0 if roads.yards[i] else 1.0) # yards are for getting to a door, not for cutting corners
 			_join(last, made, clear_view)
 			if roads.oneway[i]:
 				against.append(PackedInt32Array([made, last]))

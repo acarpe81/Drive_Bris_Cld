@@ -204,7 +204,7 @@ func my_car() -> CharacterBody3D:
 ## The ways through the streets, made when first asked for.
 func routes() -> Routes:
 	if not streets:
-		streets = Routes.new(chase.roads, clear_view)
+		streets = Routes.new(chase.roads, clear_view, true)
 		streets.mind_the_signs()
 	return streets
 

@@ -11,6 +11,7 @@ var ends := PackedInt32Array()
 var widths := PackedFloat32Array()
 var for_route: Array[bool] = []
 var oneway: Array[bool] = [] # only from starts[i] to ends[i]
+var yards: Array[bool] = [] # drives and yards that cars may use, but that no route goes through
 ## Whether a node can always be driven through, because it is not on a dead end.
 var on_loop: Array[bool] = []
 
@@ -34,6 +35,7 @@ func _init(street: Dictionary) -> void:
 			widths.append(road.width)
 			for_route.append(road.cars != "none" and road.class != "service")
 			oneway.append(road.oneway)
+			yards.append(road.cars == "open" and road.class == "service")
 			a = b
 	links.resize(nodes.size())
 	for i in starts.size():
