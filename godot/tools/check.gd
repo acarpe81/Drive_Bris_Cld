@@ -940,7 +940,50 @@ func check_areas() -> void:
 	await process_frame
 	await process_frame
 	expect("the arrows and Enter choose the next one", main.area == 3 and not paused, main.area)
+
+	# With a gamepad, whose buttons do other things in the game.
+	for button: JoyButton in [JOY_BUTTON_X, JOY_BUTTON_A, JOY_BUTTON_START]:
+		var last: int = main.area
+		car.use_car(false)
+		await pad(JOY_BUTTON_BACK)
+		var asked: bool = paused and main.menu.visible
+		await pad(JOY_BUTTON_DPAD_DOWN)
+		await pad(JOY_BUTTON_DPAD_RIGHT)
+		await pad(button)
+		expect("a gamepad chooses the next area and the other car, with button %d" % button, asked and main.area == last + 1 and car.unmarked and not paused, [asked, main.area, car.unmarked])
+		expect("  and that button does nothing else", not main.sounds.siren_on and main.chase.phase == Chase.Phase.WAITING, main.sounds.siren_on)
+	await pad(JOY_BUTTON_BACK)
+	await stick(0.6, 1)
+	await stick(0, 0)
+	expect("a stick pushed down, a little to the right, moves one area and keeps the car", main.menu.area == main.area + 1 and main.menu.car == 1, [main.menu.area, main.menu.car])
+	await stick(-0.9, 0.1)
+	await stick(0, 0)
+	expect("pushed to the left it chooses the first car", main.menu.car == 0, main.menu.car)
+	await pad(JOY_BUTTON_B)
+	expect("B goes back without a new chase or car", not paused and car.unmarked and main.chase.phase == Chase.Phase.WAITING, main.chase.phase)
+	car.use_car(false)
 	main.start_in(0)
+
+
+func pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
+
+
+## Moves the left stick, one direction after the other, as a gamepad reports it.
+func stick(x: float, y: float) -> void:
+	for axis: Array in [[JOY_AXIS_LEFT_Y, y], [JOY_AXIS_LEFT_X, x]]:
+		var event := InputEventJoypadMotion.new()
+		event.axis = axis[0]
+		event.axis_value = axis[1]
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
 
 
 ## Flies the helicopter through a chase with a police car that stays where it is, then one arrest and one escape.
