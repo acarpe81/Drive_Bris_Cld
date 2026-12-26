@@ -156,7 +156,10 @@ func _cut(mesh: MeshInstance3D, box: Rect2, outside: float) -> void:
 		_share_out(all, [a, b, d], [pa, pb, pd], stays, door, glass)
 	if door.index.is_empty() and glass.index.is_empty():
 		return
-	for i in range(0, door.v.size(), maxi(1, door.v.size() / 500)):
+	# The foot and shell of the mirror stand off the door, and would pull its lining out through the window.
+	var from := mesh.mesh.surface_get_material(0)
+	var sticks_out := from != null and from.resource_name in ["plain", "trim", "mirror", "projector"]
+	for i in range(0, 0 if sticks_out else door.v.size(), maxi(1, door.v.size() / 500)):
 		if door.v[i].x * side < outside:
 			_spots.append(door.v[i])
 	mesh.mesh = _with_material(stays, mesh.mesh)
