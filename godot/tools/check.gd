@@ -412,6 +412,8 @@ func check_arrest() -> void:
 	var arrest: Arrest = main.arrest
 	var police: PoliceCar = car
 	var theirs: SuspectCar = main.suspect_car
+	var clips := ["sit", "run", "idle", "arrest"]
+	expect("the suspect knows how to be arrested", clips.all(func(c: String) -> bool: return arrest.suspect.player.has_animation(c)), clips)
 	var chance := RandomNumberGenerator.new()
 	chance.seed = 4
 	var sides := {1.0: 0, -1.0: 0}
