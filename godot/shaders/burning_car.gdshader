@@ -17,7 +17,11 @@ void fragment() {
 	float glass = art.a * step(max(art.r, art.b), 0.006);
 	float edge = fbm(rest.xz * 2.3 + rest.y * 1.7) * 0.9 + (1.4 - rest.y) * 0.35;
 	float gone = smoothstep(edge - 0.12, edge + 0.12, burnt * 1.35);
-	vec3 metal = mix(vec3(0.03, 0.028, 0.026), vec3(0.16, 0.085, 0.05), fbm(rest.zx * 6.0 + rest.y * 5.0) * smoothstep(0.4, 1.0, burnt));
+	// Soot, with ash and a little rust where it burned longest. The windows have fallen out.
+	float patches = fbm(rest.zy * 3.1 + rest.x * 2.7);
+	vec3 metal = mix(vec3(0.014), vec3(0.085, 0.08, 0.076), smoothstep(0.5, 0.72, fbm(rest.zx * 5.0 + rest.y * 4.3)) * (0.35 + 0.65 * smoothstep(0.9, 1.5, rest.y)));
+	metal = mix(metal, vec3(0.075, 0.034, 0.016), smoothstep(0.52, 0.7, patches) * smoothstep(0.5, 1.0, burnt) * 0.7);
+	metal = mix(metal, vec3(0.003), glass);
 	ALBEDO = mix(mix(paint, art.rgb, art.a), metal, gone);
 	ROUGHNESS = mix(mix(mix(0.34, 0.75, art.a), 0.06, glass), 0.9, gone);
 	CLEARCOAT = 0.8 * (1.0 - art.a) * (1.0 - gone);
