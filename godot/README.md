@@ -42,6 +42,8 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
 | `scripts/pursuit.gd`, `pursuer.gd`, `routes.gd` | A game as the getaway driver: its rules, the police cars that drive themselves, and how they find their way |
+| `scripts/fire_game.gd`, `fire_place.gd`, `blaze.gd`, `jet.gd`, `hose.gd`, `firefighter.gd`, `fire_engine.gd`, `fire_station.gd` | The fire engine game; see below |
+| `fire_engine/` | The fire engine, made by `tools/fire_engine` |
 | `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
@@ -95,6 +97,35 @@ police car's handling, but is lighter, so a ram moves it further.
 
 The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
 `tools/shot.gd` and its `getaway`, `tail` and `by`.
+
+## The fire engine
+
+"Fire engine" on the start screen begins in the fire station nearest to the area chosen: Temple Back or Southmead. The
+bells go, the doors roll up, and the player races to a fire some streets away, stops within reach of the hose, gets out
+with it and puts the fire out before the place is lost.
+
+- `fire_place.gd` finds somewhere to burn: a house, shop, office or warehouse that faces a street, or a car left at the
+  roadside. It reads the windows from the walls as they are drawn, so flames come out of real windows.
+- `blaze.gd` is how it burns. Each window has a heat that grows, warms the windows round it until they catch, and drops
+  under water. The longer and harder it burns, the more is lost. `facade.gdshader` draws the burning rooms and the soot.
+- `jet.gd` throws the water. The player looks at a place; the pitch that lands the water there is worked out, and the
+  curve is followed until it meets a wall, the ground or the burning car.
+- `hose.gd` is a chain of links dragged along the ground, 45 m long at most. `firefighter.gd` walks, turns and leans, and
+  holds the camera.
+- `fire_station.gd` builds a station on an outline from `street.json` ("stations"): it picks the wall that a fire engine
+  gets out of best, and makes doors, a hall and forecourt lights there. The stations stand in every game.
+- `fire_engine.gd` weighs 13.5 tonnes. `Handling.carry` gives it less pull and grip than the police car, and `fastest`
+  a governor.
+
+The tank holds 1,800 litres and the jet uses 15 a second; after 35 seconds the crew has joined a hydrant. The time to
+beat is the length of the way at 9.8 m/s, and 12 seconds more. These numbers are at the top of `fire_game.gd` and
+`blaze.gd`. The brigade, "Harbourside Fire & Rescue", is invented, and the engine has no maker's name.
+
+```sh
+python3 godot/tools/fire_engine/build.py   # makes fire_engine/engine.glb and markings.png
+```
+
+The firefighter is one of the people of `tools/people`.
 
 ## Steam Deck
 

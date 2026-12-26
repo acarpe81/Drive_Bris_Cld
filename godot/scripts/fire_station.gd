@@ -390,9 +390,9 @@ func _look(what: String) -> StandardMaterial3D:
 	look.metallic_specular = 0.3
 	match what:
 		"brick":
-			_photo(look, "brick", Color(0.75, 0.7, 0.68))
+			_photo(look, "brick", 2.0, Color(0.75, 0.7, 0.68))
 		"floor":
-			_photo(look, "concrete", Color(0.75, 0.75, 0.76))
+			_photo(look, "concrete", 2.7, Color(0.75, 0.75, 0.76))
 			look.roughness = 0.45
 		"roof":
 			look.albedo_color = Color(0.09, 0.09, 0.095)
@@ -442,12 +442,11 @@ func _look(what: String) -> StandardMaterial3D:
 	return look
 
 
-func _photo(look: StandardMaterial3D, picture: String, tint: Color) -> void:
-	var about: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://photos/photos.json"))[picture]
+## `metres` is how much of a wall the photograph shows.
+func _photo(look: StandardMaterial3D, picture: String, metres: float, tint: Color) -> void:
 	look.albedo_texture = load("res://photos/%s_colour.webp" % picture)
-	look.albedo_color = tint * minf(1.0, sqrt(about.gain))
-	look.albedo_color.a = 1
-	look.uv1_scale = Vector3.ONE / about.metres
+	look.albedo_color = tint
+	look.uv1_scale = Vector3.ONE / metres
 
 
 func _add_words() -> void:
