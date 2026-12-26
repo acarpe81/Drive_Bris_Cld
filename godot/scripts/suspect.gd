@@ -20,6 +20,8 @@ var reversing_for := 0.0
 var visits: Dictionary[int, int] = {} # how often each node has been planned into the route
 var previous := 0
 var path := PackedInt32Array()
+## For when the player is at the wheel: the same driving as in the police car.
+var handling := Handling.new()
 
 
 func _init(network: RoadNetwork, random: RandomNumberGenerator) -> void:
@@ -144,6 +146,28 @@ func think(dt: float, police: Vector2) -> void:
 			reversing_for = 0.9
 	turning = (heading - before) / dt
 	velocity = facing(heading) * speed
+
+
+## Lets the player drive for dt seconds, with some share of the engine's power.
+func drive(dt: float, pedals: Dictionary, power: float) -> void:
+	tell_handling()
+	var ahead := facing(heading) * 1.3
+	handling.climb = (Terrain.surface(pos + ahead, y) - Terrain.surface(pos - ahead, y)) / 2.6
+	handling.step(pedals.throttle * power, pedals.brake, pedals.steer, pedals.handbrake, dt)
+	heading = handling.heading
+	velocity = handling.velocity
+	turning = handling.yaw_rate
+	braking = handling.braking
+	read_velocity()
+
+
+## Call once the car has been moved and pushed about, so that the handling knows.
+func tell_handling() -> void:
+	handling.pos = pos
+	handling.velocity = velocity
+	handling.heading = heading
+	handling.y = y
+	handling.high = high
 
 
 ## Call after something else has changed the velocity, such as a collision.

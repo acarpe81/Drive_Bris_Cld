@@ -89,7 +89,8 @@ func clear() -> void:
 
 
 ## `suspect` may be null. `siren` is true while the police car's siren or lights are on.
-func update(dt: float, player: CarState, suspect: CarState, traffic: Array[TrafficCar], siren: bool) -> void:
+## `police` are police cars that the player does not drive.
+func update(dt: float, player: CarState, suspect: CarState, traffic: Array[TrafficCar], siren: bool, police: Array[CarState] = []) -> void:
 	turn = (turn + 1) % TURNS
 	if walkers.is_empty():
 		for i in count:
@@ -102,6 +103,7 @@ func update(dt: float, player: CarState, suspect: CarState, traffic: Array[Traff
 	var wild: Array[CarState] = [player]
 	if suspect:
 		wild.append(suspect)
+	wild.append_array(police)
 	var tame: Array[CarState] = []
 	for car in traffic:
 		(wild if car.loose > 0 else tame).append(car)

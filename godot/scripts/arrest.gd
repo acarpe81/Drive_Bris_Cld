@@ -74,6 +74,7 @@ var car: PoliceCar
 var suspect_car: SuspectCar
 var traffic: Traffic
 var people: People
+var colleagues: Array[PoliceCar] = [] # other police cars that are there
 var book: Dictionary
 var officer: Actor
 var suspect: Actor
@@ -290,6 +291,15 @@ func _put_away() -> void:
 		suspect_car.lamp.light_energy = 0.6
 
 
+## The cars that have no part in it.
+func _bystanders() -> Array[CarState]:
+	var out: Array[CarState] = []
+	out.assign(traffic.cars)
+	for c in colleagues:
+		out.append(c.handling)
+	return out
+
+
 func _door() -> CarDoor:
 	return suspect_car.doors[0 if side > 0 else 1]
 
@@ -389,6 +399,10 @@ func _begin() -> void:
 		return not _meet(box, ground) and not (steps_out and _meet(box, beside))))
 	people.walkers.assign(people.walkers.filter(func(w: Walker) -> bool:
 		return not Geometry2D.is_point_in_polygon(w.pos, ground) and not Geometry2D.is_point_in_polygon(w.pos, beside)))
+	colleagues = colleagues.filter(func(c: PoliceCar) -> bool:
+		var box := _box(c.handling, -HALF_POLICE, HALF_POLICE)
+		c.visible = not _meet(box, ground) and not (steps_out and _meet(box, beside)) and not _meet(box, _box(theirs, -HALF_SUSPECT, HALF_SUSPECT)) and not _meet(box, _box(police, -HALF_POLICE, HALF_POLICE))
+		return c.visible)
 	_plan_run()
 	suspect.node.transform = set_place * Transform3D(Basis.from_scale(Vector3(side, 1, 1)), Vector3.ZERO)
 	suspect.clip = ""
@@ -418,7 +432,7 @@ func _find_way(room: float) -> void:
 	var solid: Array[PackedVector2Array] = [_box(police, -HALF_POLICE - margin, HALF_POLICE + margin), _box(theirs, -HALF_SUSPECT - margin, HALF_SUSPECT + margin)]
 	if steps_out:
 		solid.append(_box(police, Vector2(0.9, 0.45 - room), Vector2(1.85 + room, 1.1))) # the open door
-	for other in traffic.cars:
+	for other in _bystanders():
 		if other.pos.distance_squared_to(goal) < 900:
 			solid.append(_box(other, Vector2(-1.0 - room, -other.half - room), Vector2(1.0 + room, other.half + room)))
 	var by_car: Array = book.arrest.by_car
@@ -634,7 +648,7 @@ func _sees(eye: Vector3, what: Vector3) -> bool:
 	if get_world_3d().direct_space_state.intersect_shape(ask, 1):
 		return false
 	var others: Array[CarState] = [car.handling, chase.suspect]
-	others.append_array(traffic.cars)
+	others.append_array(_bystanders())
 	for other in others:
 		if other.pos.distance_squared_to(b) > 200:
 			continue

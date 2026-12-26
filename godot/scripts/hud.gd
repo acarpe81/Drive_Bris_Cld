@@ -5,6 +5,7 @@ extends CanvasLayer
 const MAP_SIZE := 230.0
 const REACH := 130.0
 const STREET_REACH := 14.0 # metres from the middle of a street that still count as in it
+const POLICE_KEYS := "E: blue lights    Q: siren    1 2 3 4: choose a siren    "
 const DARK := Color(0.063, 0.094, 0.118, 0.8)
 
 var streets: Array[Dictionary] = []
@@ -13,6 +14,8 @@ var player: CarState
 var chase: Chase
 var map_look := ShaderMaterial.new()
 var marks := Control.new()
+var pursuit: Pursuit
+var keys := "" # as written in main.tscn, for the police
 var filming := false # while a film plays, most of this is out of the way
 
 @onready var status: Label = $Chase/Status
@@ -21,8 +24,10 @@ var filming := false # while a film plays, most of this is out of the way
 @onready var escape: ProgressBar = $Chase/Bars/Escape
 
 
-func set_up(street: Dictionary, the_chase: Chase) -> void:
+func set_up(street: Dictionary, the_chase: Chase, the_pursuit: Pursuit) -> void:
 	chase = the_chase
+	pursuit = the_pursuit
+	keys = $Keys.text
 	for road: Dictionary in street.roads:
 		if road.name:
 			var line := PackedVector2Array()
@@ -45,6 +50,11 @@ func set_up(street: Dictionary, the_chase: Chase) -> void:
 	$Map.add_child(marks)
 
 
+## Shows the keys that do something in this game. A getaway car has no lights to flash and no sirens.
+func show_keys() -> void:
+	$Keys.text = keys.replace(POLICE_KEYS, "") if chase.getaway else keys
+
+
 func update(car: CarState, time: float) -> void:
 	player = car
 	map_look.set_shader_parameter("middle", car.pos)
@@ -59,7 +69,10 @@ func update(car: CarState, time: float) -> void:
 	escape.value = chase.escape
 	status.text = _message()
 	var look: StyleBoxFlat = status.get_theme_stylebox("normal")
-	look.bg_color = Color(0.11, 0.42, 0.23, 0.9) if chase.phase == Chase.Phase.CAUGHT else Color(0.6, 0.2, 0.07, 0.9) if chase.phase == Chase.Phase.ESCAPED else DARK
+	look.bg_color = DARK
+	if chase.phase == Chase.Phase.CAUGHT or chase.phase == Chase.Phase.ESCAPED:
+		var won := (chase.phase == Chase.Phase.CAUGHT) != chase.getaway
+		look.bg_color = Color(0.11, 0.42, 0.23, 0.9) if won else Color(0.6, 0.2, 0.07, 0.9)
 	if time > next_look:
 		next_look = time + 0.3
 		var name := street_at(car.pos, car.high)
@@ -83,6 +96,8 @@ func street_at(at: Vector2, high := false) -> String:
 
 
 func _message() -> String:
+	if chase.getaway:
+		return _getaway_message()
 	var metres := "%d m" % roundi(chase.distance)
 	match chase.phase:
 		Chase.Phase.CAUGHT when chase.arresting:
@@ -100,14 +115,42 @@ func _message() -> String:
 	return "Press N to start a chase."
 
 
+func _getaway_message() -> String:
+	match chase.phase:
+		Chase.Phase.CAUGHT when chase.arresting:
+			return "They've got you!"
+		Chase.Phase.CAUGHT:
+			return "You were arrested after %d seconds. Press N to try again." % roundi(chase.elapsed)
+		Chase.Phase.ESCAPED:
+			return "You got away in %d seconds! Press N for another chase." % roundi(chase.elapsed)
+		Chase.Phase.CHASING:
+			if not chase.visible:
+				return "Out of sight! Stay hidden%s." % (", but the helicopter is telling them where to look" if pursuit.helped() else "")
+			if chase.arrest > 0.05:
+				return "Keep moving, or they will arrest you!"
+			return "Lose the police! The nearest is %d m away." % roundi(chase.distance)
+	return "Press N to start a chase."
+
+
 func _draw_marks() -> void:
 	if not player:
 		return
 	var middle := marks.size / 2
-	if chase.phase != Chase.Phase.WAITING:
+	if chase.getaway:
+		_draw_police(middle)
+	elif chase.phase != Chase.Phase.WAITING:
 		var at := (chase.suspect.pos if chase.visible else chase.last_seen) - player.pos
 		# Hold a far-off marker at the edge of the map.
 		at = at.limit_length(REACH - 12).rotated(player.heading) * middle.x / REACH
 		marks.draw_circle(middle + at, 7, Color(0, 0, 0, 0.5), true, -1, true)
 		marks.draw_circle(middle + at, 5.5, Color(0.88, 0.19, 0.23) if chase.visible else Color(0.91, 0.64, 0.24), true, -1, true)
-	marks.draw_colored_polygon(PackedVector2Array([middle + Vector2(0, -10), middle + Vector2(7, 8), middle + Vector2(-7, 8)]), Color(0.17, 0.42, 1))
+	marks.draw_colored_polygon(PackedVector2Array([middle + Vector2(0, -10), middle + Vector2(7, 8), middle + Vector2(-7, 8)]), Color(0.88, 0.19, 0.23) if chase.getaway else Color(0.17, 0.42, 1))
+
+
+func _draw_police(middle: Vector2) -> void:
+	for car in pursuit.cars():
+		var at := (car.handling.pos - player.pos).limit_length(REACH - 12).rotated(player.heading) * middle.x / REACH
+		marks.draw_circle(middle + at, 7.5, Color(0, 0, 0, 0.5), true, -1, true)
+		# Its lights flash here too.
+		var flash := car.lights_on and fposmod(Time.get_ticks_msec() / 1000.0 + car.beat, 0.5) < 0.25
+		marks.draw_circle(middle + at, 6, Color(0.75, 0.86, 1) if flash else Color(0.17, 0.42, 1), true, -1, true)

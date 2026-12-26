@@ -22,6 +22,8 @@ const RAM_SPEED := 3.0 # slower bumps do no damage
 const RAM_DAMAGE := 0.02 # damage for each m/s of closing speed
 
 var phase := Phase.WAITING
+## Whether the player is the one being chased (pursuit.gd).
+var getaway := false
 ## Caught, but not in handcuffs yet (arrest.gd).
 var arresting := false
 var roads: RoadNetwork

@@ -296,7 +296,8 @@ static func _must_give_way(car: TrafficCar, to: CarState) -> bool:
 
 ## `suspect` may be null. `siren` is true while the police want to be let past. `collide(car, dt)`
 ## moves a sliding car and keeps it out of walls. `walkers` are people in the road.
-func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide: Callable, walkers: Array[CarState] = []) -> void:
+## `police` are police cars that the player does not drive, on their way with lights and siren.
+func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide: Callable, walkers: Array[CarState] = [], police: Array[CarState] = []) -> void:
 	time += dt
 	turn = (turn + 1) % TURNS
 	if turn == 0:
@@ -305,6 +306,7 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 	others.assign(cars)
 	others.append(player)
 	others.append_array(walkers)
+	others.append_array(police)
 	if suspect:
 		others.append(suspect)
 	for i in cars.size():
@@ -312,7 +314,8 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 		if car.loose:
 			_slide(car, dt, collide)
 		elif i % TURNS == turn:
-			_drive(car, dt * TURNS, others, (siren and _must_give_way(car, player)) or (suspect != null and _must_give_way(car, suspect)))
+			_drive(car, dt * TURNS, others, (siren and _must_give_way(car, player)) or (suspect != null and _must_give_way(car, suspect))
+				or police.any(func(p: CarState) -> bool: return _must_give_way(car, p)))
 		else:
 			car.pos += car.velocity * dt
 			car.heading += car.spin * dt
@@ -321,6 +324,8 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 		_bump(car, player)
 		if suspect and _bump(car, suspect):
 			suspect.read_velocity()
+		for other in police:
+			_bump(car, other)
 
 
 func _come_and_go(player: CarState) -> void:

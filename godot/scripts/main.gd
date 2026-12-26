@@ -14,6 +14,7 @@ var car := PoliceCar.new()
 var chase: Chase
 var suspect_car := SuspectCar.new()
 var arrest: Arrest
+var pursuit: Pursuit # for a game as the getaway driver
 var traffic: Traffic
 var traffic_view: TrafficView
 var people: People
@@ -67,16 +68,18 @@ func _ready() -> void:
 	add_child(suspect_car)
 	arrest = Arrest.new(chase, car, suspect_car, traffic, people, book)
 	add_child(arrest)
+	pursuit = Pursuit.new(chase, suspect_car, car, arrest, traffic, open_way)
+	add_child(pursuit)
 	add_child(sounds)
 	add_child(music)
 	add_child(radio) # after the music, which it quietens
 	add_child(look)
 	add_child(helicopter)
-	for source: Object in [car, suspect_car, chase, traffic]:
+	for source: Object in [car, suspect_car, chase, traffic, pursuit]:
 		source.bumped.connect(sounds.crash)
 	car.bumped.connect(radio.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
-	hud.set_up(street, chase)
+	hud.set_up(street, chase, pursuit)
 	reset()
 	set_detail(0)
 	# Let the street behind the start menu come to life.
@@ -93,7 +96,7 @@ func _ready() -> void:
 func ask_where(closable := true) -> void:
 	get_tree().paused = true
 	hud.hide()
-	menu.open(area, int(car.unmarked), closable)
+	menu.open(area, StartMenu.GETAWAY if chase.getaway else int(car.unmarked), closable)
 
 
 func _go_on() -> void:
@@ -103,16 +106,45 @@ func _go_on() -> void:
 
 
 func _start_as_asked(which: int) -> void:
-	car.use_car(menu.car == 1)
+	play_as(menu.car == StartMenu.GETAWAY)
+	if not chase.getaway:
+		car.use_car(menu.car == 1)
 	start_in(which)
 
 
-## Puts the player in one of Areas.ALL, with no chase going on.
+## Changes between driving the police car and driving the getaway car.
+func play_as(getaway: bool) -> void:
+	if chase.getaway == getaway:
+		return
+	chase.phase = Chase.Phase.WAITING
+	arrest.update(0) # puts everything back, if it was playing
+	arrest.car = car
+	arrest.colleagues.clear()
+	chase.getaway = getaway
+	pursuit.gather()
+	pursuit.clear()
+	car.visible = not getaway
+	car.player_drives = not getaway
+	suspect_car.visible = getaway
+	for beam in suspect_car.beams:
+		beam.shadow_enabled = getaway
+	sounds.set_siren(false)
+	hud.show_keys()
+
+
+## What the player drives.
+func my_car() -> CharacterBody3D:
+	return suspect_car if chase.getaway else car
+
+
+## Puts the player in one of Areas.ALL, with no chase going on, unless the player is the one to be chased.
 func start_in(which: int) -> void:
 	area = which
 	chase.phase = Chase.Phase.WAITING
 	_go_on()
 	reset()
+	if chase.getaway:
+		new_chase()
 	settling = 4.0
 
 
@@ -121,6 +153,12 @@ func clear_view(from: Vector2, to: Vector2) -> bool:
 	if from.is_equal_approx(to):
 		return true
 	return _look(from, to).is_empty()
+
+
+## Whether a car could drive straight from where it is to another place.
+func open_way(from: CarState, to: Vector2) -> bool:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(from.pos.x, 1, from.pos.y), Vector3(to.x, 1, to.y), Walls.facing(from, Walls.HOUSES | Walls.RAILS | Walls.THINGS))).is_empty()
 
 
 func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
@@ -132,12 +170,19 @@ func reset() -> void:
 	var spot := Areas.spot(street, area)
 	put_player(spot.at.x, spot.at.y, spot.heading)
 	if chase.phase != Chase.Phase.WAITING:
+		new_chase()
+
+
+func new_chase() -> void:
+	if chase.getaway:
+		pursuit.start()
+	else:
 		chase.start(car.handling)
 
 
 ## `y` is a height near the road to stand on, where one passes over another. Otherwise it is the upper one.
 func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
-	car.put_at(x, z, heading, y)
+	my_car().put_at(x, z, heading, y)
 	placed = Engine.get_physics_frames()
 	yaw = heading
 	pull = 0
@@ -167,16 +212,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
-		KEY_E: car.lights_on = not car.lights_on
-		KEY_Q: sounds.set_siren(not sounds.siren_on)
-		KEY_1, KEY_2, KEY_3, KEY_4: sounds.choose(event.physical_keycode - KEY_1)
+		KEY_E when not chase.getaway: car.lights_on = not car.lights_on
+		KEY_Q when not chase.getaway: sounds.set_siren(not sounds.siren_on)
+		KEY_1, KEY_2, KEY_3, KEY_4 when not chase.getaway: sounds.choose(event.physical_keycode - KEY_1)
 		KEY_M: sounds.mute()
 		KEY_T: music.next()
 		KEY_O: music.switch()
 		KEY_P: radio.switch()
 		KEY_MINUS, KEY_KP_SUBTRACT: music.turn(-1)
 		KEY_EQUAL, KEY_KP_ADD: music.turn(1)
-		KEY_N: chase.start(car.handling)
+		KEY_N: new_chase()
 		KEY_R: reset()
 		KEY_L:
 			get_viewport().set_input_as_handled() # or the menu would close again at once
@@ -197,13 +242,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is not InputEventJoypadButton or not event.pressed:
 		return
 	match event.button_index:
-		JOY_BUTTON_B: chase.start(car.handling)
-		JOY_BUTTON_X: sounds.set_siren(not sounds.siren_on)
-		JOY_BUTTON_DPAD_RIGHT: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
-		JOY_BUTTON_DPAD_LEFT: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
+		JOY_BUTTON_B: new_chase()
+		JOY_BUTTON_X when not chase.getaway: sounds.set_siren(not sounds.siren_on)
+		JOY_BUTTON_DPAD_RIGHT when not chase.getaway: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
+		JOY_BUTTON_DPAD_LEFT when not chase.getaway: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
 		JOY_BUTTON_DPAD_UP: music.next()
 		JOY_BUTTON_DPAD_DOWN: music.switch()
-		JOY_BUTTON_Y: car.lights_on = not car.lights_on
+		JOY_BUTTON_Y when not chase.getaway: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
 		JOY_BUTTON_BACK:
 			get_viewport().set_input_as_handled()
@@ -212,6 +257,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(dt: float) -> void:
 	arrest.update(dt)
+	if chase.getaway:
+		_flee(dt)
+		return
 	car.drive(dt)
 	chase.update(dt, car.handling, suspect_car.move)
 	var chasing := chase.phase == Chase.Phase.CHASING
@@ -228,6 +276,20 @@ func _physics_process(dt: float) -> void:
 		suspect_car.show_state(dt)
 	else:
 		suspect_car.hide()
+
+
+## A step of the game as the getaway driver.
+func _flee(dt: float) -> void:
+	suspect_car.read_player()
+	pursuit.update(dt, suspect_car.pedals)
+	var me := chase.suspect
+	var police := pursuit.states()
+	traffic.update(dt, me, null, false, slide, people.in_the_road(), police)
+	me.read_velocity()
+	people.update(dt, me, null, traffic.cars, chase.phase == Chase.Phase.CHASING, police)
+	me.tell_handling()
+	pursuit.show_state(dt)
+	suspect_car.show_state(dt)
 
 
 ## Moves a car that is sliding out of control, and turns it back at walls.
@@ -248,27 +310,29 @@ func slide(other: CarState, dt: float) -> void:
 func _process(dt: float) -> void:
 	time += dt
 	_follow(minf(dt, 0.1))
-	lawn.grow(car.handling.pos)
-	trees.gather(car.handling.pos)
-	lamps.follow(car.handling.pos)
+	var mine := my_car()
+	var at: Vector2 = mine.handling.pos
+	lawn.grow(at)
+	trees.gather(at)
+	lamps.follow(at)
 	# The other cars are drawn as far behind the last step as the player's car is.
 	var ahead := (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second
-	traffic_view.show_cars(car.handling.pos, time, ahead)
-	people_view.show_people(car.handling.pos, dt, ahead)
+	traffic_view.show_cars(at, time, ahead)
+	people_view.show_people(at, dt, ahead)
 	for streets in 2:
 		var on := Traffic.light_at(streets, traffic.time)
 		for light in ["red", "amber", "green"]:
 			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
-	hud.update(car.handling, time)
+	hud.update(mine.handling, time)
 	$Screen/Siren.text = sounds.siren_name()
 	radio.update(minf(dt, 0.1), chase, hud.street_at)
 	$Screen/Chase/Radio.text = radio.words
 	$Screen/Chase/Radio.visible = radio.words != ""
 	sounds.hushed = radio.talking() or arrest.filming()
-	sounds.update(minf(dt, 0.1), car, chase, traffic)
+	sounds.update(minf(dt, 0.1), mine, chase, traffic, pursuit.cars())
 	helicopter.hushed = sounds.hushed
 	helicopter.filmed = arrest.filming()
-	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, car.position)
+	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, mine.position)
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
@@ -288,19 +352,21 @@ func _watch_speed(dt: float) -> void:
 
 ## The browser game's chase camera (src/chaseCamera.js), which the mouse can swing round the car.
 func _follow(dt: float) -> void:
+	var mine := my_car()
+	var driving: Handling = mine.handling
 	hud.filming = arrest.filming()
 	if arrest.filming():
 		arrest.film(camera, dt, (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second)
 		# Afterwards, straight back behind the car.
-		yaw = car.handling.heading
+		yaw = driving.heading
 		pull = 0
 		look.clear()
 		return
-	yaw += angle_difference(yaw, car.handling.heading) * (1 - exp(-4.5 * dt))
-	pull += (clampf(car.handling.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
-	look.update(dt, car.handling.velocity.length())
+	yaw += angle_difference(yaw, driving.heading) * (1 - exp(-4.5 * dt))
+	pull += (clampf(driving.forward_speed() / 32, 0, 1) - pull) * (1 - exp(-2 * dt))
+	look.update(dt, driving.velocity.length())
 	# Until the next step, the smoothed place is still the one the car was moved from.
-	var at := car.position if placed == Engine.get_physics_frames() else car.get_global_transform_interpolated().origin
+	var at: Vector3 = mine.position if placed == Engine.get_physics_frames() else mine.get_global_transform_interpolated().origin
 	var side := yaw + look.turn
 	var back := Vector3(sin(side), 0, cos(side))
 	var distance := 6.7 + 2.6 * pull
@@ -310,11 +376,11 @@ func _follow(dt: float) -> void:
 	var high := 1.5 + 0.5 * pull
 	var sunk := high * sin(look.lift) # raising the camera also brings it nearer on the map
 	var flat := cos(look.lift)
-	var hit := {} if car.handling.high and absf(look.turn) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))
+	var hit := {} if driving.high and absf(look.turn) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))
 	if hit:
 		distance = (maxf(0.3, Vector2(hit.position.x, hit.position.z).distance_to(from) - 0.5) + sunk) / flat
 	# Look along the hill, up or down, instead of into it.
-	tilt += (car.handling.climb - tilt) * (1 - exp(-3 * dt))
+	tilt += (driving.climb - tilt) * (1 - exp(-3 * dt))
 	var slope := tilt * cos(look.turn)
 	# The mouse raises and lowers the view round a point at the height of the car's windows.
 	var middle := at + Vector3(0, 1.25, 0)

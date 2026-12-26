@@ -1,6 +1,6 @@
 class_name SuspectCar
 extends CharacterBody3D
-## The red hatchback that the suspect drives.
+## The red hatchback that the suspect drives, or the player in a game as the getaway driver.
 
 ## The car hit something solid, losing this much speed in m/s.
 signal bumped(speed: float, at: Vector2)
@@ -11,6 +11,14 @@ const WINDOW := [Vector2(0.735, 0.985), Vector2(0.54, 1.098), Vector2(0.09, 1.36
 const HINGE := Vector2(0.86, 0.90)
 
 var suspect: Suspect
+## Turned off while something else, such as a test, is steering.
+var player_drives := true
+var pedals := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+## Whether it is rubbing along something solid.
+var scraping := false
+var beams: Array[SpotLight3D] = []
+var handling: Handling:
+	get: return suspect.handling
 var shape: CollisionShape3D
 var look: CarLook
 var last_speed := 0.0
@@ -42,6 +50,7 @@ func _ready() -> void:
 		beam.spot_attenuation = 0.9
 		beam.spot_angle_attenuation = 1.6
 		look.body.add_child(beam)
+		beams.append(beam)
 	for side in [1, -1]:
 		doors.append(CarDoor.new(look.body, side, DOOR, WINDOW, HINGE, 0.95))
 	_furnish()
@@ -109,8 +118,31 @@ func mend() -> void:
 	lamp.light_energy = 0
 
 
+## Puts it somewhere for the player to drive off from. `y` is a height near the surface it should stand on.
+func put_at(x: float, z: float, heading: float, y := 1000.0) -> void:
+	suspect.pos = Vector2(x, z)
+	suspect.heading = heading
+	suspect.y = y
+	suspect.velocity = Vector2.ZERO
+	suspect.speed = 0
+	suspect.turning = 0
+	suspect.damage = 0
+	suspect.handling = Handling.new()
+	Terrain.settle(suspect)
+	suspect.tell_handling()
+	position = Terrain.stance(suspect.pos, heading, suspect.y, 1.27, 0.74).origin
+	rotation.y = heading
+	reset_physics_interpolation()
+
+
+## Reads the player's keys or gamepad.
+func read_player() -> void:
+	if player_drives:
+		pedals = PoliceCar.ask_player()
+
+
 ## Rolls the suspect on for one step and stops it at walls.
-func move(_dt: float) -> void:
+func move(dt: float) -> void:
 	position = Vector3(suspect.pos.x, suspect.y, suspect.pos.y)
 	rotation.y = suspect.heading
 	shape.position.y = 0.9 - suspect.y
@@ -119,6 +151,10 @@ func move(_dt: float) -> void:
 	move_and_slide()
 	var left := Vector2(velocity.x, velocity.z)
 	bumped.emit((suspect.velocity - left).length(), suspect.pos)
+	scraping = get_slide_collision_count() > 0
+	if scraping:
+		# As for the police car, or the player's would go on spinning against a wall.
+		suspect.handling.yaw_rate *= exp(-8 * dt)
 	suspect.velocity = left
 	suspect.pos = Vector2(position.x, position.z)
 	Terrain.settle(suspect)

@@ -95,7 +95,7 @@ func update(dt: float, chase: Chase) -> void:
 	elif chasing and not now:
 		chasing = false
 		if chase.phase != Chase.Phase.WAITING:
-			ending.stream = streams["arrested" if chase.phase == Chase.Phase.CAUGHT else "escaped"]
+			ending.stream = streams["arrested" if (chase.phase == Chase.Phase.CAUGHT) != chase.getaway else "escaped"] # the player won, or lost
 			ending.play()
 	chased_for = chase.elapsed
 	_fade(pursuit, 1.0 if chasing else 0.0, dt / (0.05 if chasing else 0.3))

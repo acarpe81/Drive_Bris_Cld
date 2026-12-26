@@ -38,7 +38,7 @@ func _init(street: Dictionary) -> void:
 		if for_route[i]:
 			links[starts[i]].append(ends[i])
 			links[ends[i]].append(starts[i])
-	_find_loops(_largest_network())
+	_find_loops(largest_network())
 
 
 func height_at(node: int) -> float:
@@ -46,7 +46,7 @@ func height_at(node: int) -> float:
 
 
 # Cutting a map out of a city leaves some roads joined to nothing else.
-func _largest_network() -> PackedInt32Array:
+func largest_network() -> PackedInt32Array:
 	var seen: Dictionary[int, bool] = {}
 	var largest := PackedInt32Array()
 	for start in nodes.size():

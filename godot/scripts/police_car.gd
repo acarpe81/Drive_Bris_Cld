@@ -20,6 +20,9 @@ const BEAM := 9.0 # brightness of a headlight
 var handling := Handling.new()
 var lights_on := false
 var unmarked := false # changed with `use_car`
+## Others, which help it in a game as the getaway driver, have lamps that cost less to draw.
+var main_car := true
+var beat := 0.0 # seconds that its lights flash ahead of the other cars'
 ## Turned off while something else, such as a test, is steering.
 var player_drives := true
 ## While the officer is out of it, the car brakes to a halt and stays there.
@@ -95,7 +98,7 @@ func _add_lights() -> void:
 		beam.spot_angle = 33
 		beam.spot_attenuation = 0.9
 		beam.spot_angle_attenuation = 1.6
-		beam.shadow_enabled = true
+		beam.shadow_enabled = main_car
 		body.add_child(beam)
 		beams.append(beam)
 
@@ -103,10 +106,10 @@ func _add_lights() -> void:
 		blue.position = Vector3(0, 1.5, side * 3.0) if unmarked else Vector3(side * 0.7, 2.05, 0.335)
 		blue.light_color = Color(0.06, 0.2, 1)
 		blue.light_energy = 0
-		blue.omni_range = 40
+		blue.omni_range = 40 if main_car else 22 # without shadows it shines through houses
 		blue.omni_attenuation = 1.0
 		blue.light_volumetric_fog_energy = 0.5
-		blue.shadow_enabled = true
+		blue.shadow_enabled = main_car
 		body.add_child(blue)
 		beacons.append(blue)
 	# Shines backwards and down, so that it colours the road behind and not the car itself.
@@ -131,21 +134,24 @@ func put_at(x: float, z: float, heading: float, y := 1000.0) -> void:
 	reset_physics_interpolation()
 
 
-func _read_player() -> void:
+## What the player is doing with the keys or the gamepad.
+static func ask_player() -> Dictionary:
 	var key := func(a: Key, b: Key) -> float: return 1.0 if Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b) else 0.0
 	var stick := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	if absf(stick) < 0.12:
 		stick = 0
-	pedals.throttle = maxf(key.call(KEY_W, KEY_UP), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
-	pedals.brake = maxf(key.call(KEY_S, KEY_DOWN), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
-	pedals.steer = key.call(KEY_A, KEY_LEFT) - key.call(KEY_D, KEY_RIGHT) - stick
-	pedals.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+	var asked := {}
+	asked.throttle = maxf(key.call(KEY_W, KEY_UP), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
+	asked.brake = maxf(key.call(KEY_S, KEY_DOWN), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
+	asked.steer = key.call(KEY_A, KEY_LEFT) - key.call(KEY_D, KEY_RIGHT) - stick
+	asked.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+	return asked
 
 
 ## Moves the car for one step and stops it at walls.
 func drive(dt: float) -> void:
 	if player_drives:
-		_read_player()
+		pedals = ask_player()
 	if held:
 		var rolling := handling.forward_speed()
 		pedals = {"throttle": 1.0 if rolling < -0.4 else 0.0, "brake": 1.0 if rolling > 0.4 else 0.0, "steer": 0.0, "handbrake": absf(rolling) <= 0.4}
@@ -188,7 +194,8 @@ func _stand() -> void:
 
 
 func _process(_dt: float) -> void:
-	flash(Time.get_ticks_msec() / 1000.0)
+	if visible:
+		flash(Time.get_ticks_msec() / 1000.0 + beat)
 
 
 ## Sets every lamp for a time in seconds, with the browser game's pattern (src/vehicle/beacons.js).

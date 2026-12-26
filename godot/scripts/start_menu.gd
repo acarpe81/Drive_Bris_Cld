@@ -6,9 +6,11 @@ signal chosen(area: int)
 signal closed
 
 const PIN := Color(0.31, 0.55, 1)
+const GETAWAY := 2 # in CARS
 const CARS := [
 	{"name": "Marked XC60", "picture": "marked"},
 	{"name": "Unmarked XC60", "picture": "unmarked"},
+	{"name": "Getaway driver", "picture": "getaway"},
 ]
 # A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
 const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]
@@ -18,6 +20,7 @@ const REACH := 26.0 # how near to a pin on the map the mouse has to be
 var pins: Array[Vector2] = [] # as shares of the map's width and height
 var area := 0
 var car := 0 # in CARS
+var pushed := false # the stick to one side, so that it moves only one car at a time
 var can_close := false # whether there is a game to go back to
 var buttons: Array[Button] = []
 var cards: Array[Button] = []
@@ -118,9 +121,14 @@ func _input(event: InputEvent) -> void:
 	for i in 2:
 		if event.is_action_pressed(["ui_left", "ui_right"][i]):
 			get_viewport().set_input_as_handled()
-			# A stick pushed up or down is never quite straight.
-			if event is not InputEventJoypadMotion or absf(event.axis_value) > absf(Input.get_joy_axis(event.device, JOY_AXIS_LEFT_Y)):
-				choose_car(i)
+			if event is InputEventJoypadMotion:
+				# A stick pushed up or down is never quite straight.
+				if pushed or absf(event.axis_value) <= absf(Input.get_joy_axis(event.device, JOY_AXIS_LEFT_Y)):
+					continue
+				pushed = true
+			choose_car(clampi(car + [-1, 1][i], 0, CARS.size() - 1))
+	if event is InputEventJoypadMotion and event.axis == JOY_AXIS_LEFT_X and absf(event.axis_value) < 0.4:
+		pushed = false
 	# Godot's own actions for accepting and going back have no gamepad buttons. Marked as handled first, so that the
 	# game does not act on the same button once it goes on.
 	if event is InputEventJoypadButton and event.pressed:
