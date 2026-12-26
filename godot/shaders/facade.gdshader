@@ -13,6 +13,10 @@ uniform float photo_gain = 1.0;
 uniform float photo_strength = 1.0; // of its colour; 0 is grey
 uniform float photo_share = 0.0; // 0 keeps the painted wall
 uniform float lit_share = 0.2;
+// Windows on fire (scripts/blaze.gd): where each is and how fiercely it burns, and how black it has made the wall.
+uniform int fire_count = 0;
+uniform vec4 fires[8];
+uniform float burnt[8];
 const float DEEP = 0.2;
 const float RELIEF = 38.0; // metres from the camera within which windows are really set back
 varying vec3 tint;
@@ -148,6 +152,22 @@ void fragment() {
 		shade = mix(shade, 1.0, glass);
 		// Old panes are never quite flat.
 		bump += glass * (vec2(hash(room), hash(room + 2.0)) - 0.5) * 0.035;
+	}
+
+	for (int i = 0; i < fire_count; i++) {
+		vec3 off = world - fires[i].xyz;
+		if (dot(off, off) > 36.0) continue;
+		float side = abs(dot(off, across));
+		// The room behind the window is alight, and what is left of it glows.
+		float here = smoothstep(1.6, 1.3, side) * smoothstep(1.7, 1.4, abs(off.y)) * glass;
+		float waver = fbm(vec2(side * 1.3 + float(i), off.y * 0.9 - TIME * 1.6));
+		base *= 1.0 - 0.9 * here * burnt[i];
+		glow = mix(glow, vec3(1.0, 0.30, 0.045) * (0.4 + 5.0 * waver * waver) * fires[i].w, here * burnt[i]);
+		// Soot, in a plume over it.
+		float up_ = off.y + 0.7;
+		float wide = 0.75 + 0.22 * max(up_, 0.0) + 0.5 * (blotch - 0.5);
+		float black = smoothstep(wide, wide * 0.35, side) * smoothstep(-0.7, 0.4, up_) * smoothstep(5.0, 1.2, up_ + streak * 1.5);
+		base *= 1.0 - 0.93 * black * burnt[i] * (1.0 - glass);
 	}
 
 	ALBEDO = base;
