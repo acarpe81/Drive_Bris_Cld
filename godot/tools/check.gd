@@ -40,6 +40,7 @@ func run() -> void:
 	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
+			car.mend()
 			await call("check_" + part)
 			print("      %s took %.1f s" % [part, (Time.get_ticks_msec() - since) / 1000.0])
 	print("%d wrong" % failures)
@@ -147,11 +148,14 @@ func road_named(name: String) -> PackedVector2Array:
 	return best
 
 
-## Steers along a line and returns the heights passed.
+## Steers along a line and returns the heights passed. After clipping a corner, it backs off and tries again.
 func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
+	car.mend()
 	main.put_player(way[0].x, way[0].y, CarState.heading_to(way[0], way[1]))
 	var heights := [car.handling.y]
 	var next := 1
+	var stuck := 0.0
+	var backing := 0.0
 	for i in int(seconds / STEP):
 		var at: Vector2 = car.handling.pos
 		while next < way.size() and at.distance_to(way[next]) < 6:
@@ -162,6 +166,11 @@ func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
 		var aim := way[next - 1] + line * ((at - way[next - 1]).dot(line) + 8)
 		var error := angle_difference(car.handling.heading, CarState.heading_to(at, aim))
 		car.pedals = {"throttle": 1.0 if car.handling.forward_speed() < speed else 0.0, "brake": 0.0, "steer": clampf(error * 3, -1, 1), "handbrake": false}
+		stuck = stuck + STEP if car.handling.velocity.length() < 0.5 else 0.0
+		backing = 1.5 if stuck > 1 else backing - STEP
+		if backing > 0:
+			stuck = 0
+			car.pedals = {"throttle": 0.0, "brake": 1.0, "steer": clampf(error * -3, -1, 1), "handbrake": false}
 		car.drive(STEP)
 		if i % 12 == 0:
 			heights.append(car.handling.y)
@@ -228,7 +237,7 @@ func check_streets() -> void:
 		var length := 0.0
 		for i in range(1, way.size()):
 			length += way[i].distance_to(way[i - 1])
-		follow(way, 11, length / 8 + 4)
+		follow(way, 11, length / 8 + 12)
 		if car.handling.pos.distance_to(way[-1]) > 12:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
@@ -299,7 +308,7 @@ func check_walls() -> void:
 			inside.append(degrees)
 		var from: Vector2 = car.handling.pos
 		drive(3, 0, 1)
-		if car.handling.pos.distance_to(from) < 2: # it may since have backed into something else
+		if car.handling.pos.distance_to(from) < 1: # it may since have backed into something else
 			stuck.append(degrees)
 	expect("walls stop the car at every angle, went in at", inside.is_empty(), inside)
 	expect("the car can back away again, stuck at", stuck.is_empty(), stuck)

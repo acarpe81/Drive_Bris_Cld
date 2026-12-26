@@ -17,8 +17,8 @@ const DOOR := [Vector2(0.785, 0.335), Vector2(0.806, 0.43), Vector2(0.828, 0.56)
 const HINGE := Vector2(0.90, 0.80)
 const DOOR_PARTS := ["body", "letters", "glass", "gloss", "chrome", "plain", "seam", "shade", "mirror", "trim", "projector"]
 const MIDNIGHT := Color(0.042, 0.085, 0.25)
-const LONG := 2.36 # half its length and its width
-const WIDE := 0.96
+const LONG := 2.35 # half its length, and half its width
+const WIDE := 0.95
 const WEIGHT := 2050.0 # kg, with the officers and their kit
 const BEAM := 9.0 # brightness of a headlight
 
