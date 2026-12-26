@@ -41,6 +41,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/crumple.gd`, `debris.gd` | The dents in a car and what they do to it; glass, bits and sparks that fly off |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/pursuit.gd`, `pursuer.gd`, `routes.gd` | A game as the getaway driver: its rules, the police cars that drive themselves, and how they find their way |
 | `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
@@ -75,6 +76,23 @@ These parts are guesses, because the map does not say:
 - `SHOPPING` in `tools/export/export.js` lists the streets that have shops on the ground floor.
 
 For pictures by eye, see the notes at the top of `tools/shot.gd`. `walk` in a shot looks from the pavement.
+
+## The getaway driver
+
+The third choice on the start screen puts the player in the red hatchback, with the police after it at once. It has the
+police car's handling, but is lighter, so a ram moves it further.
+
+- One police car starts close behind, an unmarked one joins after 25 seconds, a third after 55, and then the helicopter.
+- The player gets away after 18 seconds out of every police car's sight. The helicopter does not count as seeing, but it
+  tells them where to look, and the bar fills at half the speed. Standing still for 4 seconds with police near ends in the arrest.
+- `Pursuit` moves everybody and writes the outcome into the same `Chase` as the other game, so the display, music, radio,
+  helicopter and arrest need to know little about it. `chase.getaway` says which game it is.
+- A `Pursuer` works the pedals and the wheel of a `PoliceCar`, so the police slide, crash and get stuck like the player.
+  It follows the streets (`Routes`) until it is near and has a clear way, and then steers at the car.
+- `main.my_car()` is the car that the player drives, in either game.
+
+The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
+`tools/shot.gd` and its `getaway`, `tail` and `by`.
 
 ## The people
 

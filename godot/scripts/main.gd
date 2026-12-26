@@ -164,8 +164,14 @@ func clear_view(from: Vector2, to: Vector2) -> bool:
 
 ## Whether a car could drive straight from where it is to another place.
 func open_way(from: CarState, to: Vector2) -> bool:
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
-		Vector3(from.pos.x, 1, from.pos.y), Vector3(to.x, 1, to.y), Walls.facing(from, Walls.HOUSES | Walls.RAILS | Walls.THINGS))).is_empty()
+	var way := (to - from.pos).normalized()
+	for side: float in [0.0, 1.1, -1.1]: # the car's middle, and either side of it
+		var off := Vector2(-way.y, way.x) * side
+		if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+				Vector3(from.pos.x + off.x, 1, from.pos.y + off.y), Vector3(to.x + off.x, 1, to.y + off.y),
+				Walls.facing(from, Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS))):
+			return false
+	return true
 
 
 func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:

@@ -41,6 +41,7 @@ func run() -> void:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
+			await physics_frame # or cars would move too far at each step, if the part before waited for a picture
 			await call("check_" + part)
 			print("      %s took %.1f s" % [part, (Time.get_ticks_msec() - since) / 1000.0])
 	print("%d wrong" % failures)

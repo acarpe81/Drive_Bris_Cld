@@ -25,6 +25,7 @@ var direct := false
 var stuck_for := 0.0
 var reversing_for := 0.0
 var easing := 0.0
+var shy := 0.0 # seconds that it keeps to the street, after getting stuck on a short cut
 var waits := 0.0 # seconds before it sets off
 var far_for := 0.0 # seconds that it has been too far away to matter
 var searching := -1 # the point that it is having a look at
@@ -54,6 +55,7 @@ func appear(id: int, towards: Vector2, speed: float) -> void:
 	stuck_for = 0
 	reversing_for = 0
 	easing = 0
+	shy = 0
 	waits = 0
 	far_for = 0
 	searching = -1
@@ -79,6 +81,7 @@ func chase(dt: float, target: CarState, others: Array[CarState]) -> void:
 	var me := car.handling
 	var pace := target.velocity.length()
 	easing -= dt
+	shy -= dt
 	_plan(dt, target.pos, target.y)
 	if not direct:
 		_follow_way(dt, TOP_SPEED, others)
@@ -93,7 +96,13 @@ func chase(dt: float, target: CarState, others: Array[CarState]) -> void:
 	else:
 		wanted = pace + clampf(gap, RAM_BY, 14)
 	var aim := target.pos + target.velocity * minf(0.5, gap / 40)
-	_steer(dt, aim, minf(wanted, TOP_SPEED), [] as Array[CarState])
+	# Close up it only has eyes for the car that it chases.
+	var round_them: Array[CarState] = []
+	if gap > 5:
+		for other in others:
+			if other != target:
+				round_them.append(other)
+	_steer(dt, aim, minf(wanted, TOP_SPEED), round_them)
 
 
 ## Goes somewhere along the streets, no faster than `most`. Says whether it is there.
@@ -113,7 +122,7 @@ func _plan(dt: float, to: Vector2, y: float, may_cut := true) -> void:
 	plan_in = PLAN_EVERY
 	var me := car.handling
 	var near := me.pos.distance_to(to)
-	direct = may_cut and near < DIRECT and absf(me.y - y) < Terrain.APART and (near < 7 or open_way.call(me, to))
+	direct = may_cut and shy <= 0 and near < DIRECT and absf(me.y - y) < Terrain.APART and (near < 7 or open_way.call(me, to))
 	if direct:
 		return
 	way = routes.between(routes.near(me.pos + CarState.facing(me.heading) * 3, me.y), routes.near(to, y))
@@ -196,4 +205,7 @@ func _steer(dt: float, aim: Vector2, wanted: float, others: Array[CarState]) -> 
 	stuck_for = stuck_for + dt if absf(pace) < 1.2 and wanted > 2 else 0.0
 	if stuck_for > 1.0:
 		stuck_for = 0
-		reversing_for = 1.3
+		reversing_for = 1.5
+		if direct:
+			shy = 4
+			plan_in = 0

@@ -6,7 +6,9 @@ const APART := 12.0 # metres at most between two points of a route
 var graph := AStar3D.new()
 
 
-func _init(roads: RoadNetwork) -> void:
+## `clear_view` says whether no house stands between two places. Some lanes on the map go through one, by an arch that
+## the game does not have.
+func _init(roads: RoadNetwork, clear_view: Callable) -> void:
 	var joined: Dictionary[int, bool] = {}
 	for id in roads.largest_network():
 		joined[id] = true
@@ -28,10 +30,38 @@ func _init(roads: RoadNetwork) -> void:
 			if not roads.heights.has(a) and not roads.heights.has(b):
 				at.y = Terrain.ground(flat)
 			graph.add_point(made, at)
-			graph.connect_points(last, made)
+			_join(last, made, clear_view)
 			last = made
 			made += 1
-		graph.connect_points(last, b)
+		_join(last, b, clear_view)
+	_keep_largest()
+
+
+func _join(a: int, b: int, clear_view: Callable) -> void:
+	if a != b and clear_view.call(place(a), place(b)):
+		graph.connect_points(a, b)
+
+
+## Leaves out whatever cannot be reached from the rest.
+func _keep_largest() -> void:
+	var seen: Dictionary[int, bool] = {}
+	var largest: Dictionary[int, bool] = {}
+	for start in graph.get_point_ids():
+		if seen.has(start):
+			continue
+		var group: Dictionary[int, bool] = {start: true}
+		var queue := [start]
+		while queue:
+			for next in graph.get_point_connections(queue.pop_back()):
+				if not group.has(next):
+					group[next] = true
+					queue.append(next)
+		seen.merge(group)
+		if group.size() > largest.size():
+			largest = group
+	for id in graph.get_point_ids():
+		if not largest.has(id):
+			graph.remove_point(id)
 
 
 ## The nearest point on a street, and how high it is there.

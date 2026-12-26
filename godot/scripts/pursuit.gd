@@ -54,7 +54,7 @@ func _init(the_chase: Chase, theirs: SuspectCar, police: PoliceCar, the_arrest: 
 func gather() -> void:
 	if units:
 		return
-	routes = Routes.new(chase.roads)
+	routes = Routes.new(chase.roads, chase.clear_view)
 	for i in CARS:
 		var car := first
 		if i > 0:
