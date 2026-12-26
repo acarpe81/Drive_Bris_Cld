@@ -28,10 +28,8 @@ static func build(street: Dictionary, parent: Node) -> void:
 		if rail[4] != 0:
 			_upright(sides, [rail[0], rail[1]], [rail[2], rail[3]])
 	_solid(parent, "Bridges", BRIDGES, sides)
-	var b: Dictionary = street.bounds
-	var corners := [[b.minX, b.minZ], [b.maxX, b.minZ], [b.maxX, b.maxZ], [b.minX, b.maxZ]]
-	for i in 4:
-		_upright(faces, corners[i], corners[(i + 1) % 4])
+	for i in street.outline.size():
+		_upright(faces, street.outline[i], street.outline[(i + 1) % street.outline.size()])
 	_solid(parent, "Rails", RAILS, faces)
 
 	var things := _solid(parent, "Things", THINGS)

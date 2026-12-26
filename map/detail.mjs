@@ -11,12 +11,12 @@ if (!folder) {
 const here = (path) => new URL(path, import.meta.url);
 const area = JSON.parse(await readFile(here(areaFile), 'utf8'));
 const map = JSON.parse(await readFile(here(`data/${area.id}.json`), 'utf8'));
-const { project, bounds } = projector(area);
+const { project, bounds, outline } = projector(area);
 const read = async (type) => JSON.parse(await readFile(`${folder}/${type}.geojson`, 'utf8')).features;
 
 const round = (n) => Math.round(n * 10) / 10 + 0;
 const at = ([lon, lat]) => project({ lat, lon }).map(round);
-const inBounds = ([x, z]) => x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ;
+const inBounds = ([x, z]) => x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ && (!outline || pointInRing([x, z], outline));
 const sorted = (list) => list.sort((a, b) => a[0] - b[0] || a[1] - b[1]); // the same data gives the same file
 
 const ringOf = (ring) => {
@@ -29,6 +29,8 @@ const shapesOf = ({ geometry }) => {
     .map(([outer, ...holes]) => ({ outer: ringOf(outer), holes: holes.map(ringOf).filter((r) => r.length > 2) }))
     .filter(({ outer }) => outer.length > 2 && outer.some(inBounds) && ringArea(outer) > 3);
 };
+// Some versions of the download tool write these as a list of pairs.
+const tagsOf = ({ properties: { source_tags: tags } }) => (Array.isArray(tags) ? Object.fromEntries(tags) : tags ?? {});
 const pointsOf = (features, ...classes) =>
   sorted(
     features
@@ -169,7 +171,7 @@ const detail = {
   pathAreas,
   paths: paths.sort((a, b) => a.points[0][0] - b.points[0][0]),
   footbridges: footbridges.sort((a, b) => a.points[0][0] - b.points[0][0]),
-  carParks: shapesIn(things.filter((f) => ['surface', 'street_side', 'lane'].includes(f.properties.source_tags?.parking)), 'parking'),
+  carParks: shapesIn(things.filter((f) => ['surface', 'street_side', 'lane'].includes(tagsOf(f).parking)), 'parking'),
   piers: shapesIn(things, 'pier'),
   walls: linesIn(things, 'wall', 'retaining_wall'),
   fences: linesIn(things, 'fence', 'guard_rail'),

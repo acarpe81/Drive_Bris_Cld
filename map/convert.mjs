@@ -30,7 +30,9 @@ export function projector(area) {
   const project = ({ lat, lon }) => [(lon - lon0) * perLon, (lat0 - lat) * perLat];
   const [minX, minZ] = project({ lat: area.north, lon: area.west });
   const [maxX, maxZ] = project({ lat: area.south, lon: area.east });
-  return { project, origin: { lat: lat0, lon: lon0 }, bounds: { minX, minZ, maxX, maxZ } };
+  // An area need not be a box: `outline`, a ring of [lon, lat], says what to keep of it.
+  const outline = area.outline?.map(([lon, lat]) => project({ lat, lon })) ?? null;
+  return { project, origin: { lat: lat0, lon: lon0 }, bounds: { minX, minZ, maxX, maxZ }, outline };
 }
 
 /** Clips a segment to the bounds. Returns the kept part as fractions, or null. */
@@ -48,28 +50,50 @@ function clipSegment([ax, az], [bx, bz], b) {
   return t0 < t1 ? [t0, t1] : null;
 }
 
-/** Clips a line to the bounds. Points made by the cut have node "null". */
-function clipLine(points, bounds) {
+/** The parts of a segment that lie inside a ring, as fractions. */
+export function insideRing([ax, az], [bx, bz], ring) {
+  const cuts = [0, 1];
+  ring.forEach(([px, pz], i) => {
+    const [qx, qz] = ring.at(i - 1);
+    const d = (bx - ax) * (qz - pz) - (bz - az) * (qx - px);
+    if (Math.abs(d) < 1e-12) return;
+    const t = ((px - ax) * (qz - pz) - (pz - az) * (qx - px)) / d;
+    const s = ((px - ax) * (bz - az) - (pz - az) * (bx - ax)) / d;
+    if (t > 0 && t < 1 && s >= 0 && s <= 1) cuts.push(t);
+  });
+  cuts.sort((a, b) => a - b);
+  const kept = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const [from, to] = [cuts[i - 1], cuts[i]];
+    const middle = (from + to) / 2;
+    if (from === to || !pointInRing([ax + (bx - ax) * middle, az + (bz - az) * middle], ring)) continue;
+    if (kept.at(-1)?.[1] === from) kept.at(-1)[1] = to;
+    else kept.push([from, to]);
+  }
+  return kept;
+}
+
+/** Clips a line to the bounds, or to the outline where there is one. Points made by the cut have node "null". */
+function clipLine(points, bounds, outline) {
   const pieces = [];
   let piece = null;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    const kept = clipSegment(a.at, b.at, bounds);
-    if (!kept) {
-      piece = null;
-      continue;
-    }
+    const parts = outline ? insideRing(a.at, b.at, outline) : [clipSegment(a.at, b.at, bounds)].filter(Boolean);
+    if (!parts.length) piece = null;
     const along = (t) => ({
       at: [a.at[0] + t * (b.at[0] - a.at[0]), a.at[1] + t * (b.at[1] - a.at[1])],
       node: null,
     });
-    if (!piece || kept[0] > 0) {
-      piece = [kept[0] > 0 ? along(kept[0]) : a];
-      pieces.push(piece);
+    for (const kept of parts) {
+      if (!piece || kept[0] > 0) {
+        piece = [kept[0] > 0 ? along(kept[0]) : a];
+        pieces.push(piece);
+      }
+      piece.push(kept[1] < 1 ? along(kept[1]) : b);
+      if (kept[1] < 1) piece = null;
     }
-    piece.push(kept[1] < 1 ? along(kept[1]) : b);
-    if (kept[1] < 1) piece = null;
   }
   return pieces;
 }
@@ -219,7 +243,7 @@ function roadDetails(tags) {
   };
 }
 
-function buildRoads(ways, project, bounds) {
+function buildRoads(ways, project, bounds, outline) {
   const uses = new Map();
   for (const way of ways) {
     way.nodes.forEach((node, i) => {
@@ -250,7 +274,7 @@ function buildRoads(ways, project, bounds) {
     const details = roadDetails(way.tags);
     const points = way.geometry.map((p, i) => ({ at: project(p), node: way.nodes[i] }));
     if (way.tags.oneway === '-1') points.reverse();
-    for (const piece of clipLine(points, bounds)) {
+    for (const piece of clipLine(points, bounds, outline)) {
       let start = 0;
       for (let i = 1; i < piece.length; i++) {
         if (i < piece.length - 1 && !splits.has(piece[i].node)) continue;
@@ -295,7 +319,9 @@ const isBuilding = (tags) => tags.building && tags.building !== 'no' && tags.loc
  */
 export function convert(osm, area, { madeUp = false } = {}) {
   if (osm.remark) throw new Error(`Overpass reported a problem: ${osm.remark}`);
-  const { project, origin, bounds } = projector(area);
+  const { project, origin, bounds, outline } = projector(area);
+  // Houses are kept whole or not at all.
+  const wanted = ({ outer }) => !outline || pointInRing([0, 1].map((k) => outer.reduce((sum, p) => sum + p[k], 0) / outer.length), outline);
   const warnings = [];
   const ways = [];
   const water = [];
@@ -325,7 +351,7 @@ export function convert(osm, area, { madeUp = false } = {}) {
         water.push({ osm: osmId, name: tags.name ?? null, ...shape });
       }
     } else if (isBuilding(tags) && !covered('building')) {
-      for (const shape of polygons(e, project, bounds, warnings)) {
+      for (const shape of polygons(e, project, bounds, warnings).filter(wanted)) {
         buildings.push({ osm: osmId, name: tags.name ?? null, ...buildingHeight(tags), ...shape });
       }
     }
@@ -346,7 +372,8 @@ export function convert(osm, area, { madeUp = false } = {}) {
     dataTimestamp: osm.osm3s?.timestamp_osm_base ?? null,
     origin,
     bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, round(v)])),
-    ...buildRoads(ways, project, bounds),
+    ...(outline && { outline: outline.map((p) => p.map(round)) }),
+    ...buildRoads(ways, project, bounds, outline),
     water,
     buildings,
   };

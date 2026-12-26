@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import clipping from 'polygon-clipping';
 import { insideShape } from '@game/chase/collision.js';
-import { Sheet, cutToGrid } from './land.js';
+import { BLOCK, Sheet, cutToGrid } from './land.js';
 
 const LAYER = 0.006; // height between ribbons
 const TILE = 160; // metres: tiles out of sight cost nothing
@@ -169,6 +169,7 @@ export function layGround(map, land, bays, core, parking, pavements) {
       const at = outline.value ?? value;
       const put = (points) => to.add(points.map(([x, z]) => [x, land.at(x, z) + lift, z, ...land.normal(x, z), at(x, z)]));
       cutToGrid(outline.map(([x, z]) => [x, z, 0]), land, (piece, i, j) => {
+        if (!land.seen(i, j)) return;
         const n = j * land.across + i;
         if (!dry || docks.kind[n] === NONE) put(piece);
         else if (docks.kind[n] === EDGE) {
@@ -226,8 +227,16 @@ export function layGround(map, land, bays, core, parking, pavements) {
       lay(base, [[[ax, az], [bx, az], [bx, bz], [ax, bz]]], { dry: true, value: paved });
     }
   }
-  // Beyond the map the ground goes on as it was at the edge.
+  // Beyond the map the ground goes on, first roughly and then as it was at the edge of the grid.
   const out = (x, z) => [x, land.at(x, z) + base.lift, z, 0, 1, 0, 0];
+  for (let j = 0; j < land.down - 1; j += BLOCK) {
+    for (let i = 0; i < land.across - 1; i += BLOCK) {
+      if (land.seen(i, j)) continue;
+      const [ax, az] = [land.x + i * land.step, land.z + j * land.step];
+      const [bx, bz] = [Math.min(x1, ax + BLOCK * land.step), Math.min(z1, az + BLOCK * land.step)];
+      base.add([out(ax, az), out(ax, bz), out(bx, bz), out(bx, az)]);
+    }
+  }
   for (let i = 0; i < land.down - 1; i += 2) {
     const [a, b] = [land.z + i * land.step, Math.min(z1, land.z + (i + 2) * land.step)];
     for (const [p, q] of [[minX - BEYOND, land.x], [x1, maxX + BEYOND]]) base.add([out(p, a), out(p, b), out(q, b), out(q, a)]);
@@ -296,7 +305,7 @@ export function layGround(map, land, bays, core, parking, pavements) {
 
   // Water lies level. Rivers reach under their banks, which rise out of them.
   const water = sheet('water');
-  const coarse = { x: minX - 200, z: minZ - 200, step: 80, across: 60, down: 60 };
+  const coarse = { x: minX - 200, z: minZ - 200, step: 80, across: Math.ceil((maxX - minX + 400) / 80) + 1, down: Math.ceil((maxZ - minZ + 400) / 80) + 1 };
   for (const shape of map.water) {
     const flat = [...triangles(shape), ...(shape.tidal ? strips(outlineOf([shape], 24)) : [])];
     for (const piece of flat) {

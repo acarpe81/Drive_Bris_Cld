@@ -3,6 +3,22 @@
 /** Metres above a deck's surface that still belong to it, and beyond its edge that things may stand. */
 const VERGE = 2.2;
 const CELL = 20;
+/** Metres of ground, gardens and woods past the edge of the map. */
+export const SURROUNDINGS = 130;
+export const BLOCK = 8; // squares of the grid
+
+/** Metres from a place to a shape, 0 inside it. */
+export function off(ring, x, z) {
+  let inside = false;
+  let least = Infinity;
+  ring.forEach(([ax, az], i) => {
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+    least = Math.min(least, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)));
+  });
+  return inside ? 0 : least;
+}
 
 export class Land {
   /** `heights` are whole numbers, `map.ground.metres` each, west to east and then north to south. */
@@ -10,6 +26,8 @@ export class Land {
     const { step, across, down, metres } = map.ground;
     Object.assign(this, { step, across, down, x: map.bounds.minX, z: map.bounds.minZ });
     this.heights = Float32Array.from(heights, (h) => h * metres);
+    this.outline = map.outline;
+    this.near = new Uint8Array(across * down).fill(2); // whether each square is near enough to the map to be drawn; 2 is not known yet
     this.docks = map.water.filter((w) => !w.tidal);
     this.decks = [];
     this.cells = new Map();
@@ -24,6 +42,14 @@ export class Land {
     const s = u - i, t = v - j, n = j * across + i;
     const a = heights[n], d = heights[n + across + 1];
     return s > t ? a + (heights[n + 1] - a) * s + (d - heights[n + 1]) * t : a + (d - heights[n + across]) * s + (heights[n + across] - a) * t;
+  }
+
+  /** Whether a square of the grid is on the map or can be seen from it. They are taken BLOCK by BLOCK at a time. */
+  seen(i, j) {
+    const [p, q] = [Math.floor(i / BLOCK), Math.floor(j / BLOCK)];
+    const n = q * this.across + p;
+    if (this.near[n] === 2) this.near[n] = off(this.outline, this.x + (p + 0.5) * BLOCK * this.step, this.z + (q + 0.5) * BLOCK * this.step) < SURROUNDINGS ? 1 : 0;
+    return this.near[n] === 1;
   }
 
   /** Which way is up from the ground, evened out so that the light does not show the grid. */
