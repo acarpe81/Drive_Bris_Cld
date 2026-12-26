@@ -41,10 +41,18 @@ def street_names():
     return lengths
 
 
+def talks_of(story):
+    return [story["who"], *story["more"], story["caught"], story["escaped"]]
+
+
 def everything():
     """All that is ever said, as {(who, words)}, and the streets as {who: {street: words}}."""
     said = [line for talk in lines.CHATTER for line in talk]
     said += [line for talks in lines.EVENTS.values() for talk in talks for line in talk]
+    told = [line for story in lines.STORIES for talk in talks_of(story) for line in talk]
+    too_long = [words for _, words in told if len(words) > lines.LONGEST]
+    assert not too_long, too_long
+    said += told
     streets = {who: {} for who in lines.SPOTTED}
     for name, length in sorted(street_names().items()):
         for who, ways in lines.SPOTTED.items():
@@ -171,6 +179,10 @@ def main():
         bank += data
     book["chatter"] = [[number[line] for line in talk] for talk in lines.CHATTER]
     book["events"] = {name: [[number[line] for line in talk] for talk in talks] for name, talks in lines.EVENTS.items()}
+    book["stories"] = [{"who": [number[line] for line in story["who"]],
+                        "more": [[number[line] for line in talk] for talk in story["more"]],
+                        "caught": [number[line] for line in story["caught"]],
+                        "escaped": [number[line] for line in story["escaped"]]} for story in lines.STORIES]
     book["streets"] = {who: {name: number[who, words] for name, words in named.items()} for who, named in streets.items()}
     book["open"], book["close"] = number["", "open"], number["", "close"]
     FOLDER.mkdir(exist_ok=True)
