@@ -8,8 +8,8 @@ const CORNER_GRIP := 7.5 # sideways m/s² it dares in a bend, less than its tyre
 const BRAKING := 8.0
 const DIRECT := 38.0 # metres: this near, with nothing between, it steers at the car and not along the street
 const PLAN_EVERY := 0.4 # seconds
-const RAM_BY := 5.0 # m/s faster than the car in front
-const EASE_OFF := 2.6 # seconds that it hangs back after a ram
+const RAM_BY := 3.5 # m/s faster than the car in front
+const EASE_OFF := 3.5 # seconds that it hangs back after a ram
 const LONG := 4.5 # metres between the middles of two cars that touch, nose to tail
 
 var car: PoliceCar
@@ -47,6 +47,7 @@ func appear(id: int, towards: Vector2, speed: float) -> void:
 	car.put_at(at.x, at.y, CarState.heading_to(at, ahead), y)
 	car.handling.velocity = CarState.facing(car.handling.heading) * speed
 	car.held = false
+	car.mend()
 	car.show()
 	way.clear()
 	plan_in = 0

@@ -6,12 +6,14 @@ extends Node3D
 
 ## Two cars hit each other, at a closing speed in m/s.
 signal bumped(speed: float, at: Vector2)
+## A police car is sliding along something solid.
+signal scraped(at: Vector2, car: PoliceCar)
 
 const CARS := 3
-const ARRIVES := [0.0, 20.0, 48.0] # seconds into the chase that each police car joins it
-const SETS_OFF := 1.5 # seconds that the first one gives the player
-const START_DISTANCE := 62.0 # metres
-const START_CLEAR := 30.0
+const ARRIVES := [0.0, 25.0, 55.0] # seconds into the chase that each police car joins it
+const SETS_OFF := 1.0 # seconds that the first one gives the player
+const START_DISTANCE := 46.0 # metres
+const START_CLEAR := 28.0
 const HELP_FROM := [130.0, 210.0] # metres away, out of sight, where another car comes in
 const TOO_FAR := 240.0 # from here a police car is replaced by one that is nearer
 const SIGHT_DISTANCE := 130.0
@@ -21,9 +23,8 @@ const HELICOPTER_SHARE := 0.5 # of that speed while the helicopter can tell them
 const TELLS_EVERY := 4.0 # seconds between its telling them
 const CATCH_DISTANCE := 9.0
 const CATCH_SPEED := 3.0 # m/s: slower than this, with police this near, and it is nearly over
-const CATCH_SECONDS := 2.5
+const CATCH_SECONDS := 4.0 # long enough to back out of a wall
 const ARREST_DRAIN := 0.35 # share of the arrest bar lost each second once moving
-const DAMAGED := 0.6 # share of its power that a wreck has lost
 const PATROL_SPEED := 12.0
 
 var chase: Chase
@@ -65,6 +66,7 @@ func gather() -> void:
 			car.beat = i * 0.27
 			add_child(car)
 			car.bumped.connect(func(speed: float, at: Vector2) -> void: bumped.emit(speed, at))
+			car.scraped.connect(func(at: Vector2) -> void: scraped.emit(at, car))
 		units.append(Pursuer.new(car, routes, open_way))
 
 
@@ -98,7 +100,7 @@ func start() -> void:
 	gather()
 	clear()
 	var me := chase.suspect
-	me.damage = 0
+	suspect_car.mend()
 	var best := -1
 	var top := INF
 	for id in routes.around(me.pos, START_CLEAR, START_DISTANCE * 2, chase.chance, 200):
@@ -134,7 +136,7 @@ func update(dt: float, pedals: Dictionary) -> void:
 	if chase.phase == Chase.Phase.CAUGHT:
 		_hold(dt)
 		return
-	me.drive(dt, pedals, 1 - DAMAGED * me.damage)
+	me.drive(dt, pedals)
 	suspect_car.move(dt)
 	if chase.phase == Chase.Phase.CHASING:
 		chase.elapsed += dt
@@ -180,7 +182,6 @@ func _touch(unit: Pursuer) -> void:
 	bumped.emit(closing, (unit.car.handling.pos + me.pos) / 2)
 	if closing > Chase.RAM_SPEED and chase.phase == Chase.Phase.CHASING:
 		chase.rams += 1
-		me.damage = minf(1, me.damage + closing * Chase.RAM_DAMAGE)
 	if closing > 1.5:
 		unit.easing = Pursuer.EASE_OFF
 

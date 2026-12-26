@@ -8,11 +8,14 @@ const ACCELERATION := 7.0
 const BRAKING := 13.0
 const CORNER_GRIP := 9.0 # sideways m/s² it will accept in a bend
 const MAX_TURN_RATE := 1.9
+const SKID_GRIP := 8.0 # m/s² with which a sideways skid slows
+const LONGEST_SKID := 2.5 # seconds
 
 var roads: RoadNetwork
 var chance: RandomNumberGenerator
 var speed := 0.0
 var damage := 0.0 # 0 is undamaged, 1 is wrecked
+var adrift := 0.0 # seconds since it was knocked out of the driver's control, or 0
 var braking := false
 var turning := 0.0 # radians a second
 var stuck_for := 0.0
@@ -21,13 +24,20 @@ var visits: Dictionary[int, int] = {} # how often each node has been planned int
 var previous := 0
 var path := PackedInt32Array()
 ## For when the player is at the wheel: the same driving as in the police car.
-var handling := Handling.new()
+var handling: Handling
 
 
 func _init(network: RoadNetwork, random: RandomNumberGenerator) -> void:
 	roads = network
 	chance = random
-	half = 1.95
+	half = 2.04
+	wide = 0.88
+	mass = 1250
+	crumple = Crumple.new(half, wide, 1.5, Vector2(1.1, 0.7))
+	crumple.paint = Color(0.35, 0.02, 0.02)
+	crumple.claim(true)
+	equip()
+	crumple.changed.connect(func() -> void: handling.feel())
 
 
 ## Puts the car on the road from one node to a linked one, facing the second.
@@ -39,6 +49,9 @@ func place(from: int, to: int, police: Vector2) -> void:
 	speed = 0
 	velocity = Vector2.ZERO
 	damage = 0
+	adrift = 0
+	yaw_rate = 0
+	crumple.mend()
 	stuck_for = 0
 	reversing_for = 0
 	visits.clear()
@@ -115,6 +128,9 @@ func _corner_limit() -> float:
 
 ## Steers and changes speed for dt seconds.
 func think(dt: float, police: Vector2) -> void:
+	if adrift > 0:
+		_skid(dt)
+		return
 	# Move on once past the next node, measured along the road, so a wide line still counts.
 	while path.size() > 1:
 		var at := roads.nodes[path[0]]
@@ -148,17 +164,28 @@ func think(dt: float, police: Vector2) -> void:
 	velocity = facing(heading) * speed
 
 
-## Lets the player drive for dt seconds, with some share of the engine's power.
-func drive(dt: float, pedals: Dictionary, power: float) -> void:
+## Lets the player drive for dt seconds.
+func drive(dt: float, pedals: Dictionary) -> void:
 	tell_handling()
 	var ahead := facing(heading) * 1.3
 	handling.climb = (Terrain.surface(pos + ahead, y) - Terrain.surface(pos - ahead, y)) / 2.6
-	handling.step(pedals.throttle * power, pedals.brake, pedals.steer, pedals.handbrake, dt)
+	handling.step(pedals.throttle, pedals.brake, pedals.steer, pedals.handbrake, dt)
 	heading = handling.heading
 	velocity = handling.velocity
-	turning = handling.yaw_rate
+	yaw_rate = handling.yaw_rate
+	turning = yaw_rate
 	braking = handling.braking
 	read_velocity()
+
+
+## A car to drive off in, with nobody's foot on the pedals yet.
+func equip() -> void:
+	handling = Handling.new()
+	handling.half = half
+	handling.wide = wide
+	handling.mass = mass
+	handling.crumple = crumple
+	handling.feel()
 
 
 ## Call once the car has been moved and pushed about, so that the handling knows.
@@ -166,8 +193,45 @@ func tell_handling() -> void:
 	handling.pos = pos
 	handling.velocity = velocity
 	handling.heading = heading
+	handling.yaw_rate = yaw_rate
 	handling.y = y
 	handling.high = high
+
+
+## Sliding and spinning after a knock, until the tyres grip again and the driver has it back.
+func _skid(dt: float) -> void:
+	adrift += dt
+	braking = true
+	var before := heading
+	heading += yaw_rate * dt
+	yaw_rate *= exp(-1.7 * dt)
+	var ahead := facing(heading)
+	var right := Vector2(-ahead.y, ahead.x)
+	var along := move_toward(velocity.dot(ahead), 0, 3.0 * dt)
+	var across := move_toward(velocity.dot(right), 0, SKID_GRIP * dt)
+	velocity = ahead * along + right * across
+	speed = along
+	turning = (heading - before) / dt
+	if (absf(across) < 1.0 and absf(yaw_rate) < 0.5) or adrift > LONGEST_SKID:
+		adrift = 0
+		yaw_rate = 0
+
+
+## Call after a crash with another car: a hard enough knock sends it into a skid.
+func take_hit() -> void:
+	var across := absf(velocity.dot(facing(heading + PI / 2)))
+	if across > 2.0 or absf(yaw_rate) > 0.9:
+		adrift = maxf(adrift, 0.001)
+		yaw_rate = clampf(yaw_rate, -4, 4)
+	elif adrift == 0:
+		yaw_rate = 0
+	read_velocity()
+
+
+func struck(at: Vector2, way: Vector2, lost: float, sharp := 1.0) -> float:
+	if lost > Crumple.LEAST:
+		damage = minf(1, damage + (lost - Crumple.LEAST) * Crumple.HARM)
+	return super(at, way, lost, sharp)
 
 
 ## Call after something else has changed the velocity, such as a collision.

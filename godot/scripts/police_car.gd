@@ -5,6 +5,8 @@ extends CharacterBody3D
 
 ## The car hit something solid, losing this much speed in m/s.
 signal bumped(speed: float, at: Vector2)
+## It is sliding along something solid.
+signal scraped(at: Vector2)
 
 const AXLE := 1.4325 # metres from the middle to each axle
 const TRACK := 0.815 # and to each wheel
@@ -15,8 +17,13 @@ const DOOR := [Vector2(0.785, 0.335), Vector2(0.806, 0.43), Vector2(0.828, 0.56)
 const HINGE := Vector2(0.90, 0.80)
 const DOOR_PARTS := ["body", "letters", "glass", "gloss", "chrome", "plain", "seam", "shade", "mirror", "trim", "projector"]
 const MIDNIGHT := Color(0.042, 0.085, 0.25)
+const LONG := 2.36 # half its length and its width
+const WIDE := 0.96
+const WEIGHT := 2050.0 # kg, with the officers and their kit
 const BEAM := 9.0 # brightness of a headlight
 
+## The bodywork as crashes have left it. It lasts until `mend`.
+var crumple := Crumple.new(LONG, WIDE, 1.75, Vector2(1.35, 0.85))
 var handling := Handling.new()
 var lights_on := false
 var unmarked := false # changed with `use_car`
@@ -49,7 +56,9 @@ func _ready() -> void:
 	box.size = Vector3(1.9, 1.2, 4.7)
 	shape.shape = box
 	add_child(shape)
-
+	crumple.claim(true)
+	crumple.changed.connect(_reshape)
+	_equip()
 	use_car(unmarked)
 
 
@@ -59,18 +68,22 @@ func use_car(without_markings: bool) -> void:
 		if unmarked == without_markings:
 			return
 		look.model.free()
+		look = null # or it would still hear about dents
 	unmarked = without_markings
+	crumple.mend()
+	crumple.paint = MIDNIGHT if unmarked else Color(0.45, 0.46, 0.47)
 	var sizes := {"axle": AXLE, "wheel": WHEEL_RADIUS, "arch": 0.43, "dirt": 0.55}
 	if unmarked:
-		look = CarLook.new("res://police_car/car.glb", sizes, "Marked", MIDNIGHT)
+		look = CarLook.new("res://police_car/car.glb", sizes, "Marked", MIDNIGHT, crumple)
 	else:
-		look = CarLook.new("res://police_car/car.glb", sizes, "Unmarked")
+		look = CarLook.new("res://police_car/car.glb", sizes, "Unmarked", Color.TRANSPARENT, crumple)
 	add_child(look.model)
 	body = look.body
 	lamps = look.lamps
 	look.model.add_child(CarLook.spray(TRACK, AXLE))
 	look.model.add_child(CarLook.ground_shade(Vector2(0.93, 2.33), TRACK, AXLE))
 	door = CarDoor.new(body, 1, DOOR, [], HINGE, 0.965, DOOR_PARTS)
+	look.dent_doors()
 	_add_lights()
 
 
@@ -126,12 +139,33 @@ func _add_lights() -> void:
 ## `y` is a height near the surface it should stand on.
 func put_at(x: float, z: float, heading: float, y := 1000.0) -> void:
 	handling = Handling.new()
+	_equip()
 	handling.heading = heading
 	handling.pos = Vector2(x, z)
 	handling.y = y
 	Terrain.settle(handling)
 	_stand()
 	reset_physics_interpolation()
+
+
+func _equip() -> void:
+	handling.half = LONG
+	handling.wide = WIDE
+	handling.mass = WEIGHT
+	handling.crumple = crumple
+	_reshape()
+
+
+## Good as new.
+func mend() -> void:
+	crumple.mend()
+
+
+## What stops at walls is as long as what is left of the car.
+func _reshape() -> void:
+	var box: BoxShape3D = shape.shape
+	box.size.z = handling.nose() + handling.tail()
+	handling.feel()
 
 
 ## What the player is doing with the keys or the gamepad.
@@ -161,18 +195,60 @@ func drive(dt: float) -> void:
 	position = Vector3(handling.pos.x, handling.y, handling.pos.y)
 	rotation.y = handling.heading
 	# Walls stand on the flat plan of the map, so what hits them stays down there.
-	shape.position = Vector3(0, 0.9 - handling.y, 0.045)
+	shape.position = Vector3(0, 0.9 - handling.y, (handling.tail() - handling.nose()) / 2)
 	collision_mask = Walls.facing(handling, Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS)
 	velocity = Vector3(handling.velocity.x, 0, handling.velocity.y)
 	move_and_slide()
 	scraping = get_slide_collision_count() > 0
 	if scraping:
-		bumped.emit((handling.velocity - Vector2(velocity.x, velocity.z)).length(), handling.pos)
-		# Scraping along a wall costs speed and stops the car spinning.
-		handling.velocity = Vector2(velocity.x, velocity.z) * (1.0 - 0.8 * dt)
-		handling.yaw_rate *= exp(-8 * dt)
+		handling.pos = Vector2(position.x, position.z)
+		bumped.emit(hit_walls(handling, self, dt, scraped.emit), handling.pos)
+		position = Vector3(handling.pos.x, position.y, handling.pos.y)
 	handling.pos = Vector2(position.x, position.z)
 	Terrain.settle(handling)
+
+
+## What becomes of a car whose body has just slid into something solid. `sparks` is called with where it scrapes
+## along. Returns how hard it hit, in m/s.
+static func hit_walls(it: CarState, moved: CharacterBody3D, dt: float, sparks: Callable) -> float:
+	var hardest := 0.0
+	for i in moved.get_slide_collision_count():
+		hardest = maxf(hardest, _hit(it, moved.get_slide_collision(i), dt, sparks))
+	# Scraping along a wall costs speed and stops the car spinning.
+	it.velocity *= 1.0 - 0.8 * dt
+	if hardest < 1:
+		it.yaw_rate *= exp(-8 * dt)
+	return hardest
+
+
+static func _hit(it: CarState, touch: KinematicCollision3D, dt: float, sparks: Callable) -> float:
+	var out := Vector2(touch.get_normal().x, touch.get_normal().z).normalized()
+	if out == Vector2.ZERO:
+		return 0
+	var at := Vector2.ZERO
+	for i in touch.get_collision_count():
+		var p := touch.get_position(i)
+		at += Vector2(p.x, p.z) / touch.get_collision_count()
+	var sharp := 1.0
+	var solid := touch.get_collider() as Walls
+	if solid:
+		var thing := solid.shape_owner_get_shape(solid.shape_find_owner(touch.get_collider_shape_index()), 0) as CylinderShape3D
+		if thing == null and absf(it.inside(at).x) > it.wide * 0.8:
+			at = it.pressed_by(out)
+		elif thing == null: # the corner of a house, between the car's own corners
+			sharp = 1.4
+		if thing:
+			sharp = sqrt(it.wide * 2 / clampf(thing.radius * 2 + 0.3, 0.4, it.wide * 2))
+	var hard := it.hit_wall(at, out, sharp)
+	var along := absf(it.velocity.dot(Vector2(-out.y, out.x)))
+	if along > 3:
+		it.rubbed += dt
+		sparks.call(at)
+		if it.rubbed > 0.12: # not at every step, as it takes a while
+			it.rubbed = 0
+			var place := it.inside(at)
+			it.crumple.scrape(Vector2(place.x, -place.y), 0.05 + along * 0.012)
+	return hard
 
 
 ## Shows the car where it ended up, once other cars have pushed it about.
@@ -183,6 +259,7 @@ func show_state(dt: float) -> void:
 	var spray: GPUParticles3D = look.model.get_node("Spray")
 	spray.amount_ratio = CarLook.spray_strength(handling.velocity.length())
 	spray.emitting = spray.amount_ratio > 0
+	look.show_steam(handling.velocity.length())
 
 
 ## Places the model on the slope.
@@ -219,7 +296,7 @@ func flash(time: float) -> void:
 		_shine("rear_%d" % side, quick * 16)
 		_shine("cluster_%d" % side, lamp * 2.5 if mine else 0.0)
 		_shine("main_%d" % side, 16.0 if mine else 0.0)
-		beams[side].light_energy = BEAM * (1.8 if mine and unmarked else 1.0)
+		beams[side].light_energy = BEAM * (1.8 if mine and unmarked else 1.0) * (1.0 - smoothstep(0.1, 0.2, crumple.corners[side]))
 		# Hidden lamps throw less light on the street than a light bar, but at both ends at once.
 		var glow := 5.0 if unmarked else 9.0
 		beacons[side].light_energy = glow * sin(PI * half) if mine or (lights_on and unmarked) else 0.0
