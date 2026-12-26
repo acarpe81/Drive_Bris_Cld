@@ -14,11 +14,11 @@ const FURTHEST := 950.0
 const MARGIN := 60.0 # metres from the edge of the map
 const FAR_AWAY := 2600.0 # metres; a hospital this far off, or on the other side of town, is asked for less often
 const ACROSS_TOWN := 4200.0
-const PACE_THERE := 10.5 # m/s: how fast one has to get along to be just in time
-const PACE_BACK := 10.0
-const SPARE := 28.0 # seconds on top
+const PACE_THERE := 6.5 # m/s: how fast one has to get along to be just in time. A careful driver manages 9 to 10.
+const PACE_BACK := 6.5
+const SPARE := 40.0 # seconds on top
 const REACH := 14.0 # metres from the patient to stop within
-const BAY := 9.0
+const BAY := 12.0
 const STOPPED := 1.2 # m/s
 const APPEAR := 150.0 # metres: the patient and the cars are put there from this close
 const HARM := 0.014 # of the bar for each m/s of a knock
@@ -400,7 +400,7 @@ func _set_off() -> void:
 	_go(Phase.RUSHING)
 	left = guide(goal.place.bay, 100)
 	lasts = left / PACE_BACK + SPARE
-	condition = clampf(condition + 0.35, 0.7, 1.0) # they are in good hands
+	condition = clampf(condition + 0.5, 0.85, 1.0) # they are in good hands
 	warned = false
 	since_jolt = 0
 	vehicle.lights_on = true

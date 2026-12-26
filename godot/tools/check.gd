@@ -171,6 +171,7 @@ func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
 	var next := 1
 	var stuck := 0.0
 	var backing := 0.0
+	var turned := 0.0
 	for i in int(seconds / STEP):
 		var at: Vector2 = car.handling.pos
 		while next < way.size() and at.distance_to(way[next]) < 6:
@@ -1558,28 +1559,35 @@ func check_getaway() -> void:
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.
 ## The levels, words and buttons for a Steam Deck, and the speed test, whose clock is worked by hand.
+## A place some metres along a line, or past its end.
+static func along(line: PackedVector2Array, metres: float) -> Vector2:
+	for i in range(1, line.size()):
+		var piece := line[i].distance_to(line[i - 1])
+		if metres <= piece:
+			return line[i - 1].move_toward(line[i], metres)
+		metres -= piece
+	return line[-1]
+
+
 ## Follows the way on the small map, as a careful player would. Returns the pedals for this moment.
 func steer_along(it: CarState, way: PackedVector2Array, end: Vector2) -> Dictionary:
 	var pace := it.velocity.length()
 	var line := PackedVector2Array([it.pos])
 	line.append_array(way)
-	var look := 5.0 + pace * 0.55
-	var aim := end
-	var gone := 0.0
-	var fast := 17.0
-	for i in range(1, line.size()):
-		var piece := line[i].distance_to(line[i - 1])
-		if gone < look and gone + piece >= look:
-			aim = line[i - 1].move_toward(line[i], look - gone)
-		gone += piece
-		if gone > 60:
-			break
-		if i > 1 and i + 1 < line.size():
-			var bend := absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i]))
-			fast = minf(fast, sqrt(pow(clampf(9.5 - bend * 5, 3.5, 17), 2) + 2 * 3.0 * maxf(0, gone - 4)) if bend > 0.25 else 17.0)
+	var fast := 16.0
+	for far: float in [8, 14, 20, 28, 36]:
+		var there := along(line, far)
+		var before := along(line, far - 6)
+		if there.distance_to(before) > 2:
+			var bend := absf(angle_difference(it.heading, CarState.heading_to(before, there)))
+			fast = minf(fast, sqrt(pow(clampf(16 - bend * 11, 3.5, 16), 2) + 2 * 2.5 * maxf(0, far - 12)))
 	fast = minf(fast, sqrt(2 * 2.5 * maxf(0, it.pos.distance_to(end) - 3)))
+	var aim := along(line, 5 + pace * 0.5)
+	# Keep left, a little.
+	var side := (aim - it.pos).normalized()
+	aim += Vector2(side.y, -side.x) * minf(1.2, it.pos.distance_to(end) * 0.05)
 	var turn := angle_difference(it.heading, CarState.heading_to(it.pos, aim))
-	return {"throttle": clampf((fast - pace) * 0.5, 0, 1), "brake": clampf((pace - fast) * 0.4, 0, 1), "steer": clampf(turn * 2.2, -1, 1), "handbrake": false}
+	return {"throttle": clampf((fast - pace) * 0.5, 0, 1), "brake": clampf((pace - fast) * 0.5, 0, 1), "steer": clampf(turn * 2.2, -1, 1), "handbrake": false}
 
 
 func check_ambulance() -> void:
@@ -1665,6 +1673,7 @@ func check_ambulance() -> void:
 	van.bumped.connect(func(speed: float, _at: Vector2) -> void: knocks[0] += int(speed > 2))
 	var stuck := 0.0
 	var backing := 0.0
+	var turned := 0.0
 	for i in int(400 / STEP):
 		var it := van.handling
 		var to: Vector2 = game.place.at if game.phase == AmbulanceGame.Phase.RESPONDING else game.goal.place.bay if game.goal else it.pos
@@ -1672,11 +1681,12 @@ func check_ambulance() -> void:
 			van.pedals = steer_along(it, game.way, to)
 		stuck = stuck + STEP if it.velocity.length() < 0.5 and not game.rescue.playing() else 0.0
 		if stuck > 1.5:
-			backing = 1.6
+			backing = 2.4
+			turned = signf(van.pedals.steer)
 			stuck = 0
 		if backing > 0:
 			backing -= STEP
-			van.pedals = {"throttle": 0.0, "brake": 0.8, "steer": -signf(van.pedals.steer), "handbrake": false}
+			van.pedals = {"throttle": 0.0, "brake": 0.8, "steer": -turned, "handbrake": false}
 		main._physics_process(STEP)
 		if game.phase == AmbulanceGame.Phase.LOADING and told[0] == 0:
 			told[0] = game.condition
