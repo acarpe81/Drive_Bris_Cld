@@ -5,7 +5,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 #include "noise.gdshaderinc"
 
 uniform sampler2D depth : hint_depth_texture, filter_nearest;
-uniform float bright = 3.0;
+uniform float bright = 1.15;
 varying flat float age; // 0 to 1
 varying flat float seed;
 

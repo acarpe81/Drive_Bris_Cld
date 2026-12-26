@@ -21,9 +21,9 @@ func _init() -> void:
 	var drawn := MeshInstance3D.new()
 	drawn.mesh = mesh
 	var look := StandardMaterial3D.new()
-	look.albedo_color = Color(0.36, 0.045, 0.02)
-	look.roughness = 0.8
-	look.metallic_specular = 0.25
+	look.albedo_color = Color(0.42, 0.10, 0.045)
+	look.roughness = 1.0
+	look.metallic_specular = 0.1
 	drawn.material_override = look
 	drawn.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	drawn.custom_aabb = AABB(Vector3(-3000, -50, -3000), Vector3(6000, 300, 6000))

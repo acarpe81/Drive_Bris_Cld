@@ -68,7 +68,7 @@ static func throw(from: Vector3, to: Vector3) -> Vector3:
 	var far := maxf(flat.length(), 0.3)
 	var way := flat / flat.length() if flat.length() > 0.01 else Vector2(0, -1)
 	var low := -1.3
-	var high := 0.72 # about where it flies furthest
+	var high := clampf(atan(520.0 / (FALL * far)), 0.72, 1.45) # any steeper and it would not get as high there
 	for i in 16:
 		var pitch := (low + high) / 2
 		if _height_at(pitch, far) < to.y - from.y:

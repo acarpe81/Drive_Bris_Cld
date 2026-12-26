@@ -11,7 +11,7 @@ const LOWEST := -0.75
 const HIGHEST := 1.05
 const CHEST := Vector3(0, 1.15, 0)
 const SEES := 70.0 # metres
-const COLOURS := {"top": Color(0.185, 0.125, 0.055), "bottom": Color(0.175, 0.118, 0.052), "skin": Color(0.33, 0.20, 0.145),
+const COLOURS := {"top": Color(0.30, 0.205, 0.095), "bottom": Color(0.28, 0.19, 0.088), "skin": Color(0.33, 0.20, 0.145),
 	"hat": Color(0.60, 0.46, 0.02), "bag": Color(0.30, 0.26, 0.03), "shoe": Color(0.012, 0.012, 0.013)}
 
 var main: Node3D
@@ -179,8 +179,14 @@ func show_state(dt: float, where: Vector3) -> void:
 	spine.set_bone_pose_rotation(bone, up.inverse() * lean * up * rest)
 
 
-## Over the right shoulder, nearer if there is a wall behind.
-func film(camera: Camera3D, where: Vector3) -> void:
+## Hears the mouse before the display does, as look_around.gd does.
+func _input(event: InputEvent) -> void:
+	if held and event is InputEventMouseMotion:
+		turn_by(event.screen_relative * MOUSE)
+
+
+## Where the camera is: over the left shoulder, nearer if there is a wall behind.
+func view(where: Vector3) -> Transform3D:
 	var eye := where + Vector3(0, 1.62, 0)
 	var turned := Basis.from_euler(Vector3(pitch, turn, 0))
 	var back := turned * Vector3(-0.62, 0.22, 2.7) # the hose is on the right, so look past the left shoulder
@@ -188,7 +194,6 @@ func film(camera: Camera3D, where: Vector3) -> void:
 	var hit: Dictionary = main._look(flat, flat + Vector2(back.x, back.z) * 1.15)
 	if hit:
 		back *= clampf((Vector2(hit.position.x, hit.position.z).distance_to(flat) - 0.25) / Vector2(back.x, back.z).length(), 0.05, 1)
-	camera.position = eye + back
-	camera.position.y = maxf(camera.position.y, Terrain.surface(Vector2(camera.position.x, camera.position.z), where.y) + 0.35)
-	camera.basis = turned
-	camera.fov = 62
+	var at := eye + back
+	at.y = maxf(at.y, Terrain.surface(Vector2(at.x, at.z), where.y) + 0.35)
+	return Transform3D(turned, at)

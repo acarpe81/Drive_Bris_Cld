@@ -5,7 +5,7 @@ extends Node3D
 
 const GROWS := 0.035 # share of its full strength that a fire gains each second
 const SPREADS := 0.011 # how fast a full fire warms what is next to it
-const COOLS := 0.42 # share of a fire's strength that the jet takes each second, square on
+const COOLS := 0.30 # share of a fire's strength that the jet takes each second, square on
 const WET_FOR := 45.0 # seconds before something soaked could catch fire again
 const NEAR := 1.7 # metres from the middle of a window within which water does any good
 const FLICKER := 5.0
@@ -34,6 +34,7 @@ var wreck: Node3D
 var paint := Color(0.3, 0.32, 0.36)
 var body: MeshInstance3D
 var solid: StaticBody3D
+var plume: GPUParticles3D # the smoke over the roofs, which shows the way from far off
 var share := 1.0 # of the particles, less on a Steam Deck
 var time := 0.0
 
@@ -48,6 +49,26 @@ func _init() -> void:
 	light.light_volumetric_fog_energy = 0.7
 	light.visible = false
 	add_child(light)
+	_make_plume()
+
+
+func _make_plume() -> void:
+	plume = _cloud(44, 15, Vector3(1.5, 0.3, 1.0), "smoke")
+	plume.visibility_aabb = AABB(Vector3(-40, -5, -40), Vector3(80, 90, 80))
+	var rise: ParticleProcessMaterial = plume.process_material
+	rise.direction = Vector3.UP
+	rise.spread = 9
+	rise.initial_velocity_min = 2.4
+	rise.initial_velocity_max = 3.6
+	rise.gravity = Vector3(0.16, 0.02, 0.07)
+	rise.scale_min = 11
+	rise.scale_max = 19
+	rise.scale_curve = _curve([Vector2(0, 0.1), Vector2(0.4, 0.55), Vector2(1, 1)])
+	rise.color_ramp = _fade([0, 0.08, 0.5, 1], [0, 0.7, 0.45, 0])
+	var look := (plume.draw_pass_1 as QuadMesh).material as ShaderMaterial
+	look.set_shader_parameter("colour", Color(0.13, 0.125, 0.13))
+	look.set_shader_parameter("thick", 0.7)
+	add_child(plume)
 
 
 func _ready() -> void:
@@ -56,8 +77,12 @@ func _ready() -> void:
 	voice.max_distance = 160
 	voice.volume_linear = 0
 	add_child(voice)
+
+
+## The walls that it may blacken.
+func find_walls(buildings: Node) -> void:
 	var seen := {}
-	for mesh: MeshInstance3D in get_parent().get_node("Street/Buildings").get_children():
+	for mesh: MeshInstance3D in buildings.get_children():
 		var look := mesh.mesh.surface_get_material(0) as ShaderMaterial
 		if String(mesh.name).begins_with("facade") and not seen.has(look):
 			seen[look] = true
@@ -83,6 +108,8 @@ func begin(where: FirePlace, seconds: float) -> void:
 	light.visible = true
 	voice.position = place.middle
 	voice.play()
+	plume.position = Vector3(place.middle.x, place.top + 1.0, place.middle.z)
+	plume.restart()
 	_show()
 
 
@@ -98,6 +125,7 @@ func clear() -> void:
 	solid = null
 	place = null
 	light.visible = false
+	plume.emitting = false
 	voice.stop()
 	for look in walls:
 		look.set_shader_parameter("fire_count", 0)
@@ -187,7 +215,9 @@ func _show() -> void:
 		flame.smoke.emitting = flame.heat > 0
 		flame.smoke.amount_ratio = clampf((0.2 + 0.8 * flame.heat) * share, 0.05, 1)
 		flame.steam.emitting = flame.steaming > 0
-	light.light_energy = 11.0 * sqrt(sum) * (0.8 + 0.2 * sin(time * 11.3) * sin(time * 7.1) + 0.12 * sin(time * 23.0))
+	plume.emitting = sum > 0.3
+	plume.amount_ratio = clampf(sum / 3, 0.2, 1) * share
+	light.light_energy = 5.5 * sqrt(sum) * (0.8 + 0.2 * sin(time * 11.3) * sin(time * 7.1) + 0.12 * sin(time * 23.0))
 	voice.volume_linear = clampf(0.25 + sum * 0.25, 0, 1) if sum > 0 else 0.0
 	if place.car:
 		# Bare, burnt metal where the paint was.
@@ -273,8 +303,8 @@ func _dress(flame: Flame, seat: FirePlace.Seat) -> void:
 	rise.scale_curve = _curve([Vector2(0, 0.13), Vector2(0.35, 0.5), Vector2(1, 1)])
 	rise.color_ramp = _fade([0, 0.05, 0.4, 1], [0, 0.75, 0.55, 0])
 	var look := (flame.smoke.draw_pass_1 as QuadMesh).material as ShaderMaterial
-	look.set_shader_parameter("colour", Color(0.17, 0.165, 0.17))
-	look.set_shader_parameter("glow", 1.3)
+	look.set_shader_parameter("colour", Color(0.14, 0.135, 0.14))
+	look.set_shader_parameter("glow", 0.6)
 	look.set_shader_parameter("thick", 0.62)
 	flame.steam = steam_cloud()
 	for part: GPUParticles3D in [flame.fire, flame.smoke, flame.steam]:

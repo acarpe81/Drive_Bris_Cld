@@ -16,6 +16,8 @@ const CARS := [
 	{"name": "Getaway driver", "picture": "res://police_car/getaway.jpg", "about": "Lose the police before they box you in."},
 	{"name": "Ambulance", "picture": "res://ambulance/ambulance.jpg", "script": "res://scripts/ambulance_game.gd",
 		"about": "Rush to people who are hurt or ill, and race them to the BRI or Southmead Hospital."},
+	{"name": "Fire engine", "picture": "res://fire_engine/fire_engine.jpg", "script": "res://scripts/fire_game.gd",
+		"about": "Race from the fire station to the blaze, then take the hose and put it out."},
 ]
 # A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
 const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]

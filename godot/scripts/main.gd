@@ -10,6 +10,7 @@ var pursuit: Pursuit # for a game as the getaway driver
 var mode: GameMode # what is played instead of the two police games, or null
 var modes: Dictionary[String, GameMode] = {} # those played so far, by their script
 var streets: Routes
+var stations: Array[FireStation] = []
 var traffic: Traffic
 var traffic_view: TrafficView
 var people: People
@@ -55,6 +56,7 @@ func _ready() -> void:
 	lawn = Lawn.new(street)
 	add_child(lawn)
 	chase = Chase.new(RoadNetwork.new(street), clear_view)
+	stations = FireStation.raise(street, chase.roads, self)
 	traffic = Traffic.new(street, clear_view)
 	traffic_view = TrafficView.new(traffic, street.paints)
 	add_child(traffic_view)
