@@ -62,7 +62,7 @@ func _init(of: Node3D, book: Dictionary) -> void:
 static func make(who: Dictionary) -> Arrest.Actor:
 	var look := ShaderMaterial.new()
 	look.shader = load("res://shaders/person.gdshader")
-	var made := Arrest.Actor.new(who, look, 3, COLOURS)
+	var made := Arrest.Actor.new(who, look, 4, COLOURS)
 	for clip: String in ["hose", "hose_walk"]:
 		made.player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	return made

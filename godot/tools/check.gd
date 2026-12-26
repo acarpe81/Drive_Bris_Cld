@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit deck fire game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit ambulance deck fire game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -38,7 +38,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "deck", "fire", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "ambulance", "deck", "fire", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
@@ -1558,6 +1558,138 @@ func check_getaway() -> void:
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.
 ## The levels, words and buttons for a Steam Deck, and the speed test, whose clock is worked by hand.
+## Follows the way on the small map, as a careful player would. Returns the pedals for this moment.
+func steer_along(it: CarState, way: PackedVector2Array, end: Vector2) -> Dictionary:
+	var pace := it.velocity.length()
+	var line := PackedVector2Array([it.pos])
+	line.append_array(way)
+	var look := 5.0 + pace * 0.55
+	var aim := end
+	var gone := 0.0
+	var fast := 17.0
+	for i in range(1, line.size()):
+		var piece := line[i].distance_to(line[i - 1])
+		if gone < look and gone + piece >= look:
+			aim = line[i - 1].move_toward(line[i], look - gone)
+		gone += piece
+		if gone > 60:
+			break
+		if i > 1 and i + 1 < line.size():
+			var bend := absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i]))
+			fast = minf(fast, sqrt(pow(clampf(9.5 - bend * 5, 3.5, 17), 2) + 2 * 3.0 * maxf(0, gone - 4)) if bend > 0.25 else 17.0)
+	fast = minf(fast, sqrt(2 * 2.5 * maxf(0, it.pos.distance_to(end) - 3)))
+	var turn := angle_difference(it.heading, CarState.heading_to(it.pos, aim))
+	return {"throttle": clampf((fast - pace) * 0.5, 0, 1), "brake": clampf((pace - fast) * 0.4, 0, 1), "steer": clampf(turn * 2.2, -1, 1), "handbrake": false}
+
+
+func check_ambulance() -> void:
+	main.take_on("res://scripts/ambulance_game.gd")
+	main.start_in(1)
+	var game: AmbulanceGame = main.mode
+	var van: Ambulance = game.vehicle
+	van.player_drives = false
+	van.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+	await physics_frame
+	expect("the ambulance takes the police car's place", van.visible and not main.car.visible and main.my_car() == van, main.my_car().name)
+	var needs := {}
+	for one: Dictionary in main.radio.book.cases:
+		needs[one.needs] = needs.get(one.needs, 0) + 1
+		if main.people.cast.find_custom(func(who: Dictionary) -> bool: return who.name == one.look) < 0:
+			expect("somebody can play each patient", false, one.look)
+	expect("there are patients for both hospitals", needs.heart > 1 and needs.trauma > 1, needs)
+	for i in 240:
+		main._physics_process(STEP)
+	expect("a call comes by itself", game.phase == AmbulanceGame.Phase.RESPONDING and van.lights_on, main.mode.message())
+
+	# Where the calls are.
+	var spots := []
+	var wrong := []
+	var slowest := 0
+	for n in 40:
+		var start := Areas.spot(main.street, n % Areas.ALL.size())
+		van.put_at(start.at.x, start.at.y, start.heading)
+		var scene: String = ["ill", "hit", "crash"][n % 3]
+		var since := Time.get_ticks_msec()
+		var place := game.find_place(scene)
+		slowest = maxi(slowest, Time.get_ticks_msec() - since)
+		if place.is_empty():
+			wrong.append([scene, Areas.ALL[n % Areas.ALL.size()].name])
+			continue
+		spots.append(place.at)
+		if in_house(place.at) or in_water(place.at) or not on_map(place.at, 40) or place.cars.any(func(spot: Array) -> bool: return in_house(spot[0])):
+			wrong.append([scene, place.street, place.at])
+	expect("every start has places for a call, none in a house, in water or off the map", wrong.is_empty(), wrong if wrong else spots.size())
+	expect("and they are found quickly", slowest < 100, "%d ms" % slowest)
+
+	# Whole calls, with the driving in between left out.
+	for which: String in ["heart", "trauma"]:
+		game.chance.seed = 4
+		main.start_in(1 if which == "heart" else 8)
+		game._untold = [range(main.radio.book.cases.size()).filter(func(i: int) -> bool: return main.radio.book.cases[i].needs == which)[-1]]
+		while game.case.is_empty() or game.case.needs != which or game.phase != AmbulanceGame.Phase.RESPONDING:
+			main.new_chase()
+		var place := game.place
+		van.put_at(place.road.x, place.road.y, CarState.heading_to(place.road, place.at) + PI / 2)
+		var scenes := {}
+		var films := func(seconds: float, until: AmbulanceGame.Phase) -> void:
+			for i in int(seconds / STEP):
+				main._physics_process(STEP)
+				if i % 4 == 0:
+					main._process(STEP * 4)
+				if game.rescue.playing():
+					scenes[game.rescue.stage] = true
+				elif game.phase == until:
+					return
+		films.call(25, AmbulanceGame.Phase.RUSHING)
+		expect("the patient is taken on board", game.phase == AmbulanceGame.Phase.RUSHING and scenes.has(Rescue.Scene.CARE) and game.patient == null, [game.case.short, scenes.keys()])
+		expect("and goes to the right hospital", game.goal == game.hospitals["bri" if which == "heart" else "southmead"], game.message())
+		var before := game.condition
+		game._knocked(8, van.handling.pos)
+		expect("a knock hurts them", game.condition < before - 0.05, "%.2f to %.2f" % [before, game.condition])
+		var bay: Vector2 = game.goal.place.bay
+		van.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		van.put_at(bay.x + 2, bay.y + 2, game.goal.place.heading + 0.3)
+		var done := game.delivered
+		films.call(20, AmbulanceGame.Phase.DONE)
+		expect("and is handed over", game.phase == AmbulanceGame.Phase.DONE and game.delivered == done + 1 and scenes.has(Rescue.Scene.INSIDE), game.message())
+		expect("after which the van is as before", not van.held and van.body.get_node("DoorsShut").visible and not game.rescue.bed.visible and main.traffic.closed == Vector2.INF, van.handling.pos.distance_to(bay))
+
+	# One that is driven all the way.
+	main.start_in(1)
+	main.traffic.chance.seed = 3
+	game.chance.seed = 8
+	main.new_chase()
+	var length := game.left
+	var told := [0.0, 0.0]
+	var knocks := [0]
+	van.bumped.connect(func(speed: float, _at: Vector2) -> void: knocks[0] += int(speed > 2))
+	var stuck := 0.0
+	var backing := 0.0
+	for i in int(400 / STEP):
+		var it := van.handling
+		var to: Vector2 = game.place.at if game.phase == AmbulanceGame.Phase.RESPONDING else game.goal.place.bay if game.goal else it.pos
+		if i % 6 == 0:
+			van.pedals = steer_along(it, game.way, to)
+		stuck = stuck + STEP if it.velocity.length() < 0.5 and not game.rescue.playing() else 0.0
+		if stuck > 1.5:
+			backing = 1.6
+			stuck = 0
+		if backing > 0:
+			backing -= STEP
+			van.pedals = {"throttle": 0.0, "brake": 0.8, "steer": -signf(van.pedals.steer), "handbrake": false}
+		main._physics_process(STEP)
+		if game.phase == AmbulanceGame.Phase.LOADING and told[0] == 0:
+			told[0] = game.condition
+			length = 0
+		if game.phase >= AmbulanceGame.Phase.DONE:
+			break
+	told[1] = game.condition
+	expect("a careful driver gets there in time", game.phase == AmbulanceGame.Phase.DONE, "%s after %d s, bar at %.2f and then %.2f, %d knocks" % [AmbulanceGame.Phase.keys()[game.phase], game.took, told[0], told[1], knocks[0]])
+	main.play_as(false)
+	expect("the police car comes back", main.car.visible and not van.visible and main.my_car() == main.car, main.my_car().name)
+	main.car.player_drives = false
+
+
 func check_deck() -> void:
 	var keys: Label = main.get_node("Screen/Keys")
 	for deck in [true, false]:

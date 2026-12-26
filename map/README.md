@@ -44,15 +44,18 @@ The file in the repository uses release 2026-12-16.0.
 ## The larger map
 
 The Godot game uses `data/bristol.json`. It needs the Overture downloads above for
-`--bbox=-2.645,51.441,-2.582,51.479`, with `water` as an extra type, and ground heights: the zoom 15 PNGs of the
+`--bbox=-2.65,51.44,-2.57,51.506`, with `water` as an extra type, and ground heights: the zoom 15 PNGs of the
 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) in the "terrarium" form, from
 `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/{x}/{y}.png`, saved as `{x}_{y}.png`
-for x 16143 to 16149 and y 10900 to 10906. In Bristol these hold the Environment Agency's laser survey.
+for x 16142 to 16150 and y 10896 to 10906. In Bristol these hold the Environment Agency's laser survey.
 
 ```sh
 npm run map:bristol -- overture heights
 npm run map:detail -- overture areas/bristol.json
 ```
+
+`outline` in `areas/bristol.json` keeps the map to the city centre, Clifton and Redland, and a strip north along
+Gloucester Road to Southmead Hospital.
 
 `heights.mjs` levels the ground across each street, keeps the slope along it even, fills the docks up to
 their quays and works out the height of every bridge.
@@ -72,6 +75,7 @@ the game's axes. Every point is `[x, z]`. Harbourside is flat. The larger map ha
 | `dataTimestamp` | How recent the OpenStreetMap data is |
 | `origin` | Latitude and longitude of `[0, 0]` |
 | `bounds` | `minX`, `minZ`, `maxX`, `maxZ`. Everything is cut to fit |
+| `outline` | Larger map only: the edge of the map, as a ring of points |
 | `nodes` | Where road pieces meet or end: `x`, `z`, and `edge`, true where the area cuts a road |
 | `roads` | Road pieces, see below |
 | `water`, `buildings` | Shapes: an `outer` ring and `holes`. The last point is not a repeat of the first |

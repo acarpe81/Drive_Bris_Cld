@@ -14,7 +14,7 @@ instance uniform vec3 bag = vec3(0.02);
 instance uniform int cloth = 0; // 0 nylon, 1 wool, 2 cotton
 instance uniform float zip = 0.0;
 instance uniform float phone = 0.0; // 1 shows what they hold: a phone, or a baton, or handcuffs
-instance uniform int kit = 0; // 1 is the police officer, 2 the suspect, 3 the firefighter
+instance uniform int kit = 0; // 1 is the police officer, 2 the suspect, 3 an ambulance crew, 4 the firefighter
 uniform sampler2D badge : source_color, filter_linear_mipmap;
 uniform bool mirrored = false; // drawn the other way round, so that words have to be turned back
 
@@ -50,7 +50,7 @@ vec3 dent(vec3 normal, vec3 at, float height) {
 	return normalize(abs(size) * normal - slope);
 }
 
-// The officer's yellow vest: how much of it is here, and its colours.
+// The yellow vest of an officer or a paramedic: how much of it is here, and its colours.
 float vest(vec3 at, inout vec3 colour, inout float rough, inout vec3 light) {
 	float side = abs(at.x);
 	float worn = smoothstep(0.006, 0.0, side - mix(0.225, 0.150, smoothstep(1.26, 1.56, at.y))) * smoothstep(1.045, 1.050, at.y) * smoothstep(1.575, 1.568, at.y);
@@ -115,9 +115,9 @@ void fragment() {
 			colour = mix(colour, vec3(0.012), line);
 			bumps += zip * 0.003 * smoothstep(0.03, 0.022, abs(rest.x));
 		}
-		if (kit == 1) {
+		if (kit == 1 || kit == 3) {
 			vest(rest, colour, rough, glow);
-		} else if (kit == 3) {
+		} else if (kit == 4) {
 			tunic(rest, colour, rough, glow);
 		}
 	} else if (part == BOTTOM) {
@@ -127,7 +127,7 @@ void fragment() {
 		rough = mix(0.55, 0.88, smoothstep(0.05, 0.25, rest.y));
 		shine = 0.2;
 		bumps = (fbm(vec2(rest.x * 20.0, rest.y * 13.0)) - 0.5) * 0.007;
-		if (kit == 3) {
+		if (kit == 4) {
 			band(abs(rest.y - 0.36), colour, rough, glow);
 		}
 	} else if (part == HAIR) {
@@ -152,7 +152,7 @@ void fragment() {
 			}
 			bumps = 0.0;
 			rough = 0.8;
-		} else if (kit == 3) {
+		} else if (kit == 4) {
 			bumps = 0.0;
 			rough = 0.24;
 			shine = 0.5;
@@ -175,7 +175,7 @@ void fragment() {
 			colour = vec3(0.9);
 			METALLIC = 1.0;
 			rough = 0.25;
-		} else if (kit == 3) {
+		} else if (kit == 4) {
 			colour = vec3(0.55, 0.56, 0.57);
 			METALLIC = 0.8 * step(0.5, shade.r);
 			rough = 0.4;
@@ -188,8 +188,8 @@ void fragment() {
 		rough = 0.12;
 	} else {
 		colour *= mix(0.92, 1.05, dirt);
-		if ((kit == 1 || kit == 3) && abs(rest.x) > 0.3) { // gloves
-			colour = vec3(0.012);
+		if ((kit == 1 || kit == 3 || kit == 4) && abs(rest.x) > 0.3) { // gloves
+			colour = kit == 3 ? vec3(0.10, 0.16, 0.42) : vec3(0.012);
 			rough = 0.75;
 		}
 	}

@@ -98,6 +98,38 @@ police car's handling, but is lighter, so a ram moves it further.
 The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
 `tools/shot.gd` and its `getaway`, `tail` and `by`.
 
+## Games with a vehicle of their own
+
+The ambulance is not a police game with another car. It is a `GameMode`: a script that brings a `DrivenCar` as its
+`vehicle` and has its own rules, small-map marks, bars and films. To add one, extend both, and list the script in
+`StartMenu.CARS`. `main` moves the traffic and the people and asks the mode for the rest. `guide()` draws the way through
+the streets on the small map; it keeps to one-way signs and can end in a yard.
+
+## The ambulance
+
+Somebody is hurt or taken ill a few streets away. The player races there, the crew load the patient, and the player
+races to the Bristol Royal Infirmary or Southmead Hospital. One bar shows how the patient is.
+
+- `scripts/ambulance_game.gd` has the rules, with the numbers at the top. The bar drops with time, by a pace worked out
+  from the length of the way, and with each knock while the patient is on board. When it runs out, another crew or the
+  air ambulance takes over, so nobody comes to harm.
+- `CASES` in `tools/radio/lines.py` has the patients: what happened, who plays them, what the radio says, and whether they
+  need the heart unit (BRI) or the trauma team (Southmead). The others go to the nearer one. Nobody in it is real.
+- `scripts/rescue.gd` plays the films. The crew are the officer's figure in green, with clips of the arrest and of walking.
+- `scripts/hospital.gd` has the two ways in. The map does not say where ambulances stop, so both places are guesses, and
+  the doors and signs are invented.
+- `scripts/ambulance.gd` is the van, with its doors and lights.
+
+The van is built by `tools/ambulance`: `van.py` has its shape, `marks.py` its markings, and `build.py` writes
+`ambulance/car.glb`, `markings.png` and `stretcher.glb`. The service, the call sign and the plate are invented.
+
+```
+pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow
+python3 godot/tools/ambulance/build.py
+```
+
+`ambulance/ambulance.jpg`, for the start screen, is cut from a picture made with `tools/shot.gd` and `game:ambulance_game`.
+
 ## The fire engine
 
 "Fire engine" on the start screen begins in the fire station nearest to the area chosen: Temple Back or Southmead. The

@@ -17,7 +17,7 @@ func _init(roads: RoadNetwork, clear_view: Callable, yards := false) -> void:
 	while grew: # drives that hang on to a street, and those that hang on to them
 		grew = false
 		for i in roads.starts.size():
-			if roads.yards[i] and joined.has(roads.starts[i]) != joined.has(roads.ends[i]):
+			if (roads.yards[i] or roads.for_route[i]) and joined.has(roads.starts[i]) != joined.has(roads.ends[i]):
 				joined[roads.starts[i]] = true
 				joined[roads.ends[i]] = true
 				grew = true

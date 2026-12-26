@@ -12,6 +12,10 @@ PEOPLE = {
     "two_two": {"voice": {"bm_fable": 0.6, "bm_daniel": 0.4}, "speed": 1.1, "pitch": 1.07, "broad": True, "name": "HB22"},
     # The crew of the helicopter, heard over its rotor.
     "nine_nine": {"voice": {"bf_alice": 0.7, "bf_isabella": 0.3}, "speed": 1.12, "pitch": 0.94, "broad": False, "name": "HB99", "rotor": True},
+    # The ambulance service: its control room, the player's driver, and their colleague in the back with the patient.
+    "desk": {"voice": {"bf_isabella": 0.6, "bf_alice": 0.4}, "speed": 1.1, "pitch": 1.02, "broad": False, "name": "Ambulance control"},
+    "alpha": {"voice": {"bm_fable": 0.6, "bm_george": 0.4}, "speed": 1.14, "pitch": 0.96, "broad": True, "name": "HA21"},
+    "back": {"voice": {"bf_emma": 0.6, "bf_alice": 0.4}, "speed": 1.12, "pitch": 1.06, "broad": False, "name": "Kim, in the back"},
 }
 
 # While nothing much is happening: one conversation at a time, as (who, what).
@@ -311,10 +315,137 @@ STORIES = [
      "escaped": [("control", "That's his best trick yet. I'm keeping the rabbit.")]},
 ]
 
+# The ambulance's own events.
+EVENTS.update({
+    "job": [
+        [("desk", "Hotel Alpha two one from ambulance control. Emergency for you.")],
+        [("desk", "Two one, are you clear? I've got a job for you.")],
+        [("desk", "Hotel Alpha two one, leave the tea. This one's yours.")],
+    ],
+    "running": [
+        [("alpha", "Two one, received. Show me running.")],
+        [("alpha", "Received, control. On our way.")],
+        [("alpha", "Two one, that's all received. Hold on, Kim.")],
+    ],
+    "on_scene": [
+        [("alpha", "Control, two one's on scene.")],
+        [("alpha", "Two one, we're with the patient now.")],
+    ],
+    "to_heart": [
+        [("desk", "Two one, the heart unit at the infirmary is ready for you.")],
+        [("desk", "Take them to the infirmary please, two one. The heart team's waiting.")],
+    ],
+    "to_trauma": [
+        [("desk", "Two one, that's one for Southmead. The trauma team's waiting.")],
+        [("desk", "Southmead please, two one. They've got a bay free for you.")],
+    ],
+    "to_infirmary": [
+        [("desk", "Two one, the infirmary's nearest. They're expecting you.")],
+        [("desk", "Infirmary please, two one. Round the front, off Upper Maudlin Street.")],
+    ],
+    "to_southmead": [
+        [("desk", "Two one, Southmead's nearest. They're expecting you.")],
+        [("desk", "Southmead please, two one. In by Dorian Road.")],
+    ],
+    "jolt": [
+        [("back", "Oi! I'm holding a needle back here!")],
+        [("back", "Steady on! That was the patient's good leg.")],
+        [("back", "Do you mind? We've only just got them comfy.")],
+        [("back", "Was that a kerb, or a car?"), ("alpha", "Bit of both.")],
+        [("back", "I'd like to stay on this side of the stretcher, please.")],
+    ],
+    "fading": [
+        [("back", "They're not looking so good. Can you go any quicker?")],
+        [("back", "Put your foot down, my luvver. We need to be there now.")],
+    ],
+    "too_slow": [
+        [("desk", "Two one, stand down. Another crew's got there first."), ("alpha", "Received. Sorry, control.")],
+        [("desk", "Two one, you can stand down. The bike medic's with them now."), ("alpha", "Received. Good for him.")],
+    ],
+    "pulled_over": [
+        [("back", "That's too long. Pull over, I need a doctor here."), ("desk", "Two one, the air ambulance is landing behind you.")],
+        [("desk", "Two one, pull over please. There's a doctor coming to you by helicopter."), ("back", "They'll be all right. We'll get the next one.")],
+    ],
+})
+
+# Who the ambulance is sent to, and what happened. Nobody here is real. `scene` is what the player finds: "ill" is
+# somebody lying on the pavement, "hit" one in the road in front of a car, and "crash" one beside two cars that
+# have run into each other. `look` is who lies there, from people/people.json. `needs` is "heart" or "trauma" when
+# only one of the hospitals will do. `short` is what the screen calls them. `call` comes when the player is sent out,
+# `aboard` on the way to hospital and `there` once they are handed over.
+CASES = [
+    {"scene": "ill", "look": "gran", "needs": "heart", "short": "Doreen, chest pains",
+     "call": [("desk", "Doreen, eighty-one. Chest pains, half way home with her shopping.")],
+     "aboard": [("back", "She's aboard. So's the shopping. She wouldn't come without it."),
+                ("back", "She's offered me a custard cream.")],
+     "there": [("alpha", "Doreen's in good hands, control. She's told the doctor he looks tired.")]},
+    {"scene": "ill", "look": "grandad", "needs": "", "short": "Walter, a nasty fall",
+     "call": [("desk", "Walter, seventy-eight. He fell off the kerb, waving at a bus.")],
+     "aboard": [("back", "He says it wasn't even his bus."), ("alpha", "Whose was it?"), ("back", "He was just being friendly.")],
+     "there": [("alpha", "Walter's handed over, control. He waved us off.")]},
+    {"scene": "ill", "look": "student", "needs": "", "short": "A student who fainted",
+     "call": [("desk", "A student has fainted in the queue for a pasty."), ("desk", "They'd been waiting an hour.")],
+     "aboard": [("back", "They want to know if somebody's keeping their place.")],
+     "there": [("alpha", "Handed over, control. The nurse has gone to find a pasty.")]},
+    {"scene": "ill", "look": "office", "needs": "", "short": "A bad allergic reaction",
+     "call": [("desk", "Bad allergic reaction. They ate a sandwich out of the office fridge."), ("desk", "It wasn't their sandwich.")],
+     "aboard": [("back", "The swelling's going down. It had a label on it. It said, do not eat.")],
+     "there": [("alpha", "Doing well, control. The sandwich is making a complaint.")]},
+    {"scene": "ill", "look": "big", "needs": "heart", "short": "A runner who collapsed",
+     "call": [("desk", "A runner has collapsed. First jog in twenty years."), ("desk", "They got four hundred metres.")],
+     "aboard": [("back", "Heart's settling. They've asked if this counts towards their steps.")],
+     "there": [("alpha", "All handed over. They want it known it was uphill.")]},
+    {"scene": "ill", "look": "bobble", "needs": "trauma", "short": "A badly broken leg",
+     "call": [("desk", "Broken leg, and it's a bad one. They were showing a friend how to ice skate."), ("desk", "There isn't any ice.")],
+     "aboard": [("back", "Splint's on. The friend says it was very good, up to the end.")],
+     "there": [("alpha", "They're in with the bone doctors, control. Five point eight for style.")]},
+    {"scene": "ill", "look": "trench", "needs": "trauma", "short": "A blow to the head",
+     "call": [("desk", "Head injury. A Christmas decoration came down off a roof."), ("desk", "It was a reindeer.")],
+     "aboard": [("back", "They're talking to me, which is good. They're calling me Rudolph, which isn't.")],
+     "there": [("alpha", "Safe and sound, control. Somebody ought to check the sleigh.")]},
+    {"scene": "ill", "look": "scarf", "needs": "", "short": "A sting, and a bad reaction",
+     "call": [("desk", "Bee sting, and they're allergic."), ("alpha", "In December?"), ("desk", "They were very surprised as well.")],
+     "aboard": [("back", "The jab's working. They're worried about the bee.")],
+     "there": [("alpha", "Handed over. No news of the bee, control.")]},
+    {"scene": "hit", "look": "parka", "needs": "trauma", "short": "A person hit by a car",
+     "call": [("desk", "Somebody's been hit by a car. They walked out looking at their phone.")],
+     "aboard": [("back", "Broken leg. The phone hasn't got a scratch."), ("back", "They're filming me now. Say hello.")],
+     "there": [("alpha", "With the trauma team, control. We've had nine hundred likes.")]},
+    {"scene": "hit", "look": "hoodie", "needs": "", "short": "A skateboarder and a car",
+     "call": [("desk", "A skateboarder has hit a car. The car wasn't moving.")],
+     "aboard": [("back", "It's a wrist. They want me to sign the cast, and I haven't put it on yet.")],
+     "there": [("alpha", "Handed over, control. The skateboard's still going.")]},
+    {"scene": "hit", "look": "hooded", "needs": "trauma", "short": "Knocked off a scooter",
+     "call": [("desk", "Rider knocked off a scooter. They were on their way to a hospital appointment.")],
+     "aboard": [("back", "They've checked. We'll be ten minutes early.")],
+     "there": [("alpha", "Delivered to the door, control. They've asked about a lift home.")]},
+    {"scene": "hit", "look": "gran", "needs": "", "short": "A lady hit by a car",
+     "call": [("desk", "A lady of eighty-four's been hit by a car. She's cross about it.")],
+     "aboard": [("back", "It's only bruises. She says you should see the car.")],
+     "there": [("alpha", "She walked in, control. We couldn't stop her.")]},
+    {"scene": "crash", "look": "puffer", "needs": "", "short": "A driver, two cars crashed",
+     "call": [("desk", "Two cars have crashed, one hurt. They both wanted the same parking space.")],
+     "aboard": [("back", "Broken arm. They'd like it known that they saw it first.")],
+     "there": [("alpha", "Handed over, control. Somebody else has got the space.")]},
+    {"scene": "crash", "look": "office", "needs": "trauma", "short": "A driving instructor, two cars crashed",
+     "call": [("desk", "Two cars have crashed. Both of them are driving instructors.")],
+     "aboard": [("back", "Broken ribs. They say the other one never checked their mirror."), ("back", "And we took that last bend a bit wide.")],
+     "there": [("alpha", "With the trauma team, control. We got four minors and a pass.")]},
+    {"scene": "crash", "look": "big", "needs": "heart", "short": "A driver, two cars crashed",
+     "call": [("desk", "Two cars have crashed. One driver's got chest pains."), ("desk", "They swerved to miss a seagull.")],
+     "aboard": [("back", "Pulse is fast, but it's steady. The seagull took their chips.")],
+     "there": [("alpha", "Heart team's got them, control. The gull's following us.")]},
+    {"scene": "crash", "look": "grandad", "needs": "trauma", "short": "Ken, two cars crashed",
+     "call": [("desk", "Two cars, head on. Ken's seventy-four, and he's hurt his back."), ("desk", "The other driver's his brother.")],
+     "aboard": [("back", "They were on their way to each other's house. It was going to be a surprise.")],
+     "there": [("alpha", "Ken's in, control. His brother's bringing the grapes.")]},
+]
+
 # How a street's name is given out. The officer sees the car turn into it. When the
 # officer has lost it, the helicopter's crew say where it is.
 SPOTTED = {
+    "desk": ["It's on {0}.", "They're on {0}.", "That's {0}, please."],
     "four_seven": ["Now on {0}.", "{0}, {0}.", "Onto {0}.", "That's {0}."],
     "nine_nine": ["Four seven, it's on {0}.", "It's on {0}, four seven, {0}.", "{0} now. Follow the light."],
 }
-SHORTEST = {"four_seven": 90, "nine_nine": 150}  # metres; a car is through a shorter street before it can be named
+SHORTEST = {"desk": 200, "four_seven": 90, "nine_nine": 150}  # metres; a car is through a shorter street before it can be named
