@@ -6,7 +6,7 @@ class_name CarState
 
 const SPRINGY := 0.3 # share of the closing speed that a gentle bump gives back
 const SPRINGY_UNTIL := 5.0 # m/s: faster than about this, the metal folds instead
-const METAL_GRIP := 0.45 # friction between two cars, or a car and a wall
+const METAL_GRIP := 0.3 # friction between two cars, or a car and a wall
 const LEAST_WIDTH := 0.35 # metres: a corner sinks in at least this wide
 
 var pos := Vector2.ZERO
