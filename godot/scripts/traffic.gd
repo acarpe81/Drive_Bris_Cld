@@ -19,13 +19,12 @@ const HIT_SPEED := 1.2 # a bump harder than this knocks a car out of its lane
 const TURNS := 4
 const CLOSED := 13.0 # metres
 const KINDS := [
-	{"name": "hatch", "half": 2.0, "share": 0.46, "big": false},
-	{"name": "suv", "half": 2.25, "share": 0.22, "big": false},
-	{"name": "taxi", "half": 2.3, "share": 0.1, "big": false},
-	{"name": "van", "half": 2.6, "share": 0.16, "big": false},
-	{"name": "bus", "half": 5.3, "share": 0.06, "big": true},
+	{"name": "hatch", "half": 2.02, "wide": 0.88, "high": 1.5, "mass": 1250.0, "folds": Vector2(1.0, 0.6), "share": 0.46, "big": false},
+	{"name": "suv", "half": 2.27, "wide": 0.94, "high": 1.69, "mass": 1850.0, "folds": Vector2(1.2, 0.7), "share": 0.22, "big": false},
+	{"name": "taxi", "half": 2.27, "wide": 0.94, "high": 1.69, "mass": 2000.0, "folds": Vector2(1.2, 0.7), "share": 0.1, "big": false},
+	{"name": "van", "half": 2.62, "wide": 0.98, "high": 2.09, "mass": 2300.0, "folds": Vector2(0.8, 0.6), "share": 0.16, "big": false},
+	{"name": "bus", "half": 5.4, "wide": 1.25, "high": 4.33, "mass": 11500.0, "folds": Vector2(0.5, 0.5), "share": 0.06, "big": true},
 ]
-const BUS_CIRCLES := [4.2, 2.1, 0.0, -2.1, -4.2]
 const BIG_ROADS := ["primary", "secondary", "trunk", "tertiary"]
 
 const GREEN := 11.0 # seconds
@@ -165,8 +164,8 @@ func _spawn(player: CarState, anywhere: bool) -> TrafficCar:
 		var car := TrafficCar.new()
 		car.kind = kind
 		car.half = kind.half
-		if kind.big:
-			car.circles = PackedFloat32Array(BUS_CIRCLES)
+		car.wide = kind.wide
+		car.mass = kind.mass
 		car.lane = lane
 		car.path = points.slice(start)
 		car.stops = lane.stops.slice(start)
@@ -315,12 +314,12 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 			_drive(car, dt * TURNS, others, (siren and _must_give_way(car, player)) or (suspect != null and _must_give_way(car, suspect)))
 		else:
 			car.pos += car.velocity * dt
-			car.heading += car.spin * dt
+			car.heading += car.yaw_rate * dt
 		if i % TURNS == turn or car.loose > 0:
 			Terrain.settle(car)
 		_bump(car, player)
 		if suspect and _bump(car, suspect):
-			suspect.read_velocity()
+			suspect.take_hit()
 
 
 func _come_and_go(player: CarState) -> void:
@@ -360,7 +359,7 @@ func _drive(car: TrafficCar, dt: float, others: Array[CarState], give_way: bool)
 	_extend(car)
 	var was := car.heading
 	car.follow_path()
-	car.spin = clampf(angle_difference(was, car.heading) / dt, -2, 2) if car.speed > 0.1 else 0.0
+	car.yaw_rate = clampf(angle_difference(was, car.heading) / dt, -2, 2) if car.speed > 0.1 else 0.0
 	car.velocity = CarState.facing(car.heading) * car.speed
 
 
@@ -371,11 +370,8 @@ func _bump(car: TrafficCar, other: CarState) -> bool:
 	bumped.emit(hit, (car.pos + other.pos) / 2)
 	if hit > HIT_SPEED or (hit > 0 and car.loose != 0):
 		if car.loose <= 0:
-			if car.loose == 0:
-				car.spin = 0
 			car.loose = 0.001
-		var side := (car.pos - other.pos).dot(Vector2(cos(other.heading), -sin(other.heading)))
-		car.spin += clampf(side * hit * 0.12, -2.4, 2.4)
+		car.yaw_rate = clampf(car.yaw_rate, -4, 4)
 		car.speed = 0
 	return hit > 0
 
@@ -388,8 +384,13 @@ func _slide(car: TrafficCar, dt: float, collide: Callable) -> void:
 	car.loose += dt
 	car.velocity = car.velocity.move_toward(Vector2.ZERO, 7.5 * dt)
 	collide.call(car, dt)
-	car.heading += car.spin * dt
-	car.spin *= exp(-2.6 * dt)
+	# It can take others with it.
+	if car.velocity.length_squared() > 1:
+		for other in cars:
+			if other != car:
+				_bump(other, car)
+	car.heading += car.yaw_rate * dt
+	car.yaw_rate *= exp(-2.6 * dt)
 	if car.loose > 0.5 and car.velocity.length() < 0.05:
 		car.velocity = Vector2.ZERO
 		car.loose = -1

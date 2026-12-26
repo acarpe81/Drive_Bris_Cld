@@ -315,6 +315,7 @@ func _line_it(body: Node3D) -> void:
 		part.material_override = dark
 		part.position = made[2]
 		part.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		part.name = "Lining" if made[1] == self else "Jamb" + name
 		made[1].add_child(part)
 
 

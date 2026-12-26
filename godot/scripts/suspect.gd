@@ -8,11 +8,14 @@ const ACCELERATION := 7.0
 const BRAKING := 13.0
 const CORNER_GRIP := 9.0 # sideways m/s² it will accept in a bend
 const MAX_TURN_RATE := 1.9
+const SKID_GRIP := 8.0 # m/s² with which a sideways skid slows
+const LONGEST_SKID := 2.5 # seconds
 
 var roads: RoadNetwork
 var chance: RandomNumberGenerator
 var speed := 0.0
 var damage := 0.0 # 0 is undamaged, 1 is wrecked
+var adrift := 0.0 # seconds since it was knocked out of the driver's control, or 0
 var braking := false
 var turning := 0.0 # radians a second
 var stuck_for := 0.0
@@ -25,7 +28,12 @@ var path := PackedInt32Array()
 func _init(network: RoadNetwork, random: RandomNumberGenerator) -> void:
 	roads = network
 	chance = random
-	half = 1.95
+	half = 2.04
+	wide = 0.88
+	mass = 1250
+	crumple = Crumple.new(half, wide, 1.5, Vector2(1.1, 0.7))
+	crumple.paint = Color(0.35, 0.02, 0.02)
+	crumple.claim(true)
 
 
 ## Puts the car on the road from one node to a linked one, facing the second.
@@ -37,6 +45,9 @@ func place(from: int, to: int, police: Vector2) -> void:
 	speed = 0
 	velocity = Vector2.ZERO
 	damage = 0
+	adrift = 0
+	yaw_rate = 0
+	crumple.mend()
 	stuck_for = 0
 	reversing_for = 0
 	visits.clear()
@@ -113,6 +124,9 @@ func _corner_limit() -> float:
 
 ## Steers and changes speed for dt seconds.
 func think(dt: float, police: Vector2) -> void:
+	if adrift > 0:
+		_skid(dt)
+		return
 	# Move on once past the next node, measured along the road, so a wide line still counts.
 	while path.size() > 1:
 		var at := roads.nodes[path[0]]
@@ -144,6 +158,42 @@ func think(dt: float, police: Vector2) -> void:
 			reversing_for = 0.9
 	turning = (heading - before) / dt
 	velocity = facing(heading) * speed
+
+
+## Sliding and spinning after a knock, until the tyres grip again and the driver has it back.
+func _skid(dt: float) -> void:
+	adrift += dt
+	braking = true
+	var before := heading
+	heading += yaw_rate * dt
+	yaw_rate *= exp(-1.7 * dt)
+	var ahead := facing(heading)
+	var right := Vector2(-ahead.y, ahead.x)
+	var along := move_toward(velocity.dot(ahead), 0, 3.0 * dt)
+	var across := move_toward(velocity.dot(right), 0, SKID_GRIP * dt)
+	velocity = ahead * along + right * across
+	speed = along
+	turning = (heading - before) / dt
+	if (absf(across) < 1.0 and absf(yaw_rate) < 0.5) or adrift > LONGEST_SKID:
+		adrift = 0
+		yaw_rate = 0
+
+
+## Call after a crash with another car: a hard enough knock sends it into a skid.
+func take_hit() -> void:
+	var across := absf(velocity.dot(facing(heading + PI / 2)))
+	if across > 2.0 or absf(yaw_rate) > 0.9:
+		adrift = maxf(adrift, 0.001)
+		yaw_rate = clampf(yaw_rate, -4, 4)
+	elif adrift == 0:
+		yaw_rate = 0
+	read_velocity()
+
+
+func struck(at: Vector2, way: Vector2, lost: float, sharp := 1.0) -> float:
+	if lost > Crumple.LEAST:
+		damage = minf(1, damage + (lost - Crumple.LEAST) * Crumple.HARM)
+	return super(at, way, lost, sharp)
 
 
 ## Call after something else has changed the velocity, such as a collision.

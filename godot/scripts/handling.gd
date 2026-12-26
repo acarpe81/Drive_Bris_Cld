@@ -27,7 +27,6 @@ const GRAVITY := 9.81
 const HILL := 0.75 # share of a hill's real pull, to keep the driving light
 const MAX_STEP := 1.0 / 240.0
 
-var yaw_rate := 0.0
 var steer := 0.0
 var wheel_angle := 0.0
 var forward_accel := 0.0
@@ -35,6 +34,11 @@ var left_accel := 0.0
 var braking := false
 ## How steeply the road rises ahead: metres up for each metre along.
 var climb := 0.0
+## What crashes have done to it: the share of the engine's power that is left, how far it pulls to the left, in
+## radians, and the share of the tyres' grip that bent wheels leave.
+var health := 1.0
+var pull := 0.0
+var hold := 1.0
 
 
 func forward_speed() -> float:
@@ -43,6 +47,15 @@ func forward_speed() -> float:
 
 func left_speed() -> float:
 	return -velocity.x * cos(heading) + velocity.y * sin(heading)
+
+
+## Takes the state of the bodywork over into how the car drives. It never gets so bad that it cannot be driven.
+func feel() -> void:
+	var c := crumple.corners
+	health = 1.0 - 0.5 * smoothstep(0.1, 0.6, crumple.nose)
+	# The wheel in the more damaged corner drags, and points a little the wrong way.
+	pull = clampf((c[0] - c[1]) * 0.045, -0.02, 0.02)
+	hold = 1.0 - 0.16 * smoothstep(0.1, 0.6, maxf(maxf(c[0], c[1]), maxf(c[2], c[3])))
 
 
 ## Changes velocity and heading over dt seconds. Moving the car is up to whoever calls this.
@@ -58,7 +71,7 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 	var speed := velocity.length()
 
 	steer = move_toward(steer, clampf(steering, -1, 1), STEER_RATE * dt)
-	wheel_angle = steer * _steer_limit(forward, left)
+	wheel_angle = steer * _steer_limit(forward, left) + pull
 
 	var drive := 0.0
 	var brake_share := 0.0
@@ -71,10 +84,10 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 		if forward < -0.3:
 			brake_share = throttle ** BRAKE_CURVE
 		else:
-			drive = throttle * minf(MAX_DRIVE_FORCE, ENGINE_POWER / maxf(forward, 1))
+			drive = throttle * minf(MAX_DRIVE_FORCE, ENGINE_POWER * health / maxf(forward, 1))
 	braking = brake_share > 0
 
-	var axle_load := MASS * GRAVITY / 2
+	var axle_load := MASS * GRAVITY / 2 * hold
 	var bite := BRAKE_BITE if braking else 1.0
 	var coast := COAST_FORCE if drive == 0 else 0.0
 	var front := _tyre(forward, left + AXLE_DISTANCE * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,

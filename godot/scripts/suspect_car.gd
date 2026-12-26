@@ -15,6 +15,7 @@ var shape: CollisionShape3D
 var look: CarLook
 var last_speed := 0.0
 var doors: Array[CarDoor] = [] # the driver's, on the right, and then the passenger's
+var beams: Array[SpotLight3D] = [] # left and right
 var lamp := OmniLight3D.new() # inside, lit while a door is open
 
 
@@ -26,7 +27,8 @@ func _ready() -> void:
 	box.size = Vector3(1.8, 1.2, 4)
 	shape.shape = box
 	add_child(shape)
-	look = CarLook.new("res://assets/suspect.glb", {"axle": 1.27, "wheel": 0.32, "arch": 0.388, "dirt": 1.15})
+	look = CarLook.new("res://assets/suspect.glb", {"axle": 1.27, "wheel": 0.32, "arch": 0.388, "dirt": 1.15}, "", Color.TRANSPARENT, suspect.crumple)
+	suspect.crumple.changed.connect(_reshape)
 	add_child(look.model)
 	look.model.add_child(CarLook.spray(0.74, 1.27))
 	look.model.add_child(CarLook.ground_shade(Vector2(0.86, 1.98), 0.74, 1.27))
@@ -42,8 +44,10 @@ func _ready() -> void:
 		beam.spot_attenuation = 0.9
 		beam.spot_angle_attenuation = 1.6
 		look.body.add_child(beam)
+		beams.append(beam)
 	for side in [1, -1]:
 		doors.append(CarDoor.new(look.body, side, DOOR, WINDOW, HINGE, 0.95))
+	look.dent_doors()
 	_furnish()
 	hide()
 
@@ -109,18 +113,28 @@ func mend() -> void:
 	lamp.light_energy = 0
 
 
+func _reshape() -> void:
+	(shape.shape as BoxShape3D).size.z = suspect.nose() + suspect.tail()
+	for i in 2:
+		beams[i].light_energy = 5 * (1.0 - smoothstep(0.1, 0.2, suspect.crumple.corners[i]))
+
+
 ## Rolls the suspect on for one step and stops it at walls.
 func move(_dt: float) -> void:
 	position = Vector3(suspect.pos.x, suspect.y, suspect.pos.y)
 	rotation.y = suspect.heading
-	shape.position.y = 0.9 - suspect.y
+	shape.position = Vector3(0, 0.9 - suspect.y, (suspect.tail() - suspect.nose()) / 2)
 	collision_mask = Walls.facing(suspect, Walls.HOUSES | Walls.RAILS | Walls.THINGS)
 	velocity = Vector3(suspect.velocity.x, 0, suspect.velocity.y)
 	move_and_slide()
 	var left := Vector2(velocity.x, velocity.z)
-	bumped.emit((suspect.velocity - left).length(), suspect.pos)
-	suspect.velocity = left
+	var lost := suspect.velocity - left
+	bumped.emit(lost.length(), suspect.pos)
 	suspect.pos = Vector2(position.x, position.z)
+	if get_slide_collision_count() > 0 and lost.length() > Crumple.LEAST:
+		var out := -lost.normalized()
+		suspect.pos -= out * suspect.struck(suspect.pressed_by(out), out, lost.length())
+	suspect.velocity = left
 	Terrain.settle(suspect)
 
 
@@ -142,3 +156,4 @@ func show_state(dt: float) -> void:
 	var spray: GPUParticles3D = look.model.get_node("Spray")
 	spray.amount_ratio = CarLook.spray_strength(absf(suspect.speed))
 	spray.emitting = spray.amount_ratio > 0
+	look.show_steam(absf(suspect.speed))
