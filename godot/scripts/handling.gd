@@ -35,6 +35,7 @@ var spin := YAW_INERTIA # how unwilling it is to turn, for a car of MASS
 var grip := 1.0 # of the tyres, as a share of the police car's
 var brakes := BRAKE_BITE
 var most_steer := MAX_STEER
+var fastest := INF # m/s that a governor on the engine allows
 
 var steer := 0.0
 var wheel_angle := 0.0
@@ -103,7 +104,7 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 		if forward < -0.3:
 			brake_share = throttle ** BRAKE_CURVE
 		else:
-			drive = throttle * minf(thrust, power * health / maxf(forward, 1))
+			drive = throttle * minf(thrust, power * health / maxf(forward, 1)) * clampf(fastest - forward, 0, 1)
 	braking = brake_share > 0
 
 	var axle_load := MASS * GRAVITY / 2 * hold * grip

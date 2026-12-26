@@ -8,7 +8,7 @@ enum Stage { TURNOUT, RACING, WORKING, SAVED, LOST }
 const TURNOUT := 4.6 # seconds that the doors are watched, unless the player goes sooner
 const NEAREST := 420.0 # metres from the station to a fire, as the crow flies
 const FURTHEST := 1050.0
-const PACE := 10.5 # m/s that a good drive keeps up through the streets
+const PACE := 9.8 # m/s that a good drive keeps up through the streets
 const HEAD_START := 12.0 # seconds on top of that
 const NEAR := 32.0 # metres from the fire that the hose is sure to reach from
 const STILL := 0.7 # m/s
