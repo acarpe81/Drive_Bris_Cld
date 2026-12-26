@@ -315,7 +315,7 @@ func _build_front(bottom: float, solid: Callable) -> void:
 		if bay != ours:
 			solid.call(one, two)
 	# A red band with the name, and over it the crew's long window.
-	_wall("red", a + out * 0.06, b + out * 0.06, DOOR + 0.3, DOOR + 1.45, out)
+	_wall("sign", a + out * 0.06, b + out * 0.06, DOOR + 0.3, DOOR + 1.45, out)
 	_quad("red", _at(a, DOOR + 0.3), _at(b, DOOR + 0.3), _at(b + out * 0.06, DOOR + 0.3), _at(a + out * 0.06, DOOR + 0.3), Vector3.DOWN)
 	_wall("cladding", a, b, DOOR + 1.45, HIGH, out)
 	var long := a.distance_to(b)
@@ -412,6 +412,12 @@ func _look(what: String) -> StandardMaterial3D:
 		"red":
 			look.albedo_color = RED.linear_to_srgb()
 			look.roughness = 0.4
+		"sign": # lit from behind
+			look.albedo_color = RED.linear_to_srgb()
+			look.emission_enabled = true
+			look.emission = RED.linear_to_srgb()
+			look.emission_energy_multiplier = 0.2
+			look.roughness = 0.4
 		"white":
 			look.albedo_color = Color(0.75, 0.75, 0.73)
 		"inside":
@@ -505,6 +511,16 @@ func _add_lamps() -> void:
 		lamp.omni_range = place[3]
 		add_child(lamp)
 		lamps.append(lamp)
+	var middle: Vector2 = (front[0] + front[1]) / 2
+	for side: float in [-0.27, 0.27]: # on the doors and the brick
+		var wash := OmniLight3D.new()
+		wash.position = _at(middle + along * side * front[0].distance_to(front[1]) + out * 4.5, 5.5)
+		wash.light_color = Color(1, 0.93, 0.82)
+		wash.light_energy = 2.2
+		wash.light_specular = 0.1
+		wash.omni_range = 13
+		add_child(wash)
+		lamps.append(wash)
 	var over := SpotLight3D.new() # lights the forecourt
 	over.position = _at(_doorway(ours) + out * 0.7, DOOR + 1.6)
 	over.rotation = Vector3(-1.05, atan2(-out.x, -out.y), 0)
@@ -515,6 +531,10 @@ func _add_lamps() -> void:
 	over.spot_angle = 62
 	add_child(over)
 	lamps.append(over)
+	for lamp: Light3D in lamps: # nobody sees them from far away
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 110
+		lamp.distance_fade_length = 30
 
 
 ## Seen from across the forecourt, a little to one side, as the doors go up.
