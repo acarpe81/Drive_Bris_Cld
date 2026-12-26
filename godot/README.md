@@ -35,11 +35,13 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | Path | Holds |
 | --- | --- |
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
-| `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad |
+| `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad. Clicking that stick, or C, looks behind |
 | `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
-| `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
+| `scripts/car_state.gd`, `handling.gd` | Where a car is, the forces of a crash, and the driving physics |
+| `scripts/crumple.gd`, `debris.gd` | The dents in a car and what they do to it; glass, bits and sparks that fly off |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/pursuit.gd`, `pursuer.gd`, `routes.gd` | A game as the getaway driver: its rules, the police cars that drive themselves, and how they find their way |
 | `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
@@ -48,7 +50,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
-| `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter in a chase: its flying, searchlight and sound, and its shape |
+| `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter, which joins a chase after about a minute: its flying, searchlight and sound, and its shape |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/radio.gd`, `radio/` | The police radio: who says what, and when; and the voices, made by `tools/radio` |
@@ -74,6 +76,23 @@ These parts are guesses, because the map does not say:
 - `SHOPPING` in `tools/export/export.js` lists the streets that have shops on the ground floor.
 
 For pictures by eye, see the notes at the top of `tools/shot.gd`. `walk` in a shot looks from the pavement.
+
+## The getaway driver
+
+The third choice on the start screen puts the player in the red hatchback, with the police after it at once. It has the
+police car's handling, but is lighter, so a ram moves it further.
+
+- One police car starts close behind, an unmarked one joins after 25 seconds, a third after 55, and then the helicopter.
+- The player gets away after 18 seconds out of every police car's sight. The helicopter does not count as seeing, but it
+  tells them where to look, and the bar fills at half the speed. Standing still for 4 seconds with police near ends in the arrest.
+- `Pursuit` moves everybody and writes the outcome into the same `Chase` as the other game, so the display, music, radio,
+  helicopter and arrest need to know little about it. `chase.getaway` says which game it is.
+- A `Pursuer` works the pedals and the wheel of a `PoliceCar`, so the police slide, crash and get stuck like the player.
+  It follows the streets (`Routes`) until it is near and has a clear way, and then steers at the car.
+- `main.my_car()` is the car that the player drives, in either game.
+
+The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
+`tools/shot.gd` and its `getaway`, `tail` and `by`.
 
 ## The people
 
@@ -104,6 +123,19 @@ and handcuffs them. Enter skips it.
   places that nothing blocks.
 - `scripts/car_door.gd` cuts the door out of the finished model when the game loads, along an outline given in
   `suspect_car.gd` and `police_car.gd`. After a change to the shape of either car, look at those outlines again.
+
+## Crashes
+
+- `CarState.collide` and `hit_wall` treat a car as a box with a weight. A blow away from its middle turns it, both cars
+  feel the same force, so a small car comes off worse than a bus, and gentle bumps bounce while hard ones do not.
+- `scripts/crumple.gd` turns the speed that a car loses into dents. The depth grows evenly with that speed, a rule from
+  crash investigation (Campbell, 1974); `DEPTH` and `LEAST` say how fast. A lamp post sinks in deeper than a wall,
+  the ends of a car fold up, and the cabin holds.
+- The dents are kept in a loose grid of points through the car. `shaders/crumple.gdshaderinc` bends every part of the
+  model along with it, adds the creases, and shows bare metal and cracked glass. A new part of a car needs one of the
+  shaders that include it, or `CarLook` will leave it where it was.
+- `Handling.feel` says what the damage does: less power, pulling to the damaged side and less grip. The car can always
+  be driven. R mends it.
 
 ## The police car
 

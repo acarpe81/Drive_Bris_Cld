@@ -190,8 +190,8 @@ def hidden_lamps(add, tail):
         bar("covert", on_nose(0.279, y) + [0, 0, -0.032], ahead, (0.217, 0.036), lens=7)
     bar("covert", on_nose(0.300, 0.416) + [0, 0, -0.045], ahead, (0.150, 0.022), lens=6)
     bar("covert", on_nose(0.765, 0.622) + [-0.010, 0, -0.030], (0.55, 0, 1), (0.085, 0.022), lens=4)  # in the vent, for junctions
-    at = on_top(0.400, 0.375)  # inside the windscreen, under the sun visors
-    bar("visor", at + [0, -0.030, -0.020], ahead, (0.340, 0.034), lens=12)
+    # Inside the windscreen, along the lower edge of the black band at its top, which falls towards the sides.
+    bar("visor", np.array([0.360, 1.480, 0.225]), ahead, (0.340, 0.034), along=(1, -0.15, 0), lens=12)
     at = on_side(-1.480, 1.478)  # inside the last side window
     n = shape.normals(at[None])[0]
     bar("covert", at - n * 0.030, n, (0.170, 0.030), along=(0, 0, 1), lens=7)

@@ -25,7 +25,6 @@ var beside := 1.0
 
 
 func _init() -> void:
-	circles = PackedFloat32Array([0])
 	half = 0.3
 
 

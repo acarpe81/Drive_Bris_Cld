@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,9 +37,11 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
+			car.mend()
+			await physics_frame # or cars would move too far at each step, if the part before waited for a picture
 			await call("check_" + part)
 			print("      %s took %.1f s" % [part, (Time.get_ticks_msec() - since) / 1000.0])
 	print("%d wrong" % failures)
@@ -147,11 +149,14 @@ func road_named(name: String) -> PackedVector2Array:
 	return best
 
 
-## Steers along a line and returns the heights passed.
+## Steers along a line and returns the heights passed. After clipping a corner, it backs off and tries again.
 func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
+	car.mend()
 	main.put_player(way[0].x, way[0].y, CarState.heading_to(way[0], way[1]))
 	var heights := [car.handling.y]
 	var next := 1
+	var stuck := 0.0
+	var backing := 0.0
 	for i in int(seconds / STEP):
 		var at: Vector2 = car.handling.pos
 		while next < way.size() and at.distance_to(way[next]) < 6:
@@ -162,6 +167,11 @@ func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
 		var aim := way[next - 1] + line * ((at - way[next - 1]).dot(line) + 8)
 		var error := angle_difference(car.handling.heading, CarState.heading_to(at, aim))
 		car.pedals = {"throttle": 1.0 if car.handling.forward_speed() < speed else 0.0, "brake": 0.0, "steer": clampf(error * 3, -1, 1), "handbrake": false}
+		stuck = stuck + STEP if car.handling.velocity.length() < 0.5 else 0.0
+		backing = 1.5 if stuck > 1 else backing - STEP
+		if backing > 0:
+			stuck = 0
+			car.pedals = {"throttle": 0.0, "brake": 1.0, "steer": clampf(error * -3, -1, 1), "handbrake": false}
 		car.drive(STEP)
 		if i % 12 == 0:
 			heights.append(car.handling.y)
@@ -228,7 +238,7 @@ func check_streets() -> void:
 		var length := 0.0
 		for i in range(1, way.size()):
 			length += way[i].distance_to(way[i - 1])
-		follow(way, 11, length / 8 + 4)
+		follow(way, 11, length / 8 + 12)
 		if car.handling.pos.distance_to(way[-1]) > 12:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
@@ -297,8 +307,9 @@ func check_walls() -> void:
 		drive(5, 1)
 		if in_house(car.handling.pos):
 			inside.append(degrees)
+		var from: Vector2 = car.handling.pos
 		drive(3, 0, 1)
-		if car.handling.forward_speed() > -2:
+		if car.handling.pos.distance_to(from) < 1: # it may since have backed into something else
 			stuck.append(degrees)
 	expect("walls stop the car at every angle, went in at", inside.is_empty(), inside)
 	expect("the car can back away again, stuck at", stuck.is_empty(), stuck)
@@ -736,7 +747,7 @@ func check_radio() -> void:
 	said = listen(12)
 	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
 	expect("the helicopter is not heard before it arrives", not said.any(func(w: String) -> bool: return "HB99" in w), radio.air_over)
-	chase.elapsed = 12
+	chase.elapsed = Radio.AIR_OVER_AFTER + 1
 	said = listen(1)
 	expect("the helicopter's crew say when they are overhead", said.size() > 0 and "HB99" in said[0], said)
 	chase.visible = false
@@ -861,6 +872,35 @@ func check_mouse() -> void:
 	var waited := kept == Vector2(main.look.turn, main.look.lift) and absf(kept.x) > 0.2
 	after.call(4)
 	expect("in a moving car it waits and then swings back", waited and absf(view().x) < 1 and absf(main.look.lift) < 0.01, [kept, view()])
+	# Looking behind, while the view is also turned to the side.
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	main.look.turn = 0.8
+	main.look.lift = 0.3
+	after.call(0.1)
+	kept = view()
+	var click_stick := func(down: bool) -> void:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_RIGHT_STICK
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	click_stick.call(true)
+	push(0.5, 0.3)
+	main._follow(1.0 / 60)
+	var ahead: float = (main.camera.position - car.position).dot(-car.global_basis.z)
+	expect("clicking the right stick looks behind at once, from in front of the car", absf(view().x) > 179 and absf(view().y - usual.y) < 1 and ahead > 5, [view(), ahead])
+	after.call(3)
+	expect("for as long as it is pressed", absf(view().x) > 179, view())
+	push(0, 0)
+	click_stick.call(false)
+	main._follow(1.0 / 60)
+	expect("let go, the view is as it was before", view().is_equal_approx(kept), view())
+	hold(KEY_C, true)
+	main._follow(1.0 / 60)
+	var with_key := view()
+	hold(KEY_C, false)
+	main._follow(1.0 / 60)
+	expect("C does the same", absf(with_key.x) > 179 and view().is_equal_approx(kept), [with_key, view()])
 	# At every angle, in the middle of every street with a name.
 	var bad := []
 	var seen := 0
@@ -940,7 +980,50 @@ func check_areas() -> void:
 	await process_frame
 	await process_frame
 	expect("the arrows and Enter choose the next one", main.area == 3 and not paused, main.area)
+
+	# With a gamepad, whose buttons do other things in the game.
+	for button: JoyButton in [JOY_BUTTON_X, JOY_BUTTON_A, JOY_BUTTON_START]:
+		var last: int = main.area
+		car.use_car(false)
+		await pad(JOY_BUTTON_BACK)
+		var asked: bool = paused and main.menu.visible
+		await pad(JOY_BUTTON_DPAD_DOWN)
+		await pad(JOY_BUTTON_DPAD_RIGHT)
+		await pad(button)
+		expect("a gamepad chooses the next area and the other car, with button %d" % button, asked and main.area == last + 1 and car.unmarked and not paused, [asked, main.area, car.unmarked])
+		expect("  and that button does nothing else", not main.sounds.siren_on and main.chase.phase == Chase.Phase.WAITING, main.sounds.siren_on)
+	await pad(JOY_BUTTON_BACK)
+	await stick(0.6, 1)
+	await stick(0, 0)
+	expect("a stick pushed down, a little to the right, moves one area and keeps the car", main.menu.area == main.area + 1 and main.menu.car == 1, [main.menu.area, main.menu.car])
+	await stick(-0.9, 0.1)
+	await stick(0, 0)
+	expect("pushed to the left it chooses the first car", main.menu.car == 0, main.menu.car)
+	await pad(JOY_BUTTON_B)
+	expect("B goes back without a new chase or car", not paused and car.unmarked and main.chase.phase == Chase.Phase.WAITING, main.chase.phase)
+	car.use_car(false)
 	main.start_in(0)
+
+
+func pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
+
+
+## Moves the left stick, one direction after the other, as a gamepad reports it.
+func stick(x: float, y: float) -> void:
+	for axis: Array in [[JOY_AXIS_LEFT_Y, y], [JOY_AXIS_LEFT_X, x]]:
+		var event := InputEventJoypadMotion.new()
+		event.axis = axis[0]
+		event.axis_value = axis[1]
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
 
 
 ## Flies the helicopter through a chase with a police car that stays where it is, then one arrest and one escape.
@@ -961,6 +1044,7 @@ func check_helicopter() -> void:
 	chase.phase = Chase.Phase.WAITING
 	fly.call(1)
 	expect("no helicopter without a chase", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.visible and not helicopter.sound.playing, helicopter.doing)
+	var early := []
 	var arrivals := []
 	var apart := []
 	var lowest := INF
@@ -969,8 +1053,11 @@ func check_helicopter() -> void:
 		chase.phase = Chase.Phase.WAITING
 		fly.call(0.1)
 		chase.start(car.handling)
-		var took := 0.0
-		while took < 30 and helicopter.brightness < 1:
+		fly.call(5)
+		early.append(helicopter.doing)
+		chase.elapsed = Helicopter.SETS_OFF_AFTER - 1
+		var took := chase.elapsed
+		while took < 90 and helicopter.brightness < 1:
 			fly.call(0.1)
 			took += 0.1
 		arrivals.append(snappedf(took, 0.1))
@@ -985,7 +1072,8 @@ func check_helicopter() -> void:
 			tally.low = minf(tally.low, helicopter.position.y - Terrain.ground(Vector2(helicopter.position.x, helicopter.position.z))))
 		apart.append([snappedf(float(tally.lit) / tally.looks, 0.01), snappedf(tally.apart, 0.1)])
 		lowest = minf(lowest, tally.low)
-	expect("its light is on after, s", arrivals.max() < 12 and arrivals.min() > 3, arrivals)
+	expect("it does not come at the start of a chase", early.all(func(d: Helicopter.Doing) -> bool: return d == Helicopter.Doing.AWAY), early)
+	expect("its light is on after, s", arrivals.max() < 67 and arrivals.min() > 57, arrivals)
 	expect("the light stays on the car: share of the time, and furthest off in m", apart.all(func(a: Array) -> bool: return a[0] > 0.97), apart)
 	expect("it stays high above the ground, m", lowest > 45, lowest)
 	expect("it can be heard", helicopter.sound.playing and helicopter.sound.volume_linear > 0.3, helicopter.sound.volume_linear)
@@ -999,6 +1087,7 @@ func check_helicopter() -> void:
 	fly.call(30)
 	expect("until it is gone", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.sound.playing, helicopter.doing)
 	chase.start(car.handling)
+	chase.elapsed = Helicopter.SETS_OFF_AFTER
 	fly.call(12)
 	chase.phase = Chase.Phase.ESCAPED
 	fly.call(3)
@@ -1006,8 +1095,13 @@ func check_helicopter() -> void:
 	fly.call(4)
 	expect("after an escape its light searches and goes out", searching == 1 and helicopter.brightness == 0, [searching, helicopter.brightness])
 	chase.start(car.handling)
+	chase.elapsed = Helicopter.SETS_OFF_AFTER
 	fly.call(1)
-	expect("a new chase calls it back", helicopter.doing == Helicopter.Doing.FOLLOWING, helicopter.doing)
+	expect("a later chase calls it back", helicopter.doing == Helicopter.Doing.FOLLOWING, helicopter.doing)
+	fly.call(12)
+	chase.start(car.handling)
+	fly.call(1)
+	expect("a new chase sends it off, with its light out", helicopter.doing == Helicopter.Doing.LEAVING and helicopter.brightness == 0, [helicopter.doing, helicopter.brightness])
 	chase.phase = Chase.Phase.WAITING
 	fly.call(0.1)
 	main.traffic.count = Traffic.COUNT
@@ -1082,6 +1176,155 @@ func check_cars() -> void:
 	car.set_process(true)
 
 
+func hold(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## Drives into the wall of a house at a speed, turned from it by some degrees. Returns the speed that the blow took.
+func crash_into_wall(speed: float, degrees := 0.0) -> float:
+	var heading := deg_to_rad(20)
+	main.put_player(430, -78, heading)
+	car.mend()
+	var wall: Dictionary = main._look(car.handling.pos, car.handling.pos + CarState.facing(heading) * 200)
+	var out := Vector2(wall.normal.x, wall.normal.z)
+	if out.dot(CarState.facing(heading)) > 0:
+		out = -out
+	var at := Vector2(wall.position.x, wall.position.z)
+	heading = CarState.heading_to(out, Vector2.ZERO)
+	main.put_player(at.x + out.x * 5, at.y + out.y * 5, heading + deg_to_rad(degrees))
+	car.handling.velocity = -out * speed
+	var hardest := [0.0]
+	var note := func(hard: float, _at: Vector2) -> void: hardest[0] = maxf(hardest[0], hard)
+	car.bumped.connect(note)
+	drive(5.5 / speed + 0.5, 0)
+	car.bumped.disconnect(note)
+	return hardest[0]
+
+
+func check_damage() -> void:
+	# The sums of a crash.
+	for degrees: float in [0, 35, 90, 180]:
+		var a := CarState.new()
+		var b := CarState.new()
+		a.mass = 2050
+		b.mass = 1250
+		for c: CarState in [a, b]:
+			c.crumple = Crumple.new(c.half, c.wide, 1.6, Vector2(1.2, 0.8))
+		a.velocity = Vector2(0, -16)
+		b.heading = deg_to_rad(degrees)
+		b.pos = Vector2(0.8, -4)
+		var hit := 0.0
+		for i in 60:
+			hit = maxf(hit, CarState.collide(a, b))
+			a.pos += a.velocity * STEP
+			b.pos += b.velocity * STEP
+		var kept := a.velocity * a.mass + b.velocity * b.mass
+		expect("at %d degrees, weight times speed is the same before and after" % degrees, kept.distance_to(Vector2(0, -16 * 2050)) < 1 and hit > 9, [hit, kept / 2050])
+		expect("  the lighter car is damaged more, and an uneven hit turns it", b.crumple.harm > a.crumple.harm and a.crumple.harm > 0 and absf(b.yaw_rate) > 0.15, [a.crumple.harm, b.crumple.harm, a.yaw_rate, b.yaw_rate])
+		var energy := a.velocity.length_squared() * a.mass + b.velocity.length_squared() * b.mass + a.yaw_rate ** 2 * a.inertia() + b.yaw_rate ** 2 * b.inertia()
+		expect("  no energy comes from nowhere", energy < 256 * 2050, energy / (256 * 2050))
+
+	# Into a wall, faster and faster.
+	var crushed := []
+	var health := []
+	for speed: float in [1.4, 5, 10, 15, 25, 35]:
+		var lost := crash_into_wall(speed)
+		crushed.append(snappedf(car.crumple.nose, 0.01))
+		health.append(snappedf(car.handling.health, 0.01))
+		print("      at %d mph: lost %.1f m/s, crush %.2f m, corners %s, harm %.2f, turning %.2f, moving %.1f" % [speed * 2.237, lost, car.crumple.nose, car.crumple.corners, car.crumple.harm, car.handling.yaw_rate, car.handling.forward_speed()])
+	var rising := range(1, crushed.size()).all(func(i: int) -> bool: return crushed[i] >= crushed[i - 1])
+	expect("metres of crush grow with speed, from none at walking pace", rising and crushed[0] == 0 and crushed[1] > 0.03 and crushed[1] < 0.3 and crushed[3] > 0.35, crushed)
+	expect("the engine suffers, but never stops", health[0] == 1 and health[-1] < 0.7 and health[-1] >= 0.5, health)
+	var cabin := 0.0
+	var worst := 0.0
+	for z in range(-23, 24):
+		for x in range(-9, 10, 3):
+			var by := car.crumple.shift_at(Vector3(x / 10.0, 0.7, z / 10.0)).length()
+			worst = maxf(worst, by)
+			if z > -8 and z < 13:
+				cabin = maxf(cabin, by)
+	expect("the cabin holds in the worst crash, while the front folds up", cabin < 0.2 and worst > 0.5, [cabin, worst])
+	var from := car.handling.pos
+	car.handling.velocity = Vector2.ZERO
+	drive(1.5, 0, 1)
+	expect("a wreck can still back away", car.handling.pos.distance_to(from) > 1, car.handling.pos.distance_to(from))
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	from = car.handling.pos
+	drive(5, 1)
+	expect("and drive on, slower: m/s after 5 s", car.handling.forward_speed() > 9 and car.handling.pos.distance_to(from) > 20, car.handling.forward_speed())
+
+	# One corner at a time.
+	for degrees: float in [-35, 35]:
+		crash_into_wall(14, degrees)
+		var c := car.crumple.corners
+		var left := degrees < 0
+		expect("turned %d degrees, one front corner takes it and the car pulls to that side" % degrees, (c[0] > c[1] + 0.1) == left and (c[1] > c[0] + 0.1) != left and (car.handling.pull > 0.003) == left and absf(car.handling.pull) > 0.003, [c, car.handling.pull])
+		expect("  and the lamp there goes out", car.beams.size() == 2, car.handling.yaw_rate)
+		car.flash(0.1)
+		expect("  while the other still shines", (car.beams[0].light_energy < 3) == left and (car.beams[1].light_energy < 3) != left, [car.beams[0].light_energy, car.beams[1].light_energy])
+	car.mend()
+	var untouched := car.crumple.nose == 0 and car.handling.health == 1 and car.handling.pull == 0 and car.look.fixed.all(func(e: Array) -> bool: return (e[0] as Node3D).position.is_equal_approx(e[1]) or e[2].is_zero_approx())
+	expect("mended, it is as new", untouched and car.crumple.moved.count(Vector3.ZERO) == car.crumple.moved.size(), car.crumple.nose)
+
+	# How long the sums take, as they must not make the picture stutter.
+	var since := Time.get_ticks_usec()
+	for i in 10:
+		car.crumple.press(Vector2(0, -2.3), Vector2(0, 1), 9, 1, Vector2.ZERO, 0, 0)
+	expect("milliseconds for a crash", (Time.get_ticks_usec() - since) / 10000.0 < 16, (Time.get_ticks_usec() - since) / 10000.0)
+	since = Time.get_ticks_usec()
+	for i in 10:
+		car.crumple.scrape(Vector2(0.95, -1), 0.05)
+	expect("milliseconds for a scrape", (Time.get_ticks_usec() - since) / 10000.0 < 6, (Time.get_ticks_usec() - since) / 10000.0)
+	car.mend()
+
+	# More wrecks than there is room for.
+	var wrecks: Array[TrafficCar] = []
+	for i in 40:
+		var wreck := TrafficCar.new()
+		wreck.kind = Traffic.KINDS[i % 5]
+		wreck.half = wreck.kind.half
+		wreck.struck(Vector2(0, -wreck.half), Vector2(0, 1), 9)
+		wrecks.append(wreck)
+	var layers := wrecks.map(func(w: TrafficCar) -> int: return w.crumple.layer).filter(func(n: int) -> bool: return n > 0)
+	var twice := layers.filter(func(n: int) -> bool: return layers.count(n) > 1)
+	expect("each dented car has its own dents", twice.is_empty() and layers.size() == Crumple.LAYERS - 3 and wrecks[-1].crumple.layer > 0 and layers.min() > 2, layers)
+	wrecks.clear()
+
+	# A nudge behind the back wheel turns the suspect round, and it drives on.
+	var chase: Chase = main.chase
+	main.traffic.count = 0
+	main.traffic.cars.clear()
+	var line := road_named("Hotwell Road")
+	chase.chance.seed = 5
+	chase.start(car.handling)
+	var suspect := chase.suspect
+	for i in int(3 / STEP):
+		chase.update(STEP, car.handling, main.suspect_car.move)
+	var ahead := CarState.facing(suspect.heading)
+	var right := Vector2(-ahead.y, ahead.x)
+	car.put_at((suspect.pos - ahead * 2.4 - right * 1.95).x, (suspect.pos - ahead * 2.4 - right * 1.95).y, suspect.heading - 0.12, suspect.y)
+	car.handling.velocity = suspect.velocity + right * 5 + ahead * 1
+	var was := suspect.heading
+	var round := 0.0
+	var skidded := false
+	for i in int(8 / STEP):
+		if i < 40:
+			car.handling.pos += car.handling.velocity * STEP
+		chase.update(STEP, car.handling, main.suspect_car.move)
+		skidded = skidded or suspect.adrift > 0
+		if skidded and i < 2.5 / STEP:
+			round = maxf(round, absf(angle_difference(was, suspect.heading)))
+	expect("a nudge beside the back wheel spins the suspect, degrees", skidded and rad_to_deg(round) > 25, rad_to_deg(round))
+	expect("who then gets going again", suspect.adrift == 0 and absf(suspect.speed) > 3, suspect.speed)
+	chase.phase = Chase.Phase.WAITING
+	main.traffic.count = Traffic.COUNT
+	main.start_in(0)
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -1089,6 +1332,188 @@ func press(key: Key) -> void:
 		event.keycode = key # for the menu's arrows and Enter
 		event.pressed = down
 		Input.parse_input_event(event)
+
+
+## The police cars after somebody who drives off through the streets.
+func check_pursuit() -> void:
+	var chase: Chase = main.chase
+	var pursuit: Pursuit = main.pursuit
+	main.suspect_car.player_drives = false
+	main.play_as(true)
+	await physics_frame
+	var me := chase.suspect
+	var results := []
+	var off := []
+	var stuck := []
+	var steps := {"count": 0, "time": 0}
+	var most := 0
+	for n: int in [0, 2, 5, 8]:
+		chase.chance.seed = n * 733 + 5
+		main.traffic.chance.seed = n
+		main.start_in(n)
+		var guide := Suspect.new(roads, chase.chance)
+		guide.previous = pursuit.routes.graph.get_closest_point(Vector3(me.pos.x, me.y, me.pos.y))
+		var best := INF
+		for i in roads.starts.size():
+			if roads.for_route[i] and roads.on_loop[roads.starts[i]] and roads.on_loop[roads.ends[i]]:
+				var a := roads.nodes[roads.starts[i]]
+				var b := roads.nodes[roads.ends[i]]
+				var far := Geometry2D.get_closest_point_to_segment(me.pos, a, b).distance_to(me.pos)
+				if far < best:
+					best = far
+					var ahead := (b - a).dot(CarState.facing(me.heading)) > 0
+					guide.previous = roads.starts[i] if ahead else roads.ends[i]
+					guide.path = PackedInt32Array([roads.ends[i] if ahead else roads.starts[i]])
+		var tally := {"about": 0, "still": {}}
+		var since := Time.get_ticks_usec()
+		var hidden := [0.0, 0.0]
+		flee(120, guide, func(i: int) -> void:
+			steps.count += 1
+			tally.about = maxi(tally.about, pursuit.cars().size())
+			hidden[0] = 0.0 if chase.visible else hidden[0] + STEP
+			hidden[1] = maxf(hidden[1], hidden[0])
+			if i % 60 == 0:
+				for unit: Pursuer in pursuit.units:
+					if not unit.active:
+						continue
+					var at := unit.car.handling
+					if not at.high and (in_house(at.pos) or in_water(at.pos)):
+						off.append(at.pos)
+					# Not getting anywhere, though the car is far off.
+					var last: Array = tally.still.get(unit, [at.pos, 0])
+					tally.still[unit] = [at.pos, 0] if at.pos.distance_to(last[0]) > 4 or unit.distance < 20 or unit.waits > 0 else [last[0], last[1] + 1]
+					if tally.still[unit][1] == 20:
+						stuck.append([Areas.ALL[main.area].name, at.pos, unit.sees]))
+		steps.time += Time.get_ticks_usec() - since
+		most = maxi(most, tally.about)
+		results.append([Areas.ALL[n].name, Chase.Phase.keys()[chase.phase], roundi(chase.elapsed), "rams %d" % chase.rams, "damage %.2f" % me.damage, "cars %d" % tally.about, "hidden %.0f" % hidden[1]])
+	for result: Array in results:
+		print("      ", result)
+	expect("fleeing at an even pace lasts a while, s", results.all(func(r: Array) -> bool: return r[2] > 12), results.map(func(r: Array) -> int: return r[2]))
+	expect("another police car joins in", most > 1, most)
+	main.start_in(0)
+	chase.elapsed = Pursuit.ARRIVES[-1]
+	for i in int(1 / STEP):
+		main._physics_process(STEP)
+	expect("and in the end all of them", pursuit.cars().size() == Pursuit.CARS, pursuit.cars().map(func(c: PoliceCar) -> float: return c.handling.pos.distance_to(me.pos)))
+	expect("they stay out of houses and water", off.is_empty(), off)
+	expect("they do not stay stuck for 10 s, but", stuck.size() < 3, stuck)
+	expect("milliseconds for each step of all this", steps.time / 1000.0 / steps.count < 6, steps.time / 1000.0 / steps.count)
+	main.play_as(false)
+	main.start_in(0)
+	car.player_drives = false
+
+
+## Drives the getaway car along the streets, away from the police, as well as the suspect of the other game does.
+func flee(seconds: float, guide: Suspect, each := Callable()) -> void:
+	var chase: Chase = main.chase
+	var me := chase.suspect
+	for i in int(seconds / STEP):
+		var nearest: Vector2 = me.pos - CarState.facing(me.heading) * 50
+		for police: CarState in main.pursuit.states():
+			if police.pos.distance_to(me.pos) < nearest.distance_to(me.pos):
+				nearest = police.pos
+		guide.pos = me.pos
+		guide.heading = me.heading
+		guide.speed = me.speed
+		var backing := guide.reversing_for > 0
+		guide.think(STEP, nearest)
+		var error := angle_difference(me.heading, CarState.heading_to(me.pos, guide._aim(6 + absf(me.speed) * 0.35)))
+		main.suspect_car.pedals = {"throttle": 1.0 if guide.speed >= me.speed and not backing else 0.0, "brake": 1.0 if guide.braking or backing else 0.0,
+			"steer": clampf(error * 3, -1, 1) * (-1.0 if backing else 1.0), "handbrake": false}
+		main._physics_process(STEP)
+		if each:
+			each.call(i)
+		if chase.phase != Chase.Phase.CHASING:
+			return
+
+
+## The other way round: the player flees, and the police drive themselves.
+func check_getaway() -> void:
+	var chase: Chase = main.chase
+	var pursuit: Pursuit = main.pursuit
+	var theirs: SuspectCar = main.suspect_car
+	theirs.player_drives = false
+	main.start_in(0)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	for i in 3: # once more than there are cars to pass
+		press(KEY_RIGHT)
+		await process_frame
+	expect("the arrows reach the third choice", main.menu.car == StartMenu.GETAWAY and main.menu.cards[2].button_pressed, main.menu.car)
+	expect("  which has a picture", main.menu.cards[2].icon != null, main.menu.cards[2].text)
+	press(KEY_1)
+	await process_frame
+	await process_frame
+	await physics_frame # cars that are moved outside one move too far
+	var me := chase.suspect
+	var spot := Areas.spot(main.street, 0)
+	expect("the player starts in the red car, in the place asked for", chase.getaway and theirs.visible and me.pos.distance_to(spot.at) < 1 and main.my_car() == theirs, me.pos.distance_to(spot.at))
+	expect("with one police car behind it, lights on, m", chase.phase == Chase.Phase.CHASING and pursuit.cars() == [car] and car.visible and car.lights_on and chase.distance > 25 and chase.distance < 130, chase.distance)
+	expect("the list of keys leaves out the police's", "siren" not in main.hud.get_node("Keys").text and "horn" in main.hud.get_node("Keys").text, main.hud.get_node("Keys").text)
+	press(KEY_Q)
+	press(KEY_E)
+	await process_frame
+	await process_frame
+	await physics_frame
+	expect("which do nothing", not main.sounds.siren_on and car.lights_on, main.sounds.siren_on)
+	main._follow(0.0)
+	expect("the camera is behind it, m", main.camera.position.distance_to(theirs.position) < 10, main.camera.position.distance_to(theirs.position))
+
+	# Staying where it is.
+	var park := func(seconds: float) -> void:
+		theirs.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		for i in int(seconds / STEP):
+			main._physics_process(STEP)
+	var waited := []
+	for i in Areas.ALL.size():
+		main.start_in(i)
+		var began: float = chase.distance
+		while chase.phase == Chase.Phase.CHASING and chase.elapsed < 40:
+			park.call(0.1)
+		waited.append([Areas.ALL[i].name, roundi(began), snappedf(chase.elapsed, 0.1), chase.phase == Chase.Phase.CAUGHT])
+	expect("a parked car is soon caught in every area: m, s", waited.all(func(w: Array) -> bool: return w[3] and w[2] < 25 and w[1] < 130), waited)
+	var filmed := false
+	var took := 0.0
+	while main.arrest.stage != Arrest.Stage.DONE and took < 60:
+		park.call(0.1)
+		filmed = filmed or main.arrest.filming()
+		took += 0.1
+	expect("the arrest is shown, s", filmed and took < 40, took)
+	expect("and the player told", "You were arrested" in main.hud._message(), main.hud._message())
+	press(KEY_N)
+	await process_frame
+	await process_frame
+	await physics_frame
+	park.call(0.1)
+	expect("N starts again with the car whole", chase.phase == Chase.Phase.CHASING and me.damage == 0 and theirs.doors.all(func(d: CarDoor) -> bool: return d.pane.visible and d.angle == 0), chase.phase)
+
+	# Out of sight.
+	main.start_in(0)
+	park.call(1)
+	var away := Areas.spot(main.street, 7)
+	theirs.put_at(away.at.x, away.at.y, away.heading)
+	park.call(5)
+	expect("out of their sight, the player is told so", not chase.visible and "Out of sight" in main.hud._message(), main.hud._message())
+	park.call(Pursuit.ESCAPE_SECONDS - 3)
+	expect("and gets away", chase.phase == Chase.Phase.ESCAPED and "You got away" in main.hud._message(), main.hud._message())
+	park.call(2)
+	expect("and the police go home", pursuit.cars().is_empty(), pursuit.cars().size())
+	var from := me.pos
+	theirs.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+	for i in int(3 / STEP):
+		main._physics_process(STEP)
+	expect("the car can still be driven, m", me.pos.distance_to(from) > 15, me.pos.distance_to(from))
+
+	# Back to the police car.
+	main.play_as(false)
+	main.start_in(0)
+	car.player_drives = false
+	main._physics_process(STEP)
+	expect("changing back gives the player the police car", car.visible and not theirs.visible and not car.lights_on and not car.held and chase.phase == Chase.Phase.WAITING and "siren" in main.hud.get_node("Keys").text, chase.phase)
+	drive(3, 1)
+	expect("which drives, m", car.handling.pos.distance_to(spot.at) > 18, car.handling.pos.distance_to(spot.at))
 
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.
@@ -1101,6 +1526,7 @@ func check_game() -> void:
 	press(KEY_Q)
 	await process_frame
 	await process_frame
+	main.chase.elapsed = Helicopter.SETS_OFF_AFTER - 4
 	var dark := ["lamp_left", "lamp_right", "strobe_0", "strobe_1", "red_0", "red_1", "head_0", "head_1", "brake"].filter(func(n: String) -> bool: return not car.lamps.has(n))
 	expect("the police car has all its lamps, but not", dark.is_empty(), dark)
 	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
