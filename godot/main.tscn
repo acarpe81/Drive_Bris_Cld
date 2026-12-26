@@ -250,7 +250,7 @@ offset_left = 24.0
 offset_top = -146.0
 offset_right = 900.0
 offset_bottom = -44.0
-text = "W A S D or arrows: drive    Space: handbrake    Hold right mouse button: look around    N: start a chase    R: back to the start
+text = "W A S D or arrows: drive    Space: handbrake    Hold right mouse button: look around    C: look behind    N: start a chase    R: back to the start
 L: pause, or start somewhere else    E: blue lights    Q: siren    1 2 3 4: choose a siren    B: horn
 P: police radio on or off    M: mute everything    T: next tune    O: music on or off    - and =: music volume
 F: frame rate    G: change detail    F11: window    H: hide this    Esc: quit"

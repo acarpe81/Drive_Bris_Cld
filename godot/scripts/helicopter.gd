@@ -1,8 +1,9 @@
 class_name Helicopter
 extends Node3D
-## The police helicopter. It flies in when a chase starts, stays above the suspect with a searchlight on the car,
+## The police helicopter. It joins a chase that has gone on for a minute, stays above the suspect with a searchlight on the car,
 ## and flies off once the suspect has got away or the player has left the arrested one behind.
 
+const SETS_OFF_AFTER := 55.0 # seconds into a chase; its light is on the car about five seconds later
 const HEIGHT := 78.0 # metres above the suspect's road, clear of the towers
 const LOWEST := 62.0 # and above the ground under it, for the hills on the way
 const BEHIND := 24.0 # metres back from the suspect, along its street so that the houses do not hide it
@@ -87,8 +88,12 @@ func update(dt: float, chase: Chase, at: Vector3, player: Vector3) -> void:
 	time += dt
 	if chase.phase == Chase.Phase.WAITING:
 		_go_away()
-	elif chase.phase == Chase.Phase.CHASING and (doing != Doing.FOLLOWING or chase.elapsed < chased_for):
-		_come(at)
+	elif chase.phase == Chase.Phase.CHASING:
+		if chase.elapsed < chased_for and doing != Doing.AWAY:
+			_leave()
+			doing_for = SEARCH_SECONDS # its light goes out at once, as the new suspect is somewhere else
+		if chase.elapsed >= SETS_OFF_AFTER and doing != Doing.FOLLOWING:
+			_come(at)
 	chased_for = chase.elapsed
 	if doing == Doing.AWAY:
 		return

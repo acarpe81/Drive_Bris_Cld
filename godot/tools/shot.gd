@@ -55,6 +55,7 @@ func run() -> void:
 			main._physics_process(1.0 / 120)
 		if "chase" in bits:
 			var place := Vector3(main.chase.suspect.pos.x, main.chase.suspect.y, main.chase.suspect.pos.y)
+			main.chase.elapsed = Helicopter.SETS_OFF_AFTER
 			for i in 1500:
 				main.helicopter.update(1.0 / 60, main.chase, place, main.car.position)
 		main.get_node("Screen/Keys").visible = false

@@ -10,6 +10,9 @@ const CARS := [
 	{"name": "Marked XC60", "picture": "marked"},
 	{"name": "Unmarked XC60", "picture": "unmarked"},
 ]
+# A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
+const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]
+const BACK_BUTTONS := [JOY_BUTTON_B, JOY_BUTTON_BACK]
 const REACH := 26.0 # how near to a pin on the map the mouse has to be
 
 var pins: Array[Vector2] = [] # as shares of the map's width and height
@@ -67,15 +70,22 @@ func set_up(street: Dictionary) -> void:
 		cards.append(card)
 	marks.draw.connect(_draw_marks)
 	marks.gui_input.connect(_on_map_input)
+	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void: _show_hint())
 
 
 func open(at: int, in_car: int, closable: bool) -> void:
 	can_close = closable
-	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the car.    Esc: " + ("back to the game" if closable else "quit")
+	_show_hint()
 	show()
 	buttons[at].grab_focus()
 	choose_car(in_car)
 	_show_area(at)
+
+
+func _show_hint() -> void:
+	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the car.    Esc: " + ("back to the game" if can_close else "quit")
+	if Input.get_connected_joypads():
+		hint.text = "Controller: up and down for where to start, left and right for the car, A or X to go." + ("    B: back to the game" if can_close else "") + "\n" + hint.text
 
 
 ## Which car to start in, once an area is chosen.
@@ -108,16 +118,27 @@ func _input(event: InputEvent) -> void:
 	for i in 2:
 		if event.is_action_pressed(["ui_left", "ui_right"][i]):
 			get_viewport().set_input_as_handled()
-			choose_car(i)
+			# A stick pushed up or down is never quite straight.
+			if event is not InputEventJoypadMotion or absf(event.axis_value) > absf(Input.get_joy_axis(event.device, JOY_AXIS_LEFT_Y)):
+				choose_car(i)
+	# Godot's own actions for accepting and going back have no gamepad buttons. Marked as handled first, so that the
+	# game does not act on the same button once it goes on.
+	if event is InputEventJoypadButton and event.pressed:
+		if event.button_index in START_BUTTONS:
+			get_viewport().set_input_as_handled()
+			choose(area)
+		elif event.button_index in BACK_BUTTONS:
+			get_viewport().set_input_as_handled()
+			if can_close:
+				close()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed() or event.is_echo():
 		return
 	var key: Key = event.physical_keycode if event is InputEventKey else KEY_NONE
-	var back: bool = event is InputEventJoypadButton and event.button_index == JOY_BUTTON_BACK
-	# Marked as handled first, so that the game does not act on the same key once it goes on.
-	if event.is_action_pressed("ui_cancel") or back or key == KEY_L:
+	# Handled first here too.
+	if event.is_action_pressed("ui_cancel") or key == KEY_L:
 		get_viewport().set_input_as_handled()
 		if can_close:
 			close()

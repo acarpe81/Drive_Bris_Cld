@@ -55,7 +55,7 @@ def _onto(a, b):
     return np.eye(3) + k + k @ k / (1 + c)
 
 
-def sit(add, seat=(0.37, 0.80, -0.215)):
+def sit(add, seat=(0.37, 0.76, -0.215)):
     """`add(material, patch)`. Facing ahead is +s in these coordinates, and x is to the right."""
     who = Figure(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../people", WHO + ".glb"))
     names = who.names

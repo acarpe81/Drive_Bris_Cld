@@ -35,7 +35,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | Path | Holds |
 | --- | --- |
 | `main.tscn`, `scripts/main.gd` | Evening light, camera, keys, detail levels, and the order things happen in |
-| `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad |
+| `scripts/look_around.gd` | Turning the view round the car: the mouse with the right button held, or the right stick of a gamepad. Clicking that stick, or C, looks behind |
 | `start_menu.tscn`, `scripts/start_menu.gd`, `areas.gd` | The question of where to start and in which car, and the places there are. `areas/` has their pictures, from `tools/shot.gd` |
 | `scripts/car_state.gd`, `handling.gd` | Where a car is, cars hitting each other, and the driving physics |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
@@ -48,7 +48,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/trees.gd`, `lamps.gd` | Full trees and real lamp lights near the player, simpler ones further off |
 | `scripts/walls.gd` | What stops a car: houses, water, trees, garden walls, parked cars, lamp posts |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
-| `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter in a chase: its flying, searchlight and sound, and its shape |
+| `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter, which joins a chase after about a minute: its flying, searchlight and sound, and its shape |
 | `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/radio.gd`, `radio/` | The police radio: who says what, and when; and the voices, made by `tools/radio` |

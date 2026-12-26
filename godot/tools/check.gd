@@ -736,7 +736,7 @@ func check_radio() -> void:
 	said = listen(12)
 	expect("the officer does not repeat the street", said.size() > 0 and not said.any(func(w: String) -> bool: return "Hotwell Road" in w), said)
 	expect("the helicopter is not heard before it arrives", not said.any(func(w: String) -> bool: return "HB99" in w), radio.air_over)
-	chase.elapsed = 12
+	chase.elapsed = Radio.AIR_OVER_AFTER + 1
 	said = listen(1)
 	expect("the helicopter's crew say when they are overhead", said.size() > 0 and "HB99" in said[0], said)
 	chase.visible = false
@@ -861,6 +861,35 @@ func check_mouse() -> void:
 	var waited := kept == Vector2(main.look.turn, main.look.lift) and absf(kept.x) > 0.2
 	after.call(4)
 	expect("in a moving car it waits and then swings back", waited and absf(view().x) < 1 and absf(main.look.lift) < 0.01, [kept, view()])
+	# Looking behind, while the view is also turned to the side.
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	main.look.turn = 0.8
+	main.look.lift = 0.3
+	after.call(0.1)
+	kept = view()
+	var click_stick := func(down: bool) -> void:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_RIGHT_STICK
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	click_stick.call(true)
+	push(0.5, 0.3)
+	main._follow(1.0 / 60)
+	var ahead: float = (main.camera.position - car.position).dot(-car.global_basis.z)
+	expect("clicking the right stick looks behind at once, from in front of the car", absf(view().x) > 179 and absf(view().y - usual.y) < 1 and ahead > 5, [view(), ahead])
+	after.call(3)
+	expect("for as long as it is pressed", absf(view().x) > 179, view())
+	push(0, 0)
+	click_stick.call(false)
+	main._follow(1.0 / 60)
+	expect("let go, the view is as it was before", view().is_equal_approx(kept), view())
+	hold(KEY_C, true)
+	main._follow(1.0 / 60)
+	var with_key := view()
+	hold(KEY_C, false)
+	main._follow(1.0 / 60)
+	expect("C does the same", absf(with_key.x) > 179 and view().is_equal_approx(kept), [with_key, view()])
 	# At every angle, in the middle of every street with a name.
 	var bad := []
 	var seen := 0
@@ -940,7 +969,50 @@ func check_areas() -> void:
 	await process_frame
 	await process_frame
 	expect("the arrows and Enter choose the next one", main.area == 3 and not paused, main.area)
+
+	# With a gamepad, whose buttons do other things in the game.
+	for button: JoyButton in [JOY_BUTTON_X, JOY_BUTTON_A, JOY_BUTTON_START]:
+		var last: int = main.area
+		car.use_car(false)
+		await pad(JOY_BUTTON_BACK)
+		var asked: bool = paused and main.menu.visible
+		await pad(JOY_BUTTON_DPAD_DOWN)
+		await pad(JOY_BUTTON_DPAD_RIGHT)
+		await pad(button)
+		expect("a gamepad chooses the next area and the other car, with button %d" % button, asked and main.area == last + 1 and car.unmarked and not paused, [asked, main.area, car.unmarked])
+		expect("  and that button does nothing else", not main.sounds.siren_on and main.chase.phase == Chase.Phase.WAITING, main.sounds.siren_on)
+	await pad(JOY_BUTTON_BACK)
+	await stick(0.6, 1)
+	await stick(0, 0)
+	expect("a stick pushed down, a little to the right, moves one area and keeps the car", main.menu.area == main.area + 1 and main.menu.car == 1, [main.menu.area, main.menu.car])
+	await stick(-0.9, 0.1)
+	await stick(0, 0)
+	expect("pushed to the left it chooses the first car", main.menu.car == 0, main.menu.car)
+	await pad(JOY_BUTTON_B)
+	expect("B goes back without a new chase or car", not paused and car.unmarked and main.chase.phase == Chase.Phase.WAITING, main.chase.phase)
+	car.use_car(false)
 	main.start_in(0)
+
+
+func pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
+
+
+## Moves the left stick, one direction after the other, as a gamepad reports it.
+func stick(x: float, y: float) -> void:
+	for axis: Array in [[JOY_AXIS_LEFT_Y, y], [JOY_AXIS_LEFT_X, x]]:
+		var event := InputEventJoypadMotion.new()
+		event.axis = axis[0]
+		event.axis_value = axis[1]
+		Input.parse_input_event(event)
+	await process_frame
+	await process_frame
 
 
 ## Flies the helicopter through a chase with a police car that stays where it is, then one arrest and one escape.
@@ -961,6 +1033,7 @@ func check_helicopter() -> void:
 	chase.phase = Chase.Phase.WAITING
 	fly.call(1)
 	expect("no helicopter without a chase", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.visible and not helicopter.sound.playing, helicopter.doing)
+	var early := []
 	var arrivals := []
 	var apart := []
 	var lowest := INF
@@ -969,8 +1042,11 @@ func check_helicopter() -> void:
 		chase.phase = Chase.Phase.WAITING
 		fly.call(0.1)
 		chase.start(car.handling)
-		var took := 0.0
-		while took < 30 and helicopter.brightness < 1:
+		fly.call(5)
+		early.append(helicopter.doing)
+		chase.elapsed = Helicopter.SETS_OFF_AFTER - 1
+		var took := chase.elapsed
+		while took < 90 and helicopter.brightness < 1:
 			fly.call(0.1)
 			took += 0.1
 		arrivals.append(snappedf(took, 0.1))
@@ -985,7 +1061,8 @@ func check_helicopter() -> void:
 			tally.low = minf(tally.low, helicopter.position.y - Terrain.ground(Vector2(helicopter.position.x, helicopter.position.z))))
 		apart.append([snappedf(float(tally.lit) / tally.looks, 0.01), snappedf(tally.apart, 0.1)])
 		lowest = minf(lowest, tally.low)
-	expect("its light is on after, s", arrivals.max() < 12 and arrivals.min() > 3, arrivals)
+	expect("it does not come at the start of a chase", early.all(func(d: Helicopter.Doing) -> bool: return d == Helicopter.Doing.AWAY), early)
+	expect("its light is on after, s", arrivals.max() < 67 and arrivals.min() > 57, arrivals)
 	expect("the light stays on the car: share of the time, and furthest off in m", apart.all(func(a: Array) -> bool: return a[0] > 0.97), apart)
 	expect("it stays high above the ground, m", lowest > 45, lowest)
 	expect("it can be heard", helicopter.sound.playing and helicopter.sound.volume_linear > 0.3, helicopter.sound.volume_linear)
@@ -999,6 +1076,7 @@ func check_helicopter() -> void:
 	fly.call(30)
 	expect("until it is gone", helicopter.doing == Helicopter.Doing.AWAY and not helicopter.sound.playing, helicopter.doing)
 	chase.start(car.handling)
+	chase.elapsed = Helicopter.SETS_OFF_AFTER
 	fly.call(12)
 	chase.phase = Chase.Phase.ESCAPED
 	fly.call(3)
@@ -1006,8 +1084,13 @@ func check_helicopter() -> void:
 	fly.call(4)
 	expect("after an escape its light searches and goes out", searching == 1 and helicopter.brightness == 0, [searching, helicopter.brightness])
 	chase.start(car.handling)
+	chase.elapsed = Helicopter.SETS_OFF_AFTER
 	fly.call(1)
-	expect("a new chase calls it back", helicopter.doing == Helicopter.Doing.FOLLOWING, helicopter.doing)
+	expect("a later chase calls it back", helicopter.doing == Helicopter.Doing.FOLLOWING, helicopter.doing)
+	fly.call(12)
+	chase.start(car.handling)
+	fly.call(1)
+	expect("a new chase sends it off, with its light out", helicopter.doing == Helicopter.Doing.LEAVING and helicopter.brightness == 0, [helicopter.doing, helicopter.brightness])
 	chase.phase = Chase.Phase.WAITING
 	fly.call(0.1)
 	main.traffic.count = Traffic.COUNT
@@ -1082,6 +1165,14 @@ func check_cars() -> void:
 	car.set_process(true)
 
 
+func hold(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
 func press(key: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -1101,6 +1192,7 @@ func check_game() -> void:
 	press(KEY_Q)
 	await process_frame
 	await process_frame
+	main.chase.elapsed = Helicopter.SETS_OFF_AFTER - 4
 	var dark := ["lamp_left", "lamp_right", "strobe_0", "strobe_1", "red_0", "red_1", "head_0", "head_1", "brake"].filter(func(n: String) -> bool: return not car.lamps.has(n))
 	expect("the police car has all its lamps, but not", dark.is_empty(), dark)
 	expect("N starts a chase, E the lights and Q the siren", main.chase.phase == Chase.Phase.CHASING and car.lights_on and main.sounds.siren_on, main.chase.phase)
