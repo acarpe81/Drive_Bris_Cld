@@ -297,8 +297,9 @@ func check_walls() -> void:
 		drive(5, 1)
 		if in_house(car.handling.pos):
 			inside.append(degrees)
+		var from: Vector2 = car.handling.pos
 		drive(3, 0, 1)
-		if car.handling.forward_speed() > -2:
+		if car.handling.pos.distance_to(from) < 2: # it may since have backed into something else
 			stuck.append(degrees)
 	expect("walls stop the car at every angle, went in at", inside.is_empty(), inside)
 	expect("the car can back away again, stuck at", stuck.is_empty(), stuck)

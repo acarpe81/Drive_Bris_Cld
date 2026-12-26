@@ -66,6 +66,7 @@ func use_car(without_markings: bool) -> void:
 		if unmarked == without_markings:
 			return
 		look.model.free()
+		look = null # or it would still hear about dents
 	unmarked = without_markings
 	crumple.mend()
 	crumple.paint = MIDNIGHT if unmarked else Color(0.45, 0.46, 0.47)

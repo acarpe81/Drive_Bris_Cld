@@ -34,7 +34,8 @@ void fragment() {
 	CLEARCOAT_ROUGHNESS = 0.12;
 	if (layer > 0.5) {
 		float bare = crumple_bare(rest, by.a) * (1.0 - glass);
-		float cracks = glass * crumple_cracks(rest, smoothstep(0.03, 0.2, length(by.xyz)));
+		// Below the windows, black is a grille or a wheel arch.
+		float cracks = glass * step(0.92, rest.y) * crumple_cracks(rest, smoothstep(0.03, 0.2, length(by.xyz)));
 		ALBEDO = mix(mix(ALBEDO, vec3(0.20, 0.20, 0.205), bare), vec3(0.4, 0.44, 0.44), cracks);
 		ROUGHNESS = mix(ROUGHNESS, 0.55, max(bare, cracks));
 		METALLIC = mix(METALLIC, 0.6, bare);

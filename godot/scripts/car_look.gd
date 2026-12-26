@@ -192,6 +192,8 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Col
 			from.emission_energy_multiplier = 0
 		if from.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			from.render_priority = 60
+		if name == "tyre":
+			from.cull_mode = BaseMaterial3D.CULL_DISABLED # the ribs of the tread are modelled facing inwards
 		return from
 
 	var look := ShaderMaterial.new()
