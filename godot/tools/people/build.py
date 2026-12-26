@@ -45,6 +45,7 @@ def make(data, rigs, index):
     from body import BONES, PARTS, PHONE, Body, Source, join, thin
     import arrest
     from cast import CAST, SCENE, dress, mix
+    from dress import branch_end
     from move import FPS, PARENT, Mover
 
     who = (CAST + SCENE)[index]
@@ -112,7 +113,10 @@ def make(data, rigs, index):
         # The other one of the two, to hold on to: only his measurements matter.
         him = next(p for p in SCENE if p['job'] == 'suspect')
         other = Mover(Body(Source(data, rigs), mix(him['kind'], 0, him['race'], him['weight'], him['muscle'], him['old']), him['height']))
-        if who['job'] == 'officer':
+        if who['job'] == 'firefighter':
+            clips['hose'] = mover.hose()
+            clips['hose_walk'] = mover.hose_walk(seconds=1.0, speed=1.5, wide=0.11)
+        elif who['job'] == 'officer':
             clips['arrest'] = arrest.moved(arrest.officer(mover, arrest.Shadow(other, arrest.suspect(other))), mover, *arrest.STANCE), 0.0
             clips['get_out'] = arrest.moved(arrest.get_out(mover), mover, *arrest.BY_CAR), 0.0
         else:
@@ -123,7 +127,7 @@ def make(data, rigs, index):
     for name, (poses, speed) in clips.items():
         speeds[name] = round(float(speed), 3)
         loops = name not in ('fall', 'get_up', 'arrest', 'get_out')
-        gap = {'run': 1 / 1.5}.get(name, 2 if name.startswith('idle') or name == 'sit' else 1)
+        gap = {'run': 1 / 1.5}.get(name, 2 if name.startswith('idle') or name in ('sit', 'hose') else 1)
         action = bpy.data.actions.new(name)
         rig.animation_data.action = action
         last = {}
@@ -148,6 +152,9 @@ def make(data, rigs, index):
         export_optimize_animation_size=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_influence_nb=4, export_def_bones=False,
         export_materials='EXPORT', export_rest_position_armature=True)
     keep = {k: who[k] for k in ('name', 'skin', 'hairs', 'tops', 'bottoms', 'cloth', 'zip', 'long')}
+    if who['job'] == 'firefighter':
+        end = branch_end(body)
+        keep['branch'] = [round(float(x), 4) for x in (end[0], end[2], -end[1])] # the nozzle at rest, as Godot has it
     return {**keep, 'height': who['height'], 'speeds': speeds, 'triangles': counts, 'size': os.path.getsize(path)}
 
 

@@ -14,7 +14,7 @@ instance uniform vec3 bag = vec3(0.02);
 instance uniform int cloth = 0; // 0 nylon, 1 wool, 2 cotton
 instance uniform float zip = 0.0;
 instance uniform float phone = 0.0; // 1 shows what they hold: a phone, or a baton, or handcuffs
-instance uniform int kit = 0; // 1 is the police officer, 2 the suspect
+instance uniform int kit = 0; // 1 is the police officer, 2 the suspect, 3 the firefighter
 uniform sampler2D badge : source_color, filter_linear_mipmap;
 uniform bool mirrored = false; // drawn the other way round, so that words have to be turned back
 
@@ -74,6 +74,24 @@ float vest(vec3 at, inout vec3 colour, inout float rough, inout vec3 light) {
 	return worn;
 }
 
+// The bright bands round a firefighter's kit, yellow with silver in the middle. `off` is how far away the middle of one is.
+void band(float off, inout vec3 colour, inout float rough, inout vec3 light) {
+	float on = smoothstep(0.0265, 0.0250, off);
+	float silver = smoothstep(0.0125, 0.0110, off);
+	vec3 yellow = vec3(0.62, 0.72, 0.03);
+	colour = mix(colour, mix(yellow, vec3(0.62, 0.64, 0.66), silver), on);
+	rough = mix(rough, mix(0.7, 0.35, silver), on);
+	light += on * mix(yellow * 0.045, vec3(0.10), silver);
+}
+
+// The bands of a firefighter's tunic: round the chest and the hem, and round each sleeve, which hangs outwards at rest.
+void tunic(vec3 at, inout vec3 colour, inout float rough, inout vec3 light) {
+	float along = length(vec2(abs(at.x) - 0.17, at.y - 1.47));
+	float arm = smoothstep(0.235, 0.245, abs(at.x) + max(at.y - 1.30, 0.0) * 0.28);
+	float off = mix(min(abs(at.y - 1.235), abs(at.y - 0.985)), min(abs(along - 0.245), abs(along - 0.475)), step(0.5, arm));
+	band(off, colour, rough, light);
+}
+
 void fragment() {
 	vec3 glow = vec3(0.0);
 	vec3 shade = COLOR.rgb * COLOR.rgb;
@@ -99,6 +117,8 @@ void fragment() {
 		}
 		if (kit == 1) {
 			vest(rest, colour, rough, glow);
+		} else if (kit == 3) {
+			tunic(rest, colour, rough, glow);
 		}
 	} else if (part == BOTTOM) {
 		// Worn pale at the thighs, dark and wet at the hems.
@@ -107,6 +127,9 @@ void fragment() {
 		rough = mix(0.55, 0.88, smoothstep(0.05, 0.25, rest.y));
 		shine = 0.2;
 		bumps = (fbm(vec2(rest.x * 20.0, rest.y * 13.0)) - 0.5) * 0.007;
+		if (kit == 3) {
+			band(abs(rest.y - 0.36), colour, rough, glow);
+		}
 	} else if (part == HAIR) {
 		colour = hair;
 		rough = 0.66;
@@ -129,6 +152,13 @@ void fragment() {
 			}
 			bumps = 0.0;
 			rough = 0.8;
+		} else if (kit == 3) {
+			bumps = 0.0;
+			rough = 0.24;
+			shine = 0.5;
+			// A dark edge, and a silver strip along each side.
+			colour = mix(colour, vec3(0.012), smoothstep(1.668, 1.662, rest.y));
+			colour = mix(colour, vec3(0.62, 0.64, 0.66), step(abs(rest.y - 1.738), 0.010) * step(rest.z, 0.06) * step(0.04, abs(rest.x)));
 		}
 	} else if (part == BAG) {
 		colour = bag * mix(0.8, 1.1, dirt);
@@ -145,6 +175,10 @@ void fragment() {
 			colour = vec3(0.9);
 			METALLIC = 1.0;
 			rough = 0.25;
+		} else if (kit == 3) {
+			colour = vec3(0.55, 0.56, 0.57);
+			METALLIC = 0.8 * step(0.5, shade.r);
+			rough = 0.4;
 		} else {
 			colour = vec3(0.6);
 			rough = 0.3;
@@ -154,7 +188,7 @@ void fragment() {
 		rough = 0.12;
 	} else {
 		colour *= mix(0.92, 1.05, dirt);
-		if (kit == 1 && abs(rest.x) > 0.3) { // gloves
+		if ((kit == 1 || kit == 3) && abs(rest.x) > 0.3) { // gloves
 			colour = vec3(0.012);
 			rough = 0.75;
 		}
