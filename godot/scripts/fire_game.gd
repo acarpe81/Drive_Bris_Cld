@@ -97,15 +97,18 @@ func begin() -> void:
 	_put_away()
 	place = null
 	var at := vehicle.handling.pos
-	for reach: float in [1.0, 1.6, 2.5]:
-		place = FirePlace.find(main, main.routes(), at, NEAREST / reach, FURTHEST * reach, chance)
+	var routes: Routes = main.routes()
+	var line := PackedVector2Array()
+	for reach: float in [1.0, 1.0, 1.0, 1.0, 1.6, 2.5]:
+		place = FirePlace.find(main, routes, at, NEAREST / reach, FURTHEST * reach, chance)
 		if place:
-			break
+			line = routes.between(routes.near(at, vehicle.handling.y), place.from)
+			if line.size() > 1: # one-way streets leave a few places that nobody can get to
+				break
+			place = null
 	if place == null: # nothing on this map would burn
 		return
-	var routes: Routes = main.routes()
 	var long := 0.0
-	var line := routes.between(routes.near(at, vehicle.handling.y), place.from)
 	for i in range(1, line.size()):
 		long += line[i].distance_to(line[i - 1])
 	left = long

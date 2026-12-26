@@ -6,7 +6,7 @@ extends Node3D
 const HIGH := 8.2 # metres to the roof
 const BAY := 4.2 # width of a doorway, and its height
 const DOOR := 4.3
-const PIER := 0.7 # between two doorways
+const PIER := 0.6 # between two doorways
 const MOST_BAYS := 4
 const THICK := 0.35
 const OPENS_IN := 3.2 # seconds
@@ -49,6 +49,11 @@ func _init(called: String, ring: Array, street: Dictionary, roads: RoadNetwork) 
 		outline.append(Vector2(p[0], p[1]))
 	if outline[0].is_equal_approx(outline[-1]):
 		outline.remove_at(outline.size() - 1)
+	for i in range(outline.size() - 1, -1, -1): # a corner in the middle of a straight wall is none
+		var before := outline[i - 1]
+		var after := outline[(i + 1) % outline.size()]
+		if Geometry2D.get_closest_point_to_segment(outline[i], before, after).distance_to(outline[i]) < 0.08:
+			outline.remove_at(i)
 	if not Geometry2D.is_polygon_clockwise(outline):
 		outline.reverse()
 	_choose_front(street, roads)
@@ -83,6 +88,11 @@ func _choose_front(street: Dictionary, roads: RoadNetwork) -> void:
 		var stand := middle + facing * 9
 		var road := _nearest_road(stand, roads)
 		var worth := minf(long, 20.0) - road.distance_to(stand) * 1.2
+		var back := 4.0
+		var roomy := func(share: float, far: float) -> bool: return Geometry2D.is_point_in_polygon(a.lerp(b, share) - facing * far, outline)
+		while back < 13 and roomy.call(0.2, back) and roomy.call(0.5, back) and roomy.call(0.8, back):
+			back += 1
+		worth += back * 3 # room for an engine behind the doors
 		if not open_ground.call(middle + facing * 1.0, middle + facing * 11):
 			worth -= 40
 		if not open_ground.call(stand, road):
@@ -359,7 +369,7 @@ func _make_door(bay: int) -> Node3D:
 	var rows := 6
 	for row in rows:
 		var low := row * DOOR / rows - (0.35 if row == 0 else 0.0)
-		var high := (row + 1) * DOOR / rows - 0.02
+		var high := (row + 1) * DOOR / rows - 0.035
 		if row in [2, 3]:
 			var panes := 4
 			for pane in panes + 1:
@@ -373,7 +383,7 @@ func _make_door(bay: int) -> Node3D:
 		else:
 			_wall("red", one, two, low, high, out)
 			_wall("red", one, two, low, high, -out)
-		_wall("frame", one - out * 0.02, two - out * 0.02, high, high + 0.02, out)
+		_wall("frame", one - out * 0.02, two - out * 0.02, high, high + 0.035, out)
 	for what: String in sheets:
 		var mesh := MeshInstance3D.new()
 		sheets[what].generate_tangents()

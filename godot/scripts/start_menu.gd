@@ -206,9 +206,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			detail_asked.emit(1)
 		else:
 			test_asked.emit()
-	elif key >= KEY_1 and key < KEY_1 + buttons.size():
+	elif key >= KEY_0 and key <= KEY_9 and (key - KEY_1 + 10) % 10 < buttons.size(): # 0 is the tenth
 		get_viewport().set_input_as_handled()
-		choose(key - KEY_1)
+		choose((key - KEY_1 + 10) % 10)
 
 
 ## The pin nearest to a place on the map, or -1.
