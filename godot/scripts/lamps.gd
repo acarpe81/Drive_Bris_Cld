@@ -49,6 +49,14 @@ func _init(street: Dictionary) -> void:
 	lit.fill(-1)
 
 
+## How far away the light of a lamp still shows, and how far away it casts shadows, in metres.
+func see(light_to: float, shadows_to: float) -> void:
+	for light in lights:
+		light.distance_fade_begin = light_to
+		light.shadow_enabled = shadows_to > 0
+		light.distance_fade_shadow = shadows_to
+
+
 ## Moves lights from lamps left behind to those coming up. They are too dim to see when they move.
 func follow(here: Vector2) -> void:
 	if here.distance_squared_to(last) < 36:

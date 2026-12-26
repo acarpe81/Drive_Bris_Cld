@@ -3,9 +3,9 @@ extends Node3D
 ## Tufts of real blades wherever the plan shows lawn, grown in squares near the player as they drive.
 
 const CELL := 10.0
-const REACH := 62.0
 const TUFTS := 1400
 
+var reach := 60.0 # metres
 var plan: PackedByteArray # one bit for each place
 var size: Vector2i
 var detail: float
@@ -26,7 +26,7 @@ func _init(street: Dictionary) -> void:
 ## Grows at most `squares` more squares round a place and clears those left behind.
 func grow(at: Vector2, squares := 1) -> void:
 	var here := Vector2i(((at - corner) / CELL).floor())
-	var far := int(REACH / CELL) + 1
+	var far := int((reach + 2) / CELL) + 1
 	for cell: Vector2i in grown.keys():
 		if maxi(absi(cell.x - here.x), absi(cell.y - here.y)) > far + 2:
 			if grown[cell]:
@@ -41,6 +41,13 @@ func grow(at: Vector2, squares := 1) -> void:
 					squares -= 1
 					if squares == 0:
 						return
+
+
+func see(metres: float) -> void:
+	reach = metres
+	for node in grown.values():
+		if node:
+			node.visibility_range_end = reach
 
 
 # Returns whether there was any work in it.
@@ -85,7 +92,7 @@ func _grow_square(cell: Vector2i) -> bool:
 	node.position = Vector3(place.x, middle, place.y)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	node.visibility_range_end = 60
+	node.visibility_range_end = reach
 	add_child(node)
 	grown[cell] = node
 	return true

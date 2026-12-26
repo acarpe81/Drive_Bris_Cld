@@ -69,8 +69,8 @@ func clear() -> void:
 
 func update(dt: float, speed: float) -> void:
 	since += dt
-	behind = Input.is_physical_key_pressed(KEY_C) or Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_STICK)
-	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	behind = Input.is_physical_key_pressed(KEY_C) or Pad.pressed(JOY_BUTTON_RIGHT_STICK)
+	var stick := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
 	var push := clampf((stick.length() - SLACK) / (1 - SLACK), 0, 1)
 	if push > 0 and not behind: # clicking the stick also moves it a little
 		# Squared, so that a small push turns the view slowly.

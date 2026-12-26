@@ -158,7 +158,6 @@ func _make_cover() -> void:
 	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	black.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cover.add_child(black)
-	hint.text = "Enter: skip"
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -610,6 +609,7 @@ func film(camera: Camera3D, dt: float, ahead: float) -> void:
 							which = i
 					_shoot(camera, which, SHOTS[which][1], SHOTS[which][2], SHOTS[which][3], set_place, side, now - SHOTS[which][0])
 	black.color.a = 0.0 if stage != Stage.LEAVING else 1 - absf(clampf(now / FADE, 0, 2) - 1)
+	hint.text = Pad.name_of("Enter", "A") + ": skip"
 	hint.visible = stage != Stage.LEAVING
 
 

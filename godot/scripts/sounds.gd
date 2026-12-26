@@ -127,7 +127,7 @@ func update(dt: float, car: CharacterBody3D, chase: Chase, traffic: Traffic, pol
 	quiet_for -= dt
 	height = car.handling.y
 	_ease(siren_player, (0.35 if hushed else 0.6) if siren_on else 0.0, dt)
-	_ease(horn, 0.5 if Input.is_physical_key_pressed(KEY_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt, 45)
+	_ease(horn, 0.5 if Input.is_physical_key_pressed(KEY_B) or Pad.pressed(JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt, 45)
 	_drive_engine(dt, car)
 	var pace: float = car.handling.velocity.length()
 	_ease(tyres, 0.34 * slip(car), dt)

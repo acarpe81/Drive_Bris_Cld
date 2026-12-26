@@ -1,14 +1,6 @@
 extends Node3D
 ## Joins the streets, the cars, the chase, the evening light and the camera together.
 
-## Best looking first. The trial steps down by itself if it runs slowly.
-const DETAIL := [
-	{"name": "Best", "scale": 1.0, "gi": true, "fog": true, "ssr": 96, "people": 72},
-	{"name": "High", "scale": 0.77, "gi": true, "fog": true, "ssr": 64, "people": 72},
-	{"name": "Medium", "scale": 0.67, "gi": false, "fog": true, "ssr": 48, "people": 56},
-	{"name": "Fast", "scale": 0.5, "gi": false, "fog": false, "ssr": 24, "people": 36},
-]
-
 var street: Dictionary
 var car := PoliceCar.new()
 var chase: Chase
@@ -30,6 +22,8 @@ var music := Music.new()
 var radio := Radio.new()
 var helicopter := Helicopter.new()
 var debris := Debris.new()
+var pad := Pad.new()
+var speed_test := SpeedTest.new(self)
 var time := 0.0
 var yaw := 0.0
 var pull := 0.0
@@ -46,6 +40,9 @@ var area := 0 # where to start, in Areas.ALL
 
 
 func _ready() -> void:
+	add_child(pad)
+	if Deck.here():
+		get_window().content_scale_factor = Deck.TEXT
 	street = JSON.parse_string(FileAccess.get_file_as_string("res://assets/street.json"))
 	Terrain.read(street)
 	Walls.build(street, self)
@@ -86,8 +83,10 @@ func _ready() -> void:
 	car.bumped.connect(radio.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
 	hud.set_up(street, chase, pursuit)
+	pad.changed.connect(hud.show_keys)
 	reset()
-	set_detail(0)
+	automatic = Graphics.remembered() < 0
+	set_detail(first_detail())
 	# Let the street behind the start menu come to life.
 	_physics_process(1.0 / 120)
 	_process(1.0 / 60)
@@ -95,6 +94,11 @@ func _ready() -> void:
 	menu.set_up(street)
 	menu.chosen.connect(_start_as_asked)
 	menu.closed.connect(_go_on)
+	pad.changed.connect(menu._show_hint)
+	menu.detail_asked.connect(_choose_detail)
+	menu.test_asked.connect(_test_speed)
+	add_child(speed_test)
+	speed_test.done.connect(func() -> void: ask_where(false))
 	ask_where(false)
 
 
@@ -102,6 +106,7 @@ func _ready() -> void:
 func ask_where(closable := true) -> void:
 	get_tree().paused = true
 	hud.hide()
+	menu.show_detail(Graphics.levels()[detail].name)
 	menu.open(area, StartMenu.GETAWAY if chase.getaway else int(car.unmarked), closable)
 
 
@@ -210,17 +215,35 @@ func put_player(x: float, z: float, heading: float, y := 1000.0) -> void:
 	lamps.follow(Vector2(x, z))
 
 
+## What to begin with: the level chosen before, or a guess.
+func first_detail() -> int:
+	var chosen := Graphics.remembered()
+	return chosen if chosen >= 0 else 1 if Deck.here() else 0
+
+
 func set_detail(level: int) -> void:
 	detail = level
-	var d: Dictionary = DETAIL[level]
-	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-	get_viewport().scaling_3d_scale = d.scale
-	environment.sdfgi_enabled = d.gi
-	environment.volumetric_fog_enabled = d.fog
-	environment.ssr_max_steps = d.ssr
+	var d := Graphics.apply(level, get_viewport(), environment)
 	people.count = d.people
+	traffic.count = d.cars
+	lamps.see(d.lamp_light, d.lamp_shadows)
+	trees.near = d.trees
+	lawn.see(d.lawn)
 	settling = 2.0
 	slow_for = 0.0
+
+
+## From the start screen, by some levels up or down.
+func _choose_detail(by: int) -> void:
+	automatic = false
+	set_detail(posmod(detail + by, Graphics.levels().size()))
+	Graphics.remember(detail)
+	menu.show_detail(Graphics.levels()[detail].name)
+
+
+func _test_speed() -> void:
+	menu.hide()
+	speed_test.start()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -245,7 +268,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
 		KEY_G:
 			automatic = false
-			set_detail((detail + 1) % DETAIL.size())
+			set_detail((detail + 1) % Graphics.levels().size())
 			$Screen/Rate.visible = true
 		KEY_F11:
 			var full := DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED
@@ -265,6 +288,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		JOY_BUTTON_DPAD_DOWN: music.switch()
 		JOY_BUTTON_Y when not chase.getaway: car.lights_on = not car.lights_on
 		JOY_BUTTON_START: reset()
+		JOY_BUTTON_RIGHT_SHOULDER: radio.switch()
+		JOY_BUTTON_LEFT_STICK: $Screen/Keys.visible = not $Screen/Keys.visible
 		JOY_BUTTON_BACK:
 			get_viewport().set_input_as_handled()
 			ask_where()
@@ -351,16 +376,16 @@ func _process(dt: float) -> void:
 	music.update(minf(dt, 0.1), chase)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
-	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), DETAIL[detail].name]
+	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), Graphics.levels()[detail].name]
 	_watch_speed(dt)
 
 
 ## Steps the detail down after three slow seconds, ignoring stalls such as loading.
 func _watch_speed(dt: float) -> void:
 	settling -= dt
-	if not automatic or settling > 0 or dt > 0.25 or detail == DETAIL.size() - 1:
+	if not automatic or settling > 0 or dt > 0.25 or detail == Graphics.levels().size() - 1:
 		return
-	slow_for = maxf(0.0, slow_for + (dt if dt > 1.0 / 40 else -dt * 2))
+	slow_for = maxf(0.0, slow_for + (dt if dt > 1.0 / (Deck.SLOW if Deck.here() else 40.0) else -dt * 2))
 	if slow_for > 3:
 		set_detail(detail + 1)
 

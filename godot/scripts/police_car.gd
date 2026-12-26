@@ -171,14 +171,14 @@ func _reshape() -> void:
 ## What the player is doing with the keys or the gamepad.
 static func ask_player() -> Dictionary:
 	var key := func(a: Key, b: Key) -> float: return 1.0 if Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b) else 0.0
-	var stick := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var stick := Pad.axis(JOY_AXIS_LEFT_X)
 	if absf(stick) < 0.12:
 		stick = 0
 	var asked := {}
-	asked.throttle = maxf(key.call(KEY_W, KEY_UP), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
-	asked.brake = maxf(key.call(KEY_S, KEY_DOWN), Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
+	asked.throttle = maxf(key.call(KEY_W, KEY_UP), Pad.axis(JOY_AXIS_TRIGGER_RIGHT))
+	asked.brake = maxf(key.call(KEY_S, KEY_DOWN), Pad.axis(JOY_AXIS_TRIGGER_LEFT))
 	asked.steer = key.call(KEY_A, KEY_LEFT) - key.call(KEY_D, KEY_RIGHT) - stick
-	asked.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+	asked.handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Pad.pressed(JOY_BUTTON_A)
 	return asked
 
 
