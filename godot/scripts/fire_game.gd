@@ -223,6 +223,7 @@ func get_out() -> void:
 			best = at + spot_
 			break
 	arrived = since
+	man.engine = vehicle.handling
 	man.stand(best, CarState.heading_to(best, fire), vehicle.handling.y)
 	_go(Stage.WORKING)
 	hose.begin(engine.pump(), man.branch_at(man.foot()))

@@ -28,6 +28,7 @@ var pace := Vector2.ZERO # m/s to the right and ahead
 var spraying := false
 var kick := 0.0 # how much the water pushes back
 var held := false # the mouse
+var engine: CarState # which they can't walk through, nor the camera
 ## For tests, instead of the keys: "move" to the right and ahead, and "spray".
 var asked := {}
 
@@ -156,7 +157,21 @@ func update(dt: float, tied: Vector2, longest: float) -> void:
 	position = Vector3(pos.x, 0, pos.y)
 	move_and_slide()
 	pos = Vector2(position.x, position.z)
+	if engine:
+		pos = _beside(pos, 0.4)
 	y = Terrain.surface(pos, y)
+
+
+## The nearest place to one that is outside the engine by some metres.
+func _beside(at: Vector2, by: float) -> Vector2:
+	var it := engine.inside(at)
+	var deep := Vector2(engine.wide + by - absf(it.x), engine.half + by - absf(it.y))
+	if deep.x <= 0 or deep.y <= 0:
+		return at
+	var ahead := CarState.facing(engine.heading)
+	if deep.x < deep.y:
+		return at + Vector2(-ahead.y, ahead.x) * deep.x * (1.0 if it.x > 0 else -1.0)
+	return at + ahead * deep.y * (1.0 if it.y > 0 else -1.0)
 
 
 func look_round(dt: float) -> void:
@@ -194,6 +209,13 @@ func view(where: Vector3) -> Transform3D:
 	var hit: Dictionary = main._look(flat, flat + Vector2(back.x, back.z) * 1.15)
 	if hit:
 		back *= clampf((Vector2(hit.position.x, hit.position.z).distance_to(flat) - 0.25) / Vector2(back.x, back.z).length(), 0.05, 1)
+	if engine:
+		# In front of the engine, not in it.
+		for i in 10:
+			var spot := flat + Vector2(back.x, back.z)
+			if spot.is_equal_approx(_beside(spot, 0.3)):
+				break
+			back *= 0.86
 	var at := eye + back
 	at.y = maxf(at.y, Terrain.surface(Vector2(at.x, at.z), where.y) + 0.35)
 	return Transform3D(turned, at)

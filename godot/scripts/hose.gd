@@ -82,7 +82,7 @@ func show_hose() -> void:
 		# Up to the pump at one end, and to the hands at the other.
 		var from_pump := i * link
 		var to_hand := (LINKS - 1 - i) * link
-		y = maxf(lerpf(y, ends[0].y, smoothstep(1.3, 0.0, from_pump)), lerpf(y, ends[1].y, smoothstep(1.9, 0.0, to_hand)))
+		y = maxf(lerpf(y, ends[0].y, smoothstep(2.4, 0.0, from_pump) ** 2.0), lerpf(y, ends[1].y, smoothstep(3.2, 0.0, to_hand) ** 2.0))
 		points.append(Vector3(at.x, y, at.y))
 	points[0] = ends[0]
 	points[LINKS - 1] = ends[1]

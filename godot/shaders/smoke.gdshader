@@ -1,6 +1,6 @@
 // Smoke, steam and spray: soft, uneven puffs that face the camera, lit by the street and from below by the fire.
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode skip_vertex_transform, unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "noise.gdshaderinc"
 

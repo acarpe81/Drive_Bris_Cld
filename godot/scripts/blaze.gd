@@ -217,7 +217,7 @@ func _show() -> void:
 		flame.steam.emitting = flame.steaming > 0
 	plume.emitting = sum > 0.3
 	plume.amount_ratio = clampf(sum / 3, 0.2, 1) * share
-	light.light_energy = 5.5 * sqrt(sum) * (0.8 + 0.2 * sin(time * 11.3) * sin(time * 7.1) + 0.12 * sin(time * 23.0))
+	light.light_energy = 3.8 * sqrt(sum) * (0.8 + 0.2 * sin(time * 11.3) * sin(time * 7.1) + 0.12 * sin(time * 23.0))
 	voice.volume_linear = clampf(0.25 + sum * 0.25, 0, 1) if sum > 0 else 0.0
 	if place.car:
 		# Bare, burnt metal where the paint was.

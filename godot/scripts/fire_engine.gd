@@ -7,7 +7,7 @@ const FRONT_AXLE := 2.42 # metres ahead of the middle
 const REAR_AXLE := 1.55 # and behind it
 const WHEEL_RADIUS := 0.475
 const BEAM := 11.0
-const PUMP := Vector3(0.45, 1.25, 4.0) # where the hose joins it, at the back
+const PUMP := Vector3(0.45, 0.98, 4.0) # where the hose joins it, at the back
 
 var beacons: Array[OmniLight3D] = []
 var beams: Array[SpotLight3D] = []

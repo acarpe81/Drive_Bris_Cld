@@ -162,7 +162,7 @@ void fragment() {
 		float here = smoothstep(1.6, 1.3, side) * smoothstep(1.7, 1.4, abs(off.y)) * glass;
 		float waver = fbm(vec2(side * 1.3 + float(i), off.y * 0.9 - TIME * 1.6));
 		base *= 1.0 - 0.9 * here * burnt[i];
-		glow = mix(glow, vec3(1.0, 0.30, 0.045) * (0.4 + 5.0 * waver * waver) * fires[i].w, here * burnt[i]);
+		glow = mix(glow, vec3(1.0, 0.30, 0.045) * (0.12 + 3.0 * waver * waver) * fires[i].w, here * burnt[i]);
 		// Soot, in a plume over it.
 		float up_ = off.y + 0.7;
 		float wide = 0.75 + 0.22 * max(up_, 0.0) + 0.5 * (blotch - 0.5);

@@ -1,11 +1,11 @@
 // One tongue of flame, drawn on a card that stands upright and faces the camera. Many of them make a fire.
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+render_mode skip_vertex_transform, unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 #include "noise.gdshaderinc"
 
 uniform sampler2D depth : hint_depth_texture, filter_nearest;
-uniform float bright = 1.15;
+uniform float bright = 0.46; // where many lie over each other it never gets whiter than this
 varying flat float age; // 0 to 1
 varying flat float seed;
 
@@ -36,8 +36,9 @@ void fragment() {
 	vec4 there = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, behind, 1.0);
 	heat *= smoothstep(0.0, 0.25, VERTEX.z - there.z / there.w + 0.12);
 	float t = smoothstep(0.06, 0.62, heat);
-	vec3 colour = mix(vec3(0.9, 0.09, 0.01), vec3(1.0, 0.36, 0.05), smoothstep(0.0, 0.5, t));
-	colour = mix(colour, vec3(1.0, 0.74, 0.30), smoothstep(0.45, 1.0, t));
+	vec3 colour = mix(vec3(0.7, 0.05, 0.004), vec3(1.0, 0.24, 0.02), smoothstep(0.0, 0.55, t));
+	colour = mix(colour, vec3(1.45, 0.58, 0.11), smoothstep(0.55, 1.0, t));
 	ALBEDO = colour * bright * t;
-	ALPHA = COLOR.a;
+	ALPHA = 0.55 * t;
+	PREMUL_ALPHA_FACTOR = 1.0;
 }
