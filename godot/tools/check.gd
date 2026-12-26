@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars getaway game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "getaway", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			await call("check_" + part)
@@ -1180,6 +1180,166 @@ func press(key: Key) -> void:
 		event.keycode = key # for the menu's arrows and Enter
 		event.pressed = down
 		Input.parse_input_event(event)
+
+
+## Drives the getaway car along the streets, away from the police, as well as the suspect of the other game does.
+func flee(seconds: float, guide: Suspect, each := Callable()) -> void:
+	var chase: Chase = main.chase
+	var me := chase.suspect
+	for i in int(seconds / STEP):
+		var nearest: Vector2 = me.pos - CarState.facing(me.heading) * 50
+		for police: CarState in main.pursuit.states():
+			if police.pos.distance_to(me.pos) < nearest.distance_to(me.pos):
+				nearest = police.pos
+		guide.pos = me.pos
+		guide.heading = me.heading
+		guide.speed = me.speed
+		var backing := guide.reversing_for > 0
+		guide.think(STEP, nearest)
+		var error := angle_difference(me.heading, CarState.heading_to(me.pos, guide._aim(6 + absf(me.speed) * 0.35)))
+		main.suspect_car.pedals = {"throttle": 1.0 if guide.speed >= me.speed and not backing else 0.0, "brake": 1.0 if guide.braking or backing else 0.0,
+			"steer": clampf(error * 3, -1, 1) * (-1.0 if backing else 1.0), "handbrake": false}
+		main._physics_process(STEP)
+		if each:
+			each.call(i)
+		if chase.phase != Chase.Phase.CHASING:
+			return
+
+
+## The other way round: the player flees, and the police drive themselves.
+func check_getaway() -> void:
+	var chase: Chase = main.chase
+	var pursuit: Pursuit = main.pursuit
+	var theirs: SuspectCar = main.suspect_car
+	theirs.player_drives = false
+	main.start_in(0)
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	for i in 3: # once more than there are cars to pass
+		press(KEY_RIGHT)
+		await process_frame
+	expect("the arrows reach the third choice", main.menu.car == StartMenu.GETAWAY and main.menu.cards[2].button_pressed, main.menu.car)
+	expect("  which has a picture", main.menu.cards[2].icon != null, main.menu.cards[2].text)
+	press(KEY_1)
+	await process_frame
+	await process_frame
+	var me := chase.suspect
+	var spot := Areas.spot(main.street, 0)
+	expect("the player starts in the red car, in the place asked for", chase.getaway and theirs.visible and me.pos.distance_to(spot.at) < 1 and main.my_car() == theirs, me.pos.distance_to(spot.at))
+	expect("with one police car behind it, lights on, m", chase.phase == Chase.Phase.CHASING and pursuit.cars() == [car] and car.visible and car.lights_on and chase.distance > 25 and chase.distance < 130, chase.distance)
+	expect("the list of keys leaves out the police's", "siren" not in main.hud.get_node("Keys").text and "horn" in main.hud.get_node("Keys").text, main.hud.get_node("Keys").text)
+	press(KEY_Q)
+	press(KEY_E)
+	expect("which do nothing", not main.sounds.siren_on and car.lights_on, main.sounds.siren_on)
+	main._follow(0.0)
+	expect("the camera is behind it, m", main.camera.position.distance_to(theirs.position) < 10, main.camera.position.distance_to(theirs.position))
+
+	# Staying where it is.
+	var park := func(seconds: float) -> void:
+		theirs.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		for i in int(seconds / STEP):
+			main._physics_process(STEP)
+	var waited := []
+	for i in Areas.ALL.size():
+		main.start_in(i)
+		var began: float = chase.distance
+		while chase.phase == Chase.Phase.CHASING and chase.elapsed < 40:
+			park.call(0.1)
+		waited.append([Areas.ALL[i].name, roundi(began), snappedf(chase.elapsed, 0.1), chase.phase == Chase.Phase.CAUGHT])
+	expect("a parked car is soon caught in every area: m, s", waited.all(func(w: Array) -> bool: return w[3] and w[2] < 25 and w[1] < 130), waited)
+	var filmed := false
+	var took := 0.0
+	while main.arrest.stage != Arrest.Stage.DONE and took < 60:
+		park.call(0.1)
+		filmed = filmed or main.arrest.filming()
+		took += 0.1
+	expect("the arrest is shown, s", filmed and took < 40, took)
+	expect("and the player told", "You were arrested" in main.hud._message(), main.hud._message())
+	press(KEY_N)
+	park.call(0.1)
+	expect("N starts again with the car whole", chase.phase == Chase.Phase.CHASING and me.damage == 0 and theirs.doors.all(func(d: CarDoor) -> bool: return d.pane.visible and d.angle == 0), chase.phase)
+
+	# Driving off, from all over the map.
+	var results := []
+	var off := []
+	var stuck := []
+	var spent := 0
+	var steps := 0
+	var most := 0
+	for n in 9:
+		chase.chance.seed = n * 733 + 5
+		main.traffic.chance.seed = n
+		main.start_in(n)
+		var guide := Suspect.new(roads, chase.chance)
+		guide.previous = pursuit.routes.graph.get_closest_point(Vector3(me.pos.x, me.y, me.pos.y))
+		var best := INF
+		for i in roads.starts.size():
+			if roads.for_route[i] and roads.on_loop[roads.starts[i]] and roads.on_loop[roads.ends[i]]:
+				var a := roads.nodes[roads.starts[i]]
+				var b := roads.nodes[roads.ends[i]]
+				var far := Geometry2D.get_closest_point_to_segment(me.pos, a, b).distance_to(me.pos)
+				if far < best:
+					best = far
+					var ahead := (b - a).dot(CarState.facing(me.heading)) > 0
+					guide.previous = roads.starts[i] if ahead else roads.ends[i]
+					guide.path = PackedInt32Array([roads.ends[i] if ahead else roads.starts[i]])
+		var tally := {"about": 0, "still": {}}
+		var since := Time.get_ticks_usec()
+		var hidden := [0.0, 0.0]
+		flee(120, guide, func(i: int) -> void:
+			steps += 1
+			tally.about = maxi(tally.about, pursuit.cars().size())
+			hidden[0] = 0.0 if chase.visible else hidden[0] + STEP
+			hidden[1] = maxf(hidden[1], hidden[0])
+			if i % 60 == 0:
+				for unit: Pursuer in pursuit.units:
+					if not unit.active:
+						continue
+					var at := unit.car.handling
+					if not at.high and (in_house(at.pos) or in_water(at.pos)):
+						off.append(at.pos)
+					# Not getting anywhere, though the car is far off.
+					var last: Array = tally.still.get(unit, [at.pos, 0])
+					tally.still[unit] = [at.pos, 0] if at.pos.distance_to(last[0]) > 4 or unit.distance < 20 or unit.waits > 0 else [last[0], last[1] + 1]
+					if tally.still[unit][1] == 20:
+						stuck.append([Areas.ALL[main.area].name, at.pos, unit.sees]))
+		spent += Time.get_ticks_usec() - since
+		most = maxi(most, tally.about)
+		results.append([Areas.ALL[n].name, Chase.Phase.keys()[chase.phase], roundi(chase.elapsed), "rams %d" % chase.rams, "damage %.2f" % me.damage, "cars %d" % tally.about, "hidden %.0f" % hidden[1]])
+	for result: Array in results:
+		print("      ", result)
+	expect("fleeing at an even pace lasts a while, s", results.all(func(r: Array) -> bool: return r[2] > 12), results.map(func(r: Array) -> int: return r[2]))
+	expect("more police cars join in", most == Pursuit.CARS, most)
+	expect("they stay out of houses and water", off.is_empty(), off)
+	expect("they do not stay stuck for 10 s, but", stuck.size() < 3, stuck)
+	expect("milliseconds for each step of all this", spent / 1000.0 / steps < 6, spent / 1000.0 / steps)
+
+	# Out of sight.
+	main.start_in(0)
+	park.call(1)
+	var away := Areas.spot(main.street, 7)
+	theirs.put_at(away.at.x, away.at.y, away.heading)
+	park.call(5)
+	expect("out of their sight, the player is told so", not chase.visible and "Out of sight" in main.hud._message(), main.hud._message())
+	park.call(Pursuit.ESCAPE_SECONDS - 3)
+	expect("and gets away", chase.phase == Chase.Phase.ESCAPED and "You got away" in main.hud._message(), main.hud._message())
+	park.call(2)
+	expect("and the police go home", pursuit.cars().is_empty(), pursuit.cars().size())
+	var from := me.pos
+	theirs.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+	for i in int(3 / STEP):
+		main._physics_process(STEP)
+	expect("the car can still be driven, m", me.pos.distance_to(from) > 15, me.pos.distance_to(from))
+
+	# Back to the police car.
+	main.play_as(false)
+	main.start_in(0)
+	car.player_drives = false
+	main._physics_process(STEP)
+	expect("changing back gives the player the police car", car.visible and not theirs.visible and not car.lights_on and not car.held and chase.phase == Chase.Phase.WAITING and "siren" in main.hud.get_node("Keys").text, chase.phase)
+	drive(3, 1)
+	expect("which drives, m", car.handling.pos.distance_to(spot.at) > 18, car.handling.pos.distance_to(spot.at))
 
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.

@@ -1,9 +1,10 @@
 extends SceneTree
 ## Saves pictures of the street for checking by eye:
-##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,unmarked][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up][,air:right:up:back] ...
+##   godot --path godot --script res://tools/shot.gd -- folder name,x,z,degrees[,lights][,unmarked][,getaway[:seconds]][,clean][,chase[,tail]][,from:x:y:z:x:y:z][,walk:right:degrees:up][,look:left:up][,air:right:up:back] ...
 ## `from` looks from one point to another instead of from behind the car. `walk` stands some metres to the right
 ## of the car, turned to the right by some degrees and looking up by some more, without the car.
 ## `look` turns the view round the car, as the mouse does, by some degrees to the left and some upwards.
+## `getaway` has the player in the red car, with police after it, after some seconds of driving off (none if not given).
 ## `chase` also brings the helicopter over the suspect; `air` looks at it from some metres to its right, above and
 ## behind it.
 ## `name,area,number,0` stands where a game starts in one of Areas.ALL. `clean` leaves out the words and the small
@@ -34,10 +35,18 @@ func run() -> void:
 			bits[2] = str(spot.at.y)
 			bits[3] = str(rad_to_deg(spot.heading))
 		var heading := deg_to_rad(float(bits[3]))
+		var flee := -1.0
+		for bit in bits:
+			if bit.begins_with("getaway"):
+				flee = float(bit.get_slice(":", 1)) if ":" in bit else 0.0
+		main.play_as(flee >= 0)
+		main.car.player_drives = false
+		main.suspect_car.player_drives = false
 		main.put_player(float(bits[1]), float(bits[2]), heading)
-		main.car.lights_on = "lights" in bits
 		main.car.use_car("unmarked" in bits)
-		main.car.show()
+		if flee < 0:
+			main.car.lights_on = "lights" in bits
+			main.car.show()
 		main.get_node("Screen").show()
 		main.camera.fov = fov
 		if "chase" in bits:
@@ -47,7 +56,15 @@ func run() -> void:
 		main.set_process(true)
 		for i in 600:
 			main._physics_process(1.0 / 120)
-		if "tail" in bits:
+		if flee >= 0:
+			main.put_player(float(bits[1]), float(bits[2]), heading)
+			main.new_chase()
+			for i in int(flee * 120):
+				var short: float = 13 - main.chase.suspect.speed
+				main.suspect_car.pedals = {"throttle": clampf(short, 0, 1), "brake": 0.0, "steer": clampf(angle_difference(main.chase.suspect.heading, heading) * 3, -1, 1), "handbrake": false}
+				main._physics_process(1.0 / 120)
+			main.yaw = main.chase.suspect.heading
+
 			var suspect: Suspect = main.chase.suspect
 			var behind := suspect.pos - CarState.facing(suspect.heading) * 9
 			main.car.put_at(behind.x, behind.y, suspect.heading)
@@ -82,7 +99,7 @@ func run() -> void:
 				await process_frame
 				main.set_process(false)
 				var ahead := CarState.facing(heading)
-				var stand: Vector2 = main.car.handling.pos + Vector2(-ahead.y, ahead.x) * float(n[1])
+				var stand: Vector2 = main.my_car().handling.pos + Vector2(-ahead.y, ahead.x) * float(n[1])
 				var eye := Vector3(stand.x, Terrain.surface(stand, main.car.position.y) + 1.7, stand.y)
 				var way := Vector3(ahead.x, 0, ahead.y).rotated(Vector3.UP, -deg_to_rad(float(n[2])))
 				main.camera.look_at_from_position(eye, eye + way + Vector3.UP * tan(deg_to_rad(float(n[3]))))
@@ -90,8 +107,9 @@ func run() -> void:
 				main.car.hide()
 				main.get_node("Screen").hide()
 		# Hold the flashing lights still, so that every picture shows the same moment.
-		main.car.set_process(false)
-		main.car.flash(0.1)
+		for police: PoliceCar in [main.car] + main.pursuit.cars():
+			police.set_process(false)
+			police.flash(0.1 + police.beat)
 		# Lighting settles over a number of frames.
 		for i in _setting("FRAMES", 40):
 			await process_frame
