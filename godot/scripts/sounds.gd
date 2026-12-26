@@ -122,7 +122,7 @@ func crash(speed: float, at: Vector2) -> void:
 	player.play()
 
 
-## `car` is the one that the player drives, a PoliceCar or the SuspectCar. `police` are those after the player.
+## `car` is the one that the player drives, a DrivenCar or the SuspectCar. `police` are those after the player.
 func update(dt: float, car: CharacterBody3D, chase: Chase, traffic: Traffic, police: Array[PoliceCar] = []) -> void:
 	quiet_for -= dt
 	height = car.handling.y
@@ -185,7 +185,7 @@ func _drive_engine(dt: float, car: CharacterBody3D) -> void:
 	for i in engine.size():
 		var share := maxf(0, 1 - absf(place - i))
 		_ease(engine[i], loud * sqrt(share), dt)
-		engine[i].pitch_scale = rpm / ENGINE_SPEEDS[i] * (HATCHBACK if car is SuspectCar else 1.0)
+		engine[i].pitch_scale = rpm / ENGINE_SPEEDS[i] * (car.engine_pitch if car is DrivenCar else HATCHBACK)
 
 
 ## The sirens of the police cars after the player, which rise as they come nearer and fall as they go.

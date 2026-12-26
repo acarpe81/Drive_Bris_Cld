@@ -85,24 +85,31 @@ func turn(steps: int) -> void:
 	_remember()
 
 
-func update(dt: float, chase: Chase) -> void:
+## `mode` is what the player plays instead of a police game, or null.
+func update(dt: float, chase: Chase, mode: GameMode = null) -> void:
 	words_for = maxf(0, words_for - dt)
 	var now := chase.phase == Chase.Phase.CHASING or (chase.phase == Chase.Phase.CAUGHT and chase.arresting)
+	var won := (chase.phase == Chase.Phase.CAUGHT) != chase.getaway
+	var ended := chase.phase != Chase.Phase.WAITING
+	if mode:
+		now = mode.urgent()
+		won = mode.tone() == GameMode.Tone.GOOD
+		ended = mode.tone() != GameMode.Tone.PLAIN
 	if now and (not chasing or chase.elapsed < chased_for): # or a new chase was started during the last
 		chasing = true
 		ending.stop()
 		_play_chase()
 	elif chasing and not now:
 		chasing = false
-		if chase.phase != Chase.Phase.WAITING:
-			ending.stream = streams["arrested" if (chase.phase == Chase.Phase.CAUGHT) != chase.getaway else "escaped"] # the player won, or lost
+		if ended:
+			ending.stream = streams["arrested" if won else "escaped"]
 			ending.play()
 	chased_for = chase.elapsed
 	_fade(pursuit, 1.0 if chasing else 0.0, dt / (0.05 if chasing else 0.3))
 	# The quiet music waits for the last notes of the chase, and carries on from where it stopped.
 	var quiet := not chasing and not ending.playing
 	_fade(cruise, 1.0 if quiet else 0.0, dt / (2.5 if quiet else 0.4))
-	var wanted := MUFFLED if chasing and not chase.visible else CLEAR
+	var wanted := MUFFLED if chasing and not mode and not chase.visible else CLEAR
 	# Even steps in pitch, not in hertz. Opens up faster than it closes.
 	filter.cutoff_hz = exp(lerpf(log(filter.cutoff_hz), log(wanted), 1 - exp(-dt * (6.0 if wanted == CLEAR else 2.5))))
 

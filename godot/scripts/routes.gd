@@ -4,6 +4,7 @@ class_name Routes
 const APART := 12.0 # metres at most between two points of a route
 
 var graph := AStar3D.new()
+var against: Array[PackedInt32Array] = [] # pairs of points that the signs allow only the other way round
 
 
 ## `clear_view` says whether no house stands between two places. Some lanes on the map go through one, by an arch that
@@ -31,10 +32,21 @@ func _init(roads: RoadNetwork, clear_view: Callable) -> void:
 				at.y = Terrain.ground(flat)
 			graph.add_point(made, at)
 			_join(last, made, clear_view)
+			if roads.oneway[i]:
+				against.append(PackedInt32Array([made, last]))
 			last = made
 			made += 1
 		_join(last, b, clear_view)
+		if roads.oneway[i]:
+			against.append(PackedInt32Array([b, last]))
 	_keep_largest()
+
+
+## Keeps to one-way streets from now on, for showing the player the way. The police in a chase do not.
+func mind_the_signs() -> void:
+	for pair in against:
+		if graph.has_point(pair[0]) and graph.has_point(pair[1]):
+			graph.disconnect_points(pair[0], pair[1], false)
 
 
 func _join(a: int, b: int, clear_view: Callable) -> void:
