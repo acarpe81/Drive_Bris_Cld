@@ -861,6 +861,35 @@ func check_mouse() -> void:
 	var waited := kept == Vector2(main.look.turn, main.look.lift) and absf(kept.x) > 0.2
 	after.call(4)
 	expect("in a moving car it waits and then swings back", waited and absf(view().x) < 1 and absf(main.look.lift) < 0.01, [kept, view()])
+	# Looking behind, while the view is also turned to the side.
+	main.put_player(380, -81, -PI / 2 - 0.07)
+	main.look.turn = 0.8
+	main.look.lift = 0.3
+	after.call(0.1)
+	kept = view()
+	var click_stick := func(down: bool) -> void:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_RIGHT_STICK
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	click_stick.call(true)
+	push(0.5, 0.3)
+	main._follow(1.0 / 60)
+	var ahead: float = (main.camera.position - car.position).dot(-car.global_basis.z)
+	expect("clicking the right stick looks behind at once, from in front of the car", absf(view().x) > 179 and absf(view().y - usual.y) < 1 and ahead > 5, [view(), ahead])
+	after.call(3)
+	expect("for as long as it is pressed", absf(view().x) > 179, view())
+	push(0, 0)
+	click_stick.call(false)
+	main._follow(1.0 / 60)
+	expect("let go, the view is as it was before", view().is_equal_approx(kept), view())
+	hold(KEY_C, true)
+	main._follow(1.0 / 60)
+	var with_key := view()
+	hold(KEY_C, false)
+	main._follow(1.0 / 60)
+	expect("C does the same", absf(with_key.x) > 179 and view().is_equal_approx(kept), [with_key, view()])
 	# At every angle, in the middle of every street with a name.
 	var bad := []
 	var seen := 0
@@ -1134,6 +1163,14 @@ func check_cars() -> void:
 	car.use_car(false)
 	main.start_in(0)
 	car.set_process(true)
+
+
+func hold(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func press(key: Key) -> void:

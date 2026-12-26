@@ -2,7 +2,7 @@ class_name LookAround
 extends Node
 ## Turns the view round the police car while the right mouse button is held, or with the right stick of a
 ## gamepad. Once either is let go, the view stays where it is for a moment, and then swings back behind the
-## car if the car is moving.
+## car if the car is moving. Clicking the right stick, or C, looks behind for as long as it is pressed.
 
 const SPEED := 0.004 # radians for each pixel of the screen the mouse moves
 const STICK := Vector2(2.8, 1.6) # radians a second with the stick pushed all the way, sideways and up or down
@@ -15,6 +15,7 @@ const MOVING := 2.0 # metres a second
 var turn := 0.0 # radians to the left of the usual view
 var lift := 0.0 # radians the camera is raised round the car
 var held := false
+var behind := false # looking back over the front of the car, instead of as turned
 var since := 0.0 # seconds since the button or the stick was let go
 var pointer := Vector2.ZERO # where to put the mouse pointer back
 
@@ -26,7 +27,7 @@ func _input(event: InputEvent) -> void:
 			_hold()
 		else:
 			let_go()
-	elif event is InputEventMouseMotion and held:
+	elif event is InputEventMouseMotion and held and not behind:
 		_turn(event.screen_relative * SPEED)
 
 
@@ -68,9 +69,10 @@ func clear() -> void:
 
 func update(dt: float, speed: float) -> void:
 	since += dt
+	behind = Input.is_physical_key_pressed(KEY_C) or Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_STICK)
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	var push := clampf((stick.length() - SLACK) / (1 - SLACK), 0, 1)
-	if push > 0:
+	if push > 0 and not behind: # clicking the stick also moves it a little
 		# Squared, so that a small push turns the view slowly.
 		_turn(stick.normalized() * push * push * STICK * dt)
 		since = 0
