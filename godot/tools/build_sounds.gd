@@ -26,6 +26,12 @@ func _init() -> void:
 	# The piercer sweeps 800 times a minute, as published and as measured from Haztec's sample of it.
 	save("siren_piercer", siren(0.0752, func(t: float) -> float: return lerpf(840, 1665, climb(t))))
 	save("bullhorn", bullhorn())
+	# A fire engine's wail and yelp, from a recording of a Buckinghamshire one on its way to a call (freesound.org/s/546509):
+	# higher and slower than the police car's. The two-tone is from another British one (freesound.org/s/706295).
+	save("fire_wail", siren(5.35, func(t: float) -> float: return along(FIRE_WAIL, t * 5.35)))
+	save("fire_yelp", siren(0.36, func(t: float) -> float: return lerpf(845, 1670, climb(t * 0.483 / 0.36 if t < 0.36 else 0.483 + (t - 0.36) * 0.517 / 0.64))))
+	save("fire_twotone", siren(0.96, func(t: float) -> float: return 420.0 if t < 0.5 else 469.0))
+	save("air_horn", air_horn())
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
@@ -120,6 +126,19 @@ func band(sound: PackedFloat32Array, pitch: float, sharp: float) -> PackedFloat3
 	return made
 
 
+## The pitch of a fire engine's wail: seconds and hertz, by turns.
+const FIRE_WAIL := [0.0, 840, 0.2, 1017, 0.4, 1200, 0.6, 1322, 0.8, 1403, 1.0, 1479, 1.2, 1542, 1.4, 1601, 1.6, 1655, 1.8, 1705, 2.0, 1740,
+	2.2, 1659, 2.4, 1561, 2.6, 1469, 2.8, 1388, 3.0, 1322, 3.2, 1257, 3.4, 1203, 3.6, 1150, 3.8, 1103, 4.0, 1058, 4.2, 1018, 4.4, 978, 4.6, 945, 4.8, 915, 5.0, 885, 5.2, 858, 5.35, 840]
+
+
+## The value at a place in a list like that.
+func along(line: Array, at: float) -> float:
+	for i in range(2, line.size(), 2):
+		if at <= line[i]:
+			return lerpf(line[i - 1], line[i + 1], inverse_lerp(line[i - 2], line[i], at))
+	return line[-1]
+
+
 ## How loud each overtone of a siren is, in decibels, at pitches from 750 Hz in steps of 150 Hz.
 const OVERTONES := [
 	[31, 39, 32, 33, 28, 25, 20, 19],
@@ -169,6 +188,22 @@ func car_horn() -> PackedFloat32Array:
 			var start := float(n * n) # spreads the waves out, so that they do not all peak together
 			for i in sound.size():
 				sound[i] += loudness * sin(start + TAU * pitch * (n + 1) * i / RATE)
+	return sound
+
+
+## Two trumpets blown by compressed air. The lower note, 313 Hz, and all the overtones were measured from a recording of
+## one air horn (freesound.org/s/174819). The other is a guess: a third higher, as in the horns that fire engines carry.
+func air_horn() -> PackedFloat32Array:
+	const LOUD := [-6, 0, -10, -1, -12, -10, -12, -8, -20, -19, -22, -20, -22, -17, -24, -26]
+	var sound := silence(2) # whole waves of both, so that the ends meet
+	var rasp := band(noise(2), 2400, 0.7)
+	for pitch: int in [313, 394]:
+		for n in LOUD.size():
+			var loudness := db_to_linear(LOUD[n]) * (1.0 if pitch == 313 else 0.8)
+			for i in sound.size():
+				sound[i] += loudness * sin(float(n * n) + TAU * pitch * (n + 1) * i / RATE)
+	for i in sound.size():
+		sound[i] += rasp[i] * 0.25
 	return sound
 
 

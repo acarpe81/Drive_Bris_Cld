@@ -22,7 +22,7 @@ import parts
 import plan
 import skin
 from mesh import Patch, ball, block, creased, join, lathe, outline, prism, tube
-from plan import AXLES, BODY, CAB, HALF, LOCKERS, PUMP, TRACK, WHEEL
+from plan import AXLES, BODY, CAB, HALF, LOCKERS, TRACK, WHEEL
 
 # The police car's build has the writer of models and the shading of hollows.
 spec = importlib.util.spec_from_file_location("police_build", os.path.join(POLICE, "build.py"))
@@ -31,9 +31,10 @@ spec.loader.exec_module(police)
 
 police.LOOKS.update({
     "body": ([0.38, 0.010, 0.008], 0.26, 0.0), "plain": ([0.38, 0.010, 0.008], 0.26, 0.0), "white": ([0.62, 0.63, 0.63], 0.35, 0.0),
-    "shutter": ([0.42, 0.43, 0.445], 0.42, 0.75), "tread": ([0.30, 0.31, 0.32], 0.45, 0.8), "steel": ([0.36, 0.37, 0.38], 0.40, 0.7),
+    "shutter": ([0.46, 0.475, 0.49], 0.45, 0.35), "tread": ([0.30, 0.31, 0.32], 0.45, 0.8), "steel": ([0.36, 0.37, 0.38], 0.40, 0.7),
     "rim": ([0.55, 0.56, 0.57], 0.38, 0.4), "hose": ([0.45, 0.06, 0.03], 0.7, 0.0), "helmet": ([0.62, 0.50, 0.02], 0.25, 0.0),
     "uniform": ([0.115, 0.075, 0.032], 0.92, 0.0), "vest": ([0.115, 0.075, 0.032], 0.92, 0.0), "glass": ([0.012, 0.016, 0.017], 0.03, 0.0, 0.50),
+    "panel": ([0.030, 0.031, 0.033], 0.55, 0.0), "hivis": ([0.62, 0.66, 0.02], 0.45, 0.0), "hub": ([0.30, 0.018, 0.014], 0.45, 0.0), "adblue": ([0.01, 0.10, 0.32], 0.5, 0.0),
     "amber": ([0.45, 0.16, 0.01], 0.1, 0.0), "wood": ([0.30, 0.31, 0.32], 0.5, 0.6),
 })
 RIGHT, LEFT = 1, -1
@@ -48,6 +49,7 @@ def add(name, *patches):
 def both(name, *patches):
     """On the right, and its mirror image on the left. Lamps on the two sides flash in turn."""
     for p in patches:
+        p.f = p.f[(np.abs(p.v[p.f][:, :, 0]) > 0.003).any(1)]  # nothing stands on the line where the halves meet
         turns = name in police.TAKE_TURNS
         add(name + "_1" if turns else name, p)
         add(name + "_0" if turns else name, p.mirrored())
@@ -60,77 +62,165 @@ def painted(sheet, area, place):
 
 
 # --- The cab ---------------------------------------------------------------------------------------
+def within(area, by):
+    """An outline made smaller by some metres, but not where it was cut at the middle of the front."""
+    end = CAB.end
+    whole = shapely.union(area, shapely.transform(area, lambda p: np.c_[2 * end - p[:, 0], p[:, 1]])) if area.bounds[2] > end - 1e-6 else area
+    return whole.buffer(-by).intersection(shapely.box(0, 0, end, 4))
+
+
 def opening(sheet, area, deep, glass="glass", border=0.035):
     """A window: a black rubber border, set-back glass."""
-    both("trim", sheet.panel(area.difference(area.buffer(-border)), 0.002), sheet.edge(area.buffer(-border), deep))
-    both(glass, sheet.panel(area.buffer(-border + 0.004), -deep))
+    both("trim", sheet.panel(area.difference(within(area, border)), 0.002), sheet.edge(within(area, border), deep))
+    both(glass, sheet.panel(within(area, border - 0.004), -deep))
 
 
 def joint(sheet, area, width=0.012):
-    both("seam", sheet.panel(area.exterior.buffer(width / 2), 0.0012))
+    both("seam", sheet.panel(within(area, -width / 2).difference(within(area, width / 2)), 0.0012))
+
+
+def nose(points, radius=0.0):
+    """An outline on the front, given as (metres from the middle along the skin, y). The right half."""
+    return outline([(CAB.end - t, y) for t, y in points], radius).intersection(shapely.box(0, 0, CAB.end, 4))
+
+
+def mesh_grille(area, wide=0.074, tall=0.038, bar=0.008):
+    """Honeycomb, as on the lorry's grilles."""
+    a, b, c, d = area.bounds
+    holes = []
+    for row in range(int((d - b) / (tall * 0.75)) + 2):
+        for x in np.arange(a - wide, c + wide, wide):
+            at = np.array([x + (row % 2) * wide / 2, b + row * tall * 0.75])
+            w, h = wide / 2 - bar / 2, tall / 2 - bar / 2
+            holes.append(shapely.Polygon(at + [(w, h / 2), (0, h), (-w, h / 2), (-w, -h / 2), (0, -h), (w, -h / 2)]))
+    return area.difference(shapely.union_all(holes))
+
+
+def sheet_of(rows):
+    """A surface through rows of places, seen from the side its first quarter turns to."""
+    m = len(rows[0])
+    f = [q for j in range(len(rows) - 1) for i in range(m - 1) for a in [j * m + i] for q in ((a, a + 1, a + m), (a + 1, a + m + 1, a + m))]
+    return Patch(np.concatenate(rows), f)
 
 
 def cab():
-    side, nose = CAB.side, CAB.nose
-    front_window = outline(np.array(side(plan.FRONT_WINDOW).exterior.coords)[:-1], 0.05)
-    rear_window = outline(np.array(side(plan.REAR_WINDOW).exterior.coords)[:-1], 0.05)
-    # The windscreen goes a little way round the corner.
-    u = CAB.end
-    screen = outline([(u - 1.09, 1.50), (u - 1.09, 2.38), (u + 0.3, 2.42), (u + 0.3, 1.42), (u - 0.8, 1.42)], 0.07).intersection(shapely.box(0, 0, u, 4))
-    grille = outline([(u - 0.80, 0.86), (u - 0.74, 1.30), (u + 0.3, 1.30), (u + 0.3, 0.86)], 0.04).intersection(shapely.box(0, 0, u, 4))
-    lamp = outline([(u - 1.16, 0.56), (u - 1.16, 0.77), (u - 0.70, 0.77), (u - 0.70, 0.56)], 0.04)
+    side = CAB.side
+    round_ = lambda points, radius: outline(np.array(side(points).exterior.coords)[:-1], radius)
+    windows = [round_(plan.FRONT_WINDOW, 0.05), round_(plan.MIDDLE_WINDOW, 0.05), round_(plan.REAR_WINDOW, 0.05)]
+    screen = nose(plan.SCREEN, 0.06)
+    panel = nose(plan.PANEL, 0.02).difference(screen)
+    grille, corner, lamp = nose(plan.GRILLE, 0.02), nose(plan.CORNER, 0.045), nose(plan.LAMP, 0.02)
     arch = shapely.Point(float(CAB.at_side(AXLES[0])), WHEEL).buffer(plan.ARCH, quad_segs=24)
-    whole = shapely.box(0, CAB.low, u, CAB.high)
-    bumper = shapely.box(u - 1.40, 0, u, 0.83).difference(arch)
-    skinned = whole.difference(shapely.union_all([front_window, rear_window, screen, grille, arch, bumper]))
-    painted(CAB, skinned, markings.cab_place)
+    u = CAB.end
+    whole = shapely.box(0, plan.CAB_FLOOR, u, CAB.high)
+    painted(CAB, whole.difference(shapely.union_all([*windows, screen, panel, grille, arch])), markings.cab_place)
+    # The roof rises over the crew's part of the cab, and is rounded off behind it.
     lid = CAB.lid(CAB.high)
-    both("plain", lid)
-    both("white", CAB.panel(bumper.intersection(whole).difference(lamp), 0.012), CAB.edge(bumper.intersection(whole), 0.012, 0.012))
-    for area in (front_window, rear_window):
-        opening(CAB, area, 0.022)
-    opening(CAB, screen, 0.016, border=0.045)
+    up = np.clip((lid.v[:, 1] - CAB.high) / 0.07, 0, 1)
+    lid.v[:, 1] += up * 0.10 * (1 - plan.ease(1.5, 3.4, lid.v[:, 2])) * plan.ease(0.60, 0.80, lid.v[:, 2])
+    both("plain", Patch(lid.v, lid.f))
+    for area in windows:
+        opening(CAB, area, 0.016, border=0.028)
+    opening(CAB, screen, 0.014, border=0.035)
+    under = round_(plan.UNDER_WINDOWS, 0.015).union(windows[1].buffer(0.02).intersection(shapely.box(0, 1.6, u, 1.86)))
+    for area in (under, round_(plan.UNDER_MIRROR, 0.03)):
+        area = area.difference(shapely.union_all(windows))
+        both("trim", CAB.panel(area, 0.004))
     for points in (plan.FRONT_DOOR, plan.REAR_DOOR):
-        area = outline(np.array(side(points).exterior.coords)[:-1], 0.05).difference(arch.buffer(0.03))
-        joint(CAB, area)
-    for s, y in ((2.36, 1.30), (1.06, 1.30)):  # handles
-        at = CAB.place(CAB.at_side(s), y)
-        both("trim", block((0.03, 0.045, 0.17), at + [0.012, 0, 0.04], 0.012))
-    for s in (2.16, 0.86):  # grab rails beside the doors
-        line = np.array([CAB.place(CAB.at_side(s), y, l) for y, l in ((1.18, 0.0), (1.20, 0.05), (1.7, 0.055), (2.18, 0.05), (2.20, 0.0))])
-        both("rail", tube(mesh.smooth_line(line, 2), 0.013, (1, 0, 0), sides=8))
-    # The grille: black, with bars across, and a dark panel under the windscreen.
-    both("gloss", CAB.panel(grille, -0.03), CAB.edge(grille, 0.03))
-    for y in np.arange(0.92, 1.28, 0.062):
-        both("trim", CAB.panel(grille.intersection(shapely.box(0, y, u, y + 0.030)), -0.004), )
-    joint(CAB, grille.buffer(0.01), 0.02)
-    # Lamps in the bumper: two round beams, an amber turn signal and a strip of daytime light.
-    both("bowl", CAB.panel(lamp, -0.045), CAB.edge(lamp, 0.057, 0.012))
-    for k, x in enumerate((0.82, 0.975)):
-        at = CAB.place(CAB.at_front(x), 0.665, -0.03)
-        n = CAB.normal(CAB.at_front(x), 0.665)
-        both("chrome", _dish(at, n, 0.070))
-        both("beam" if k == 0 else "clear", _dish(at + n * 0.012, n, 0.050))
-    both("amber", CAB.panel(shapely.box(u - 1.14, 0.60, u - 1.075, 0.73), -0.02))
-    both("drl", CAB.panel(shapely.box(u - 1.06, 0.735, u - 0.73, 0.75), -0.01))
-    both("clear", CAB.panel(lamp, 0.004))
-    # Below the bumper, and the steps to the doors.
-    add("trim", block((2.30, 0.20, 0.20), (0, 0.42, 3.62), 0.04))
-    both("tread", block((0.26, 0.03, 0.62), (1.06, 0.36, 3.30), 0.008), block((0.30, 0.03, 0.72), (1.05, 0.46, 1.36), 0.008))
-    both("trim", block((0.24, 0.30, 0.76), (1.03, 0.60, 1.36), 0.02))
-    # Mirrors on arms.
-    for y, tall in ((2.02, 0.40), (1.70, 0.20)):
-        both("trim", block((0.21, tall, 0.10), (1.45, y, 3.62), 0.04))
-        both("mirror", block((0.165, tall - 0.05, 0.004), (1.45, y, 3.568), 0.001))
-    for y in (2.14, 1.66):
-        both("trim", tube([[1.17, y, 3.44], [1.28, y, 3.55], [1.42, y, 3.62]], 0.014, sides=8))
+        joint(CAB, round_(points, 0.05).difference(arch.buffer(0.03)))
+    joint(CAB, side([(2.65, 0.94), (2.65, 2.66), (2.13, 2.66), (2.08, 0.94)]))
+    for s in (2.76, 1.20):  # handles, in dark cups
+        area = round_([(s - 0.08, 1.275), (s + 0.08, 1.275), (s + 0.085, 1.475), (s - 0.075, 1.475)], 0.035)
+        both("trim", CAB.panel(area, 0.010), CAB.edge(area, 0.010, 0.010))
+        both("gloss", block((0.03, 0.14, 0.035), CAB.place(CAB.at_side(s), 1.375) + [0.018, 0, 0], 0.012))
+    # A lamp for the ground and a camera over the narrow window.
+    at = CAB.place(CAB.at_side(2.36), 2.60)
+    both("trim", block((0.06, 0.045, 0.26), at + [0.02, 0, 0], 0.012), ball((0.08, 0.08, 0.10), at + [0.01, 0.10, 0]))
+    both("clear", block((0.04, 0.012, 0.22), at + [0.03, -0.024, 0], 0.004))
+    # The front. A dark panel under the windscreen, the grille and the white corners.
+    both("panel", CAB.panel(panel, 0.003))
+    both("dark", CAB.panel(grille, -0.05))
+    both("trim", CAB.edge(grille, 0.05), CAB.panel(grille.difference(within(grille, 0.022)), 0.002))
+    both("panel", CAB.panel(mesh_grille(grille.intersection(shapely.box(0, 0.94, u, 1.170))), -0.004))
+    both("gloss", CAB.panel(grille.intersection(shapely.box(0, 1.168, u, 1.232)), 0.003))
+    joint(CAB, within(grille, -0.008), 0.014)
+    both("white", CAB.panel(corner, 0.030), CAB.edge(corner, 0.030, 0.030))
+    both("trim", block((0.02, 0.16, 0.05), CAB.place(u - 1.22, 1.17, 0.034), 0.008))
+    # The bumper: white round the lamps and under the plate, black between and below.
+    bumper, middle, chin = nose(plan.BUMPER, 0.012).difference(lamp), nose(plan.MIDDLE, 0.0), nose(plan.CHIN, 0.0)
+    both("white", CAB.panel(bumper, 0.055), CAB.edge(bumper, 0.06, 0.055))
+    hole = nose([(0.31, 0.545), (-0.1, 0.545), (-0.1, 0.74), (0.34, 0.74)], 0.015)
+    both("trim", CAB.panel(middle.difference(hole), 0.02), CAB.edge(hole, 0.06, 0.02), CAB.panel(mesh_grille(hole), 0.004))
+    both("dark", CAB.panel(hole, -0.04))
+    both("trim", CAB.panel(chin, 0.045), CAB.edge(chin, 0.05, 0.045))
+    add("dark", block((2.0, 0.75, 0.10), (0, 0.85, 3.86), 0.02))
+    add("trim", block((1.42, 0.05, 0.16), (0, 0.855, 3.99), 0.018), block((1.30, 0.03, 0.10), (0, 0.765, 3.99), 0.01))
+    both("panel", block((0.24, 0.17, 0.05), (0.47, 0.645, 4.015), 0.015))
+    both("red", block((0.10, 0.006, 0.03), (0.47, 0.882, 4.02), 0.002))
+    # Lamps: slanted, with a large beam and a small one, a line of daytime light and a turn signal.
+    both("rim", CAB.panel(lamp, -0.02), CAB.edge(lamp, 0.075, 0.055))
+    for t, y, radius, name in ((0.955, 0.690, 0.080, "beam"), (0.862, 0.560, 0.055, "projector")):
+        at, n = CAB.place(u - t, y, 0.0), CAB.normal(u - t, y)
+        both("chrome", _dish(at, n, radius))
+        both(name, _dish(at + n * 0.014, n, radius * 0.72))
+    line = nose([(1.060, 0.780), (0.86, 0.770), (0.865, 0.755), (1.045, 0.763), (0.957, 0.522), (0.972, 0.524)])
+    both("drl", CAB.panel(line, 0.02))
+    both("amber", CAB.panel(nose([(0.955, 0.530), (0.925, 0.525), (0.950, 0.595), (0.98, 0.60)]), 0.01))
+    both("lens", CAB.panel(lamp, 0.052))
+    at, n = CAB.place(u - 1.03, 0.415, 0.046), CAB.normal(u - 1.03, 0.415)
+    both("trim", _dish(at + n * 0.002, n, 0.062))
+    both("chrome", _dish(at + n * 0.006, n, 0.046))
+    both("lens", _dish(at + n * 0.010, n, 0.040))
+    # The dark mudguard, and the two steps ahead of it.
+    guard = outline(np.array(side(plan.MUDGUARD).exterior.coords)[:-1], 0.03).difference(arch)
+    both("panel", CAB.panel(guard, 0.055), CAB.edge(guard, 0.075, 0.055))
+    steps = shapely.box(float(CAB.at_side(3.18)), 0.30, u - 1.36, 0.925).difference(arch.buffer(0.01))
+    both("trim", CAB.panel(steps, 0.0))
+    for y, out in ((0.86, 0.030), (0.62, 0.045), (0.34, 0.06)):
+        both("panel", block((0.12, 0.06, 0.40), (1.19 + out - 0.06, y, 3.47), 0.018))
+        for k in range(5):
+            both("trim", block((0.09, 0.006, 0.05), (1.19 + out - 0.055, y + 0.031, 3.33 + k * 0.07), 0.002))
+    both("amber", block((0.03, 0.06, 0.045), (1.225, 0.86, 1.98), 0.01))
+    # Under the crew's doors: open steps of metal, then the tank on the right and the battery on the left.
+    both("dark", block((0.10, 0.60, 1.40), (0.88, 0.62, 1.34), 0.01))
+    for y in (0.90, 0.66, 0.38):
+        both("tread", block((0.26, 0.035, 0.60), (1.05, y, 1.72), 0.006))
+    for s in (1.41, 2.02):
+        both("steel", block((0.26, 0.56, 0.02), (1.05, 0.63, s), 0.004))
+    add("steel", block((0.32, 0.56, 0.68), (1.04, 0.62, 1.02), 0.05))
+    for y in (0.79, 0.46):
+        for k in range(6):
+            add("trim", block((0.006, 0.035, 0.018), (1.200, y, 0.80 + k * 0.088), 0.002))
+    add("trim", block((0.32, 0.58, 0.42), (-1.04, 0.62, 1.16), 0.02), block((0.30, 0.55, 0.24), (-1.02, 0.60, 0.80), 0.05))
+    add("adblue", lathe([(0.0, 0.03), (0.045, 0.028), (0.05, 0.0)], 20).turned([[-1, 0, 0], [0, 1, 0], [0, 0, 1]]).reversed().moved([-1.17, 0.78, 0.80]))
+    # Mirrors, two on each arm, and a small one that looks down the front.
+    for y, tall, wide in ((2.42, 0.25, 0.20), (2.06, 0.40, 0.21)):
+        both("trim", block((wide, tall, 0.12), (1.345, y, 3.70), 0.045))
+        both("mirror", block((wide - 0.045, tall - 0.06, 0.004), (1.345, y, 3.638), 0.001))
+    both("trim", tube(mesh.smooth_line([[1.10, 2.62, 3.50], [1.25, 2.63, 3.60], [1.345, 2.60, 3.70], [1.345, 2.30, 3.70], [1.345, 1.84, 3.70], [1.28, 1.76, 3.64], [1.15, 1.75, 3.52]], 2), 0.016, sides=8))
+    add("trim", tube([[-0.62, 2.68, 3.80], [-0.60, 2.60, 3.93], [-0.60, 2.54, 3.95]], 0.012, sides=6), block((0.24, 0.13, 0.07), (-0.60, 2.50, 3.95), 0.03))
     # Wipers.
-    for x in (-0.55, 0.35):
-        low, high = CAB.place(CAB.at_front(abs(x)), 1.43, 0.02) * [np.sign(x), 1, 1], CAB.place(CAB.at_front(abs(x + 0.42)), 1.92, 0.0) * [np.sign(x + 0.42), 1, 1]
-        add("trim", tube([low, high], 0.009, (0, 0, 1), sides=6))
-    # The visor over the windscreen.
-    visor = shapely.box(u - 1.0, 2.425, u, 2.47)
-    both("trim", CAB.panel(visor, 0.07), CAB.edge(visor, 0.07, 0.07))
+    for x in (-0.62, 0.18):
+        far = x + 0.56
+        spot = lambda x, y, lift: CAB.place(CAB.at_front(abs(x)), y, lift) * [np.sign(x), 1, 1]
+        add("trim", tube([spot(x, 1.76, 0.02), spot(x + 0.03, 1.80, 0.035), spot(far, 1.86, 0.018)], 0.010, (0, 0, 1), sides=6), tube([spot(x + 0.10, 1.835, 0.012), spot(far + 0.10, 1.90, 0.008)], 0.007, (0, 0, 1), sides=6))
+    # The visor over the windscreen, which droops round the corners.
+    t = np.linspace(0, 1.36, 28)
+    fade = 1 - plan.ease(0.92, 1.36, t)
+    rows = []
+    for y, out in ((2.862, -0.16), (2.858, -0.02), (2.825, 0.09), (2.755, 0.180), (2.675, 0.235), (2.650, 0.232), (2.655, 0.16), (2.672, 0.07), (2.675, 0.0)):
+        rows.append(CAB.place(u - t, np.full(len(t), y) - 0.05 * (1 - fade), out * (0.20 + 0.80 * fade)))
+        rows[-1][0, 0] = 0
+    visor = sheet_of(rows)
+    top = visor.n[len(t) * 2 + 3]
+    both("gloss", visor if top[1] > 0 else visor.reversed())
+
+
+def rod(a, b, radius, sides=8, up=(0, 1, 0)):
+    """A tube with rings near its ends too: they are hidden in what holds it, and would darken all of it."""
+    a, b = np.array(a, float), np.array(b, float)
+    near = min(0.09 / np.linalg.norm(b - a), 0.3)
+    return tube([a + (b - a) * t for t in (0, near, 0.5, 1 - near, 1)], radius, up, sides=sides)
 
 
 def _dish(at, out, radius):
@@ -140,14 +230,15 @@ def _dish(at, out, radius):
     a /= np.linalg.norm(a)
     m = np.stack([out, np.cross(out, a), a], 1)
     p = Patch(p.v @ m.T + at, p.f, p.n @ m.T)
-    return p if (np.cross(p.v[p.f[0, 1]] - p.v[p.f[0, 0]], p.v[p.f[0, 2]] - p.v[p.f[0, 0]]) @ out) >= 0 and p.n[0] @ out > 0 else Patch(p.v, p.f[:, ::-1], mesh.flat_normals(p.v, p.f[:, ::-1]))
+    return Patch(p.v, p.f if np.linalg.det(m) > 0 else p.f[:, ::-1], p.n)
 
 
 def inside():
     """What can be seen through the windows."""
-    add("inside", block((2.20, 0.05, 2.9), (0, 0.98, 2.25), 0.01), block((2.24, 1.50, 0.05), (0, 1.75, 0.86), 0.01))
+    add("inside", block((2.20, 0.05, 2.9), (0, 0.95, 2.20), 0.01), block((2.20, 1.62, 0.05), (0, 1.80, 0.72), 0.01))
     add("inside", block((2.20, 0.42, 0.42), (0, 1.22, 3.40), 0.08), block((0.46, 0.18, 0.26), (0.52, 1.48, 3.28), 0.05), block((0.5, 0.36, 0.7), (0, 1.15, 2.75), 0.05))
     add("screen", block((0.26, 0.17, 0.012), (0.08, 1.47, 3.19), 0.005, tilt=0.2), block((0.28, 0.09, 0.008), (0.52, 1.52, 3.142), 0.004, tilt=0.15))
+    both("hivis", tube([[1.04, 1.86, 2.02], [1.02, 2.12, 2.00], [1.02, 2.34, 1.90]], 0.016, (1, 0, 0), sides=8), tube([[1.04, 1.86, 3.34], [1.02, 2.20, 3.30]], 0.016, (1, 0, 0), sides=8))  # rails to climb in by
     for x in (-0.60, 0.52):
         add("cloth", block((0.52, 0.16, 0.50), (x, 1.24, 2.62), 0.06), block((0.48, 0.72, 0.14), (x, 1.62, 2.34), 0.06, tilt=-0.16), block((0.27, 0.19, 0.10), (x, 2.05, 2.27), 0.045))
     for x in (-0.75, -0.25, 0.25, 0.75):
@@ -186,139 +277,155 @@ def thinned(p, share):
 
 
 # --- The body --------------------------------------------------------------------------------------
-def shutter(area, marked=True):
-    """Slats, each a little rounded. Those that carry the squares are `body`, which has the picture."""
+def shutter(area):
+    """Slats, each a little rounded, and the yellow bar at the bottom that opens them."""
     left, low, right, high = area.bounds
-    tall = 0.046
-    count = int(round((high - low) / tall))
+    count = int(round((high - low) / 0.040))
     us = np.linspace(left, right, max(2, int((right - left) / 0.28) + 2))
-    rows = {"body": [], "shutter": []}
     for i in range(count):
         a, b = low + (high - low) * i / count, low + (high - low) * (i + 1) / count
-        v, f, flat = [], [], []
-        for y, d in ((a + 0.001, -0.036), (a + 0.006, -0.027), ((a + b) / 2, -0.024), (b - 0.006, -0.027), (b - 0.001, -0.036)):
-            v.append(BODY.place(us, np.full(len(us), y)) + BODY.normal(us, np.full(len(us), y)) * d)
-            flat.append(np.c_[us, np.full(len(us), y)])
-        m = len(us)
-        for j in range(4):
-            for k in range(m - 1):
-                p, q, r, s = j * m + k, j * m + k + 1, (j + 1) * m + k, (j + 1) * m + k + 1
-                f += [(p, q, r), (q, s, r)]
-        p = Patch(np.concatenate(v), f)
-        if (p.n * BODY.normal(np.full(len(p.v), (left + right) / 2), p.v[:, 1])).sum() < 0:
-            p = Patch(p.v, p.f[:, ::-1])
-        middle = (a + b) / 2
-        on = marked and plan.MARKED[0] < middle < plan.MARKED[1]
-        if on:
-            p.uv = markings.body_place(np.concatenate(flat))
-        rows["body" if on else "shutter"].append(p)
-    for name, some in rows.items():
-        if some:
-            both(name, join(some))
+        rows = [BODY.place(us, np.full(len(us), y)) + BODY.normal(us, np.full(len(us), y)) * d for y, d in ((a + 0.0005, -0.031), (a + 0.004, -0.0272), ((a + b) / 2, -0.026), (b - 0.004, -0.0272), (b - 0.0005, -0.031))]
+        p = sheet_of(rows)
+        both("shutter", p if (p.n * BODY.normal(np.full(len(p.v), (left + right) / 2), p.v[:, 1])).sum() > 0 else p.reversed())
+    both("dark", BODY.panel(area, -0.040))
     both("steel", BODY.edge(area, 0.04))
+    line = lambda u, y, lift: BODY.place(u, y, lift)
+    both("hivis", rod(line(left + 0.05, low + 0.075, 0.004), line(right - 0.05, low + 0.075, 0.004), 0.014))
+    both("trim", BODY.panel(shapely.box(left, low, right, low + 0.045), -0.012))
+    for k in (0.12, 0.5, 0.88):
+        both("trim", block((0.05, 0.06, 0.045), line(left + (right - left) * k, low + 0.075, -0.004), 0.012))
 
 
 def body():
     side = BODY.side
-    end = BODY.end
-    whole = shapely.box(0, BODY.low, end, BODY.high)
-    arch = shapely.Point(float(BODY.at_side(AXLES[1])), WHEEL).buffer(plan.ARCH + 0.02, quad_segs=24)
+    # The lower edge rises behind the wheels.
+    whole = shapely.box(0, BODY.low, BODY.end, BODY.high).difference(shapely.union_all([side([*plan.SKIRT, (0.55, 0), (-HALF, 0)]), shapely.box(-1, 0, float(BODY.at_side(-HALF + 0.05)) + 0.01, plan.SKIRT[0][1])]))
+    house = outline(np.array(side(plan.WHEEL_HOUSE).exterior.coords)[:-1], 0.05)
     lockers = [side([(a, low), (b, low), (b, high), (a, high)]) for a, b, low, high in LOCKERS]
-    pump = shapely.box(0, PUMP[1], PUMP[0], PUMP[2])
-    painted(BODY, whole.difference(shapely.union_all([arch, pump, *lockers])), markings.body_place)
-    both("plain", BODY.lid(BODY.high, wall=0.04))
+    half, floor, long = plan.SLOT
+    slot = shapely.box(0, floor, half, 4)
+    painted(BODY, whole.difference(shapely.union_all([house, slot, *lockers])), markings.body_place)
+    both("plain", BODY.lid(BODY.high, wall=0.04, without=shapely.box(-1, -HALF - 1, half, -HALF + long)))
     for area in lockers:
         shutter(area)
-        left, low, right, _ = area.bounds
-        both("steel", BODY.panel(area.buffer(0.022, join_style="mitre").difference(area), 0.004))
-        both("trim", BODY.panel(shapely.box((left + right) / 2 - 0.09, low + 0.03, (left + right) / 2 + 0.09, low + 0.055), -0.012))
-    shutter(pump, marked=False)
-    both("steel", BODY.panel(pump.buffer(0.022, join_style="mitre").difference(pump).intersection(whole), 0.004))
-    # Mudguard lips.
-    t = np.linspace(-0.18, np.pi + 0.18, 30)
-    for sheet, z in ((CAB, AXLES[0]), (BODY, AXLES[1])):
-        line = np.array([sheet.place(sheet.at_side(z + np.cos(a) * plan.ARCH), max(WHEEL + np.sin(a) * plan.ARCH, 0.40), 0.0) for a in t])
-        both("trim", tube(line, 0.022, (1, 0, 0), sides=8, flat=1.4))
-        hood = np.array([[0.62, WHEEL + np.sin(a) * plan.ARCH, z + np.cos(a) * plan.ARCH] for a in t])
-        v = np.concatenate([line - [0.01, 0, 0], hood])
-        n = len(t)
-        f = [q for i in range(n - 1) for q in ((i, i + 1, n + i), (i + 1, n + i + 1, n + i))]
-        p = Patch(v, f)
-        middle = np.array([0.9, WHEEL, z])
-        both("dark", p if ((middle - p.v) * p.n).sum() > 0 else p.reversed())
-    # Tail lamps: red, amber and red again in a black case on each side, with a lamp that flashes blue over them.
-    for y, name, tall in ((0.78, "tail", 0.10), (0.90, "brake", 0.10), (1.02, "amber", 0.08)):
-        both(name, block((0.12, tall, 0.03), (1.10, y, -HALF - 0.022), 0.012))
-    both("trim", block((0.16, 0.37, 0.03), (1.10, 0.895, -HALF - 0.008), 0.012))
+        both("trim", BODY.panel(area.buffer(0.012, join_style="mitre").difference(area), 0.003))
+    # Mudguards of plain metal inside the wheel houses.
+    for sheet, area, z in ((CAB, None, AXLES[0]), (BODY, house, AXLES[1])):
+        if area is None:
+            t = np.linspace(-0.18, np.pi + 0.18, 30)
+            line = np.array([sheet.place(sheet.at_side(z + np.cos(a) * plan.ARCH), max(WHEEL + np.sin(a) * plan.ARCH, 0.40)) for a in t])
+        else:
+            line = np.array([sheet.place(sheet.at_side(s), max(y, 0.41)) for s, y in plan.WHEEL_HOUSE])
+        hood = line * [0, 1, 1] + [0.62, 0, 0]
+        p = sheet_of([line - [0.005, 0, 0], hood])
+        both("dark", p if ((np.array([0.9, WHEEL, z]) - p.v) * p.n).sum() > 0 else p.reversed())
+        both("dark", block((0.02, 0.75, 1.2), (0.64, 0.72, z), 0.005))
+    # The long opening that the big ladder comes down through.
+    for x in (-half, half):
+        wall = shapely.Polygon([(-HALF + 0.004, floor), (-HALF + 0.004, BODY.high + 0.035), (-HALF + long, BODY.high + 0.035), (-HALF + long, BODY.high + 0.01)])
+        add("steel", prism(wall, 0.012, [[0, 0, 1], [0, 1, 0], [1, 0, 0]], (x, 0, 0)))
+    a, b = np.array([floor, -HALF + 0.004]), np.array([BODY.high + 0.02, -HALF + long])
+    ramp = Patch([(-half, *a), (half, *a), (half, *b), (-half, *b)], [(0, 1, 2), (0, 2, 3)])
+    add("steel", ramp if ramp.n[0, 1] > 0 else ramp.reversed())
+    # The back: two doors to the pump in pale frames, lamps, and yellow rails to climb by.
+    back = -HALF
+    wide, low, high = plan.REAR_DOORS
+    door = shapely.box(0.014, low, wide, high)
+    both("steel", BODY.panel(door.difference(door.buffer(-0.026, join_style="mitre")), 0.006))
+    both("seam", BODY.panel(shapely.box(0, low, 0.014, high), 0.002), BODY.panel(shapely.box(0, low - 0.014, wide + 0.014, high + 0.014).difference(shapely.box(0, low, wide, high)), 0.002))
+    for y in (low + 0.16, high - 0.20):
+        both("steel", block((0.17, 0.065, 0.02), (wide + 0.02, y, back - 0.012), 0.006))
+    add("steel", block((0.10, 0.12, 0.02), (0.13, 1.28, back - 0.012), 0.02))
+    add("trim", block((0.05, 0.05, 0.02), (0.13, 1.28, back - 0.022), 0.012))
+    for y in (1.10, 1.98, 2.52):
+        both("steel", block((0.18, 0.04, 0.10), (0.93, y, back - 0.045), 0.006))
+    both("hivis", rod([0.93, 1.06, back - 0.085], [0.93, 2.66, back - 0.085], 0.022, 10, (0, 0, 1)))
+    both("steel", block((0.155, 0.42, 0.03), (1.125, 0.835, back - 0.010), 0.015))
+    for y, name, tall in ((0.955, "tail", 0.13), (0.830, "brake", 0.10), (0.705, "amber", 0.12)):
+        both(name, block((0.105, tall, 0.03), (1.125, y, back - 0.022), 0.010))
     bar = parts._bar(both)
-    bar("strobe", (1.08, 2.62, -HALF), (0, 0, -1), (0.20, 0.07), lens=6)
-    bar("red", (1.06, 1.30, -HALF), (0, 0, -1), (0.12, 0.05), lens=4)
-    for s in (0.50, -3.72):  # along the top edge, either side of the words
-        bar("strobe", BODY.place(BODY.at_side(s), 2.615), (1, 0, 0), (0.19, 0.055), along=(0, 0, 1), lens=6)
-    for s in (-3.6, -2.7, -0.7, 0.0, 0.5):
-        both("amber", block((0.012, 0.03, 0.09), (1.245, 0.575, s), 0.004))
-    for x, name in ((0.60, "strobe"), (0.34, "head")):
-        at = CAB.place(CAB.at_front(x), 1.08, 0.004)
-        bar(name, at, (0, 0, 1), (0.17, 0.055), lens=6)
-    bar("strobe", CAB.place(CAB.at_side(3.40), 0.90), (1, 0, 0), (0.14, 0.04), along=(0, 0, 1), lens=5)
-    # A step and a towing eye at the back, and what is underneath.
-    add("tread", block((2.3, 0.05, 0.26), (0, 0.50, -HALF - 0.05), 0.01))
-    add("dark", block((0.95, 0.30, 7.2), (0, 0.62, -0.05), 0.03), block((2.2, 0.25, 1.2), (0, 0.75, -0.1), 0.03), block((2.36, 1.9, 0.20), (0, 1.85, 0.72), 0.01))
+    # Blue lamps low down over the plate and high up in the corners, with red ones beside them.
+    bar("strobe", (0.885, 1.005, back), (0, 0, -1), (0.15, 0.045), lens=5)
+    for y, name in ((2.36, "strobe"), (2.29, "red")):
+        bar(name, (1.12, y, back), (0, 0, -1), (0.12, 0.035), lens=4)
+    both("trim", block((0.24, 0.055, 0.07), (0.92, 2.60, back - 0.02), 0.012))
+    both("clear", block((0.21, 0.012, 0.05), (0.92, 2.570, back - 0.025), 0.003))
+    for s in (-0.34, -3.42):  # in the yellow band, either side of the words
+        at = BODY.place(BODY.at_side(s), 2.468)
+        both("trim", block((0.05, 0.085, 0.34), at + [0.006, 0, 0], 0.02))
+        bar("strobe", at + [0.030, -0.004, 0], (1, 0, 0), (0.27, 0.042), along=(0, 0, 1), lens=8)
+    for s, y in ((0.505, 1.38), (-1.11, 1.38), (-2.68, 1.10)):
+        both("amber", block((0.012, 0.09, 0.03), (1.255, y, s), 0.004))
+    # On the front: in the grille, beside it and on the white corners.
+    bar("strobe", CAB.place(CAB.at_front(0.54), 1.075, 0.004), (0, 0, 1), (0.13, 0.045), lens=5)
+    bar("strobe", CAB.place(CAB.at_front(0.785), 0.985, 0.0), (0, 0, 1), (0.13, 0.045), lens=5)
+    at, n = CAB.place(CAB.end - 1.22, 1.17, 0.040), CAB.normal(CAB.end - 1.22, 1.17)
+    bar("strobe", at, n, (0.12, 0.026), along=(0, 1, 0), lens=5)
+    # What is underneath.
+    add("dark", block((0.95, 0.30, 7.2), (0, 0.62, -0.10), 0.03), block((2.2, 0.25, 1.2), (0, 0.75, -0.1), 0.03), block((2.30, 1.5, 0.10), (0, 1.55, 0.60), 0.01), block((2.2, 0.06, 2.2), (0, 0.86, 1.5), 0.01), block((2.3, 0.04, 1.6), (0, 0.62, -3.15), 0.01))
+    add("trim", block((1.9, 0.10, 0.08), (0, 0.49, -3.86), 0.02))
     for z in AXLES:
         add("dark", tube([[-0.9, WHEEL, z], [0.9, WHEEL, z]], 0.09, sides=12), ball((0.42, 0.38, 0.42), (0, WHEEL, z)))
-    both("trim", block((0.42, 0.40, 0.95), (0.95, 0.62, 0.02), 0.05))
-    both("trim", block((0.05, 0.55, 0.36), (1.02, 0.50, -2.42), 0.01))  # mud flaps
+    both("trim", block((0.42, 0.03, 0.05), (1.0, 0.50, -2.42), 0.01), block((0.42, 0.40, 0.02), (1.0, 0.32, -2.42), 0.005))  # mud flaps
 
 
 def roof():
-    """Ladders on a gantry, lockers and a rail along each side."""
+    """The big ladder on its slope, two small ones on a frame, and the mast that lights the scene."""
     top = BODY.high + 0.04
-    add("tread", skin.flat(shapely.box(-1.12, -3.75, 1.12, 0.55), top + 0.004))
-    both("steel", tube([[1.13, top + 0.10, 0.5], [1.13, top + 0.10, -3.7]], 0.02, sides=8))
-    for s in np.arange(-3.6, 0.6, 0.82):
-        both("steel", tube([[1.13, top, s], [1.13, top + 0.10, s]], 0.014, (0, 0, 1), sides=6))
-    ladder(0.50, top + 0.26, -3.98, 1.65, 0.62, 3)
-    ladder(-0.58, top + 0.20, -3.90, 0.20, 0.46, 2)
-    for s in (-3.3, 0.2):
-        add("steel", block((2.1, 0.06, 0.08), (0, top + 0.16, s), 0.01))
-        add("steel", block((0.06, 0.16, 0.08), (0.14, top + 0.08, s), 0.01), block((0.06, 0.16, 0.08), (-0.9, top + 0.08, s), 0.01), block((0.06, 0.16, 0.08), (0.9, top + 0.08, s), 0.01))
-    add("shutter", block((0.40, 0.24, 1.9), (-0.10, top + 0.12, -1.5), 0.02))
-    # The beam that brings the big ladder down at the back.
-    for x in (0.14, 0.86):
-        add("steel", tube([[x, top + 0.1, -3.45], [x, top + 0.02, -3.97], [x, top - 0.10, -4.00]], 0.022, sides=8))
+    half, _, long = plan.SLOT
+    add("tread", skin.flat(shapely.box(-1.12, -3.92, 1.12, 0.50).difference(shapely.box(-half, -9, half, -HALF + long)), top + 0.004))
+    foot, head = plan.REST
+    ladder(0.0, foot, head, 0.76, 3)
+    for x in (-0.42, 0.42):  # wheels at its foot, and the bar between its props
+        add("trim", creased(lathe([(0.0, 0.03), (0.085, 0.03), (0.11, 0.018), (0.11, -0.018), (0.085, -0.03), (0.0, -0.03)], 24), 30).moved([x * 1.38, foot[1] + 0.05, foot[0] - 0.10]))
+    add("hivis", rod([-0.66, foot[1] + 0.05, foot[0] - 0.12], [0.86, foot[1] + 0.05, foot[0] - 0.12], 0.032, 10))
+    add("trim", ball((0.09, 0.10, 0.10), (0.88, foot[1] + 0.05, foot[0] - 0.12)), ball((0.08, 0.09, 0.09), (-0.67, foot[1] + 0.05, foot[0] - 0.12)))
+    add("amber", block((0.12, 0.05, 0.16), (0.0, head[1] + 0.10, head[0] - 0.25), 0.015))
+    # The frame.
+    for s in (-3.55, -1.45):
+        add("steel", rod([-1.08, top + 0.20, s], [1.08, top + 0.20, s], 0.024))
+        both("steel", block((0.05, 0.22, 0.08), (1.04, top + 0.10, s), 0.008))
+        both("trim", block((0.08, 0.07, 0.10), (0.92, top + 0.24, s), 0.01))
+    ladder(0.74, (-3.98, top + 0.30), (-0.95, top + 0.30), 0.44, 3)
+    ladder(-0.80, (-3.92, top + 0.28), (-1.65, top + 0.28), 0.36, 2)
+    add("hivis", rod([1.02, top + 0.31, -3.95], [1.02, top + 0.31, -1.25], 0.020))
+    add("steel", tube(mesh.smooth_line([[-1.0, top + 0.26, -1.55], [-1.0, top + 0.52, -1.62], [-1.0, top + 0.54, -1.95], [-1.0, top + 0.34, -2.1]], 2), 0.016, (1, 0, 0), sides=8))
+    # The mast, folded down behind the cab on the left.
+    add("white", tube([[-0.92, top + 0.24, 0.48], [-0.92, top + 0.24, -0.20]], 0.065, sides=16), block((0.26, 0.24, 0.30), (-0.92, top + 0.22, -0.34), 0.05), block((0.40, 0.16, 0.95), (-0.90, top + 0.08, 0.0), 0.02))
+    add("red", lathe([(0.0, 0.05), (0.07, 0.04), (0.095, 0.0)], 24).turned([[0, 0, -1], [0, 1, 0], [1, 0, 0]]).moved([-0.92, top + 0.22, -0.49]))
 
 
-def ladder(x, y, back, front, wide, sections):
+def ladder(x, foot, head, wide, sections):
+    """Sections that lie in one another, from the place of its foot to that of its head, both (s, y)."""
+    slope = (head[1] - foot[1]) / (head[0] - foot[0])
+    kit = []
     for k in range(sections):
         w = wide / 2 - 0.045 * k
-        h = y + 0.075 * k
-        ends = back + 0.10 * k, front - 0.12 * k
+        h = 0.072 * k
+        ends = foot[0] + 0.10 * k, head[0] - 0.14 * k
         for sign in (-1, 1):
-            add("wood", block((0.030, 0.068, ends[1] - ends[0]), (x + sign * w, h, (ends[0] + ends[1]) / 2), 0.008))
+            rail = block((0.030, 0.066, ends[1] - ends[0]), (x + sign * w, h, (ends[0] + ends[1]) / 2), 0.008)
+            kit.append(rail)
         for s in np.arange(ends[0] + 0.2, ends[1] - 0.1, 0.30):
-            add("wood", tube([[x - w, h, s], [x + w, h, s]], 0.013, sides=6))
+            kit.append(rod([x - w, h, s], [x + w, h, s], 0.014, 6))
+    for p in kit:
+        add("wood", Patch(p.v + np.c_[0 * p.v[:, 0], foot[1] + (p.v[:, 2] - foot[0]) * slope, 0 * p.v[:, 0]], p.f, p.n))
 
 
 # --- Lamps, letters and wheels ---------------------------------------------------------------------
 def light_bar():
-    """The police car's bar, made larger, on the cab, and one lamp at each corner of the back."""
+    """The police car's bar, made larger, behind the visor. Its middle is black."""
     kit = {}
+    at = np.array([0, CAB.high + 0.235, 3.36])
     parts.light_bar(lambda name, *p: kit.setdefault(name, []).extend(p))
     for name, some in kit.items():
         for p in some:
             if name == "trim" and p.v[:, 1].max() < 1.708:
                 continue  # its feet are for roof rails
-            q = Patch((p.v - [0, 1.742, -0.335]) * [1.60, 1.9, 1.35], p.f, p.n)
-            add(name, q.moved([0, CAB.high + 0.17, 3.05]))
-    add("trim", block((1.5, 0.05, 0.22), (0, CAB.high + 0.085, 3.05), 0.01))
-    for side, lamp in ((-1, "lamp_left"), (1, "lamp_right")):
-        at = np.array([side * 1.02, BODY.high + 0.13, -3.72])
-        dome = lathe([(0.0, 0.17), (0.05, 0.165), (0.085, 0.13), (0.092, 0.0)], 28).turned([[0, 0, 1], [1, 0, 0], [0, 1, 0]]).moved(at - [0, 0.06, 0])
-        add("clear", dome)
-        add("trim", block((0.21, 0.05, 0.21), at - [0, 0.075, 0], 0.02))
-        for k in range(8):
-            a = k * np.pi / 4
-            add(lamp, ball((0.03, 0.09, 0.03), at + [np.cos(a) * 0.045, 0.02, np.sin(a) * 0.045], detail=(8, 8)))
+            q = Patch((p.v - [0, 1.742, -0.335]) * [1.58, 1.55, 1.12], p.f, p.n)
+            add(name, q.moved(at))
+    add("trim", block((0.36, 0.080, 0.325), at, 0.012), block((1.5, 0.03, 0.20), at - [0, 0.065, 0], 0.01))
+    both("trim", block((0.06, 0.13, 0.16), at + [0.76, -0.11, 0], 0.01))
 
 
 def letters():
@@ -349,15 +456,30 @@ def letters():
         return spot
 
     for side in (RIGHT, LEFT):
-        lay("service", on_side(BODY, -1.60, 2.612, side))
-        lay("door", on_side(CAB, 1.52, 1.10, side), 0.003)
-    lay("fire", on_front(2.590))
-    flat = lambda y, s, end: lambda a, up: (np.c_[a * -end, y + up, np.full(len(a), s)], np.tile([0.0, 0, end], (len(a), 1)))
-    lay("back", flat(2.62, -HALF - 0.001, -1))
-    lay("sign", flat(0.86, -HALF - 0.001, -1))
-    for name, y, s, end in (("plate_front", 0.60, 3.862, 1), ("plate_rear", 0.62, -HALF - 0.022, -1)):
-        add("trim", block((0.54, 0.13, 0.02), (0, y, s - 0.012 * end), 0.006))
-        lay(name, flat(y, s, end))
+        lay("service", on_side(BODY, -1.86, 2.465, side))
+        lay("door", on_side(CAB, 3.12 if side < 0 else 3.16, 1.27, side), 0.003)
+        lay("station", on_side(CAB, 0.86, 1.70, side), 0.003)
+        lay("web", on_side(CAB, 1.72, 1.32, side), 0.003)
+
+    def across(middle, y, lift=0.0):
+        """On one half of the front, left or right of the middle as it is read."""
+        def spot(a, up):
+            x = -(middle + a)  # who reads it looks the other way
+            u, turn = CAB.at_front(np.abs(x)), np.where(x < 0, -1.0, 1.0)[:, None] * [1, 0, 0] + [0, 1, 1]
+            return CAB.place(u, y + up) * turn + [0, 0, lift], CAB.normal(u, y + up) * turn
+        return spot
+
+    lay("badge", across(0, 1.560), 0.007)
+    lay("fire", across(-0.70, 1.585), 0.006)
+    lay("fire_back", across(0.70, 1.585), 0.006)
+    lay("maker", across(-0.47, 1.200), 0.005)
+    lay("builder", across(0.46, 1.200), 0.005)
+    flat = lambda x, y, s, end: lambda a, up: (np.c_[(x + a) * -end, y + up, np.full(len(a), s)], np.tile([0.0, 0, end], (len(a), 1)))
+    add("trim", block((0.36, 0.07, 0.008), (-0.83, 0.72, -HALF - 0.003), 0.003))
+    lay("tag", flat(-0.83, 0.72, -HALF - 0.0065, -1))
+    for name, x, y, s, end, size in (("plate_front", 0, 0.392, 4.066, 1, (0.54, 0.13)), ("plate_rear", 0.885, 0.85, -HALF - 0.012, -1, (0.30, 0.22))):
+        add("trim", block((*size, 0.014), (x * -end, y, s - 0.009 * end), 0.004))
+        lay(name, flat(x, y, s, end))
 
 
 def wheel(back):
@@ -376,13 +498,16 @@ def wheel(back):
         put("rim", creased(lathe([(0.300, w - 0.030), (0.302, w - 0.014), (0.290, w - 0.010), (0.282, w - 0.020), (0.268, 0.02), (0.262, -0.05)], 48, x), 30))
         put("pocket", lathe([(0.262, -0.05), (0.262, -0.12)], 32, x))
     if back:
-        face = [(0.0, 0.055), (0.085, 0.055), (0.105, 0.045), (0.112, -0.035), (0.150, -0.040), (0.195, -0.040), (0.225, -0.050), (0.262, -0.055)]
-        nuts, at = 0.170, -0.040
+        face = [(0.110, -0.040), (0.150, -0.042), (0.195, -0.042), (0.225, -0.050), (0.262, -0.055)]
+        hub = [(0.0, 0.075), (0.070, 0.073), (0.088, 0.060), (0.095, 0.020), (0.118, 0.012), (0.122, -0.040)]
+        nuts, at = 0.170, -0.042
     else:
-        face = [(0.0, 0.135), (0.060, 0.133), (0.085, 0.118), (0.095, 0.085), (0.150, 0.080), (0.195, 0.078), (0.225, 0.060), (0.262, 0.015)]
-        nuts, at = 0.170, 0.079
-    disc = creased(lathe(face, 48), 25)
-    put("rim", disc if (disc.n[:, 0].sum() > 0) else disc.reversed())
+        face = [(0.095, 0.085), (0.105, 0.098), (0.190, 0.098), (0.205, 0.092), (0.222, 0.060), (0.262, 0.015)]
+        hub = [(0.0, 0.135), (0.060, 0.133), (0.078, 0.120), (0.084, 0.085), (0.098, 0.080)]
+        nuts, at = 0.160, 0.098
+    for name, line in (("rim", face), ("hub", hub)):
+        disc = creased(lathe(line, 48), 25)
+        put(name, disc if (disc.n[:, 0].sum() > 0) else disc.reversed())
     for i in range(10):
         a = i * 2 * np.pi / 10
         nut = creased(lathe([(0.0, 0.030), (0.012, 0.029), (0.016, 0.022), (0.016, 0.0)], 6), 30)
@@ -390,7 +515,7 @@ def wheel(back):
         hole = lathe([(0.0, 0.0), (0.020, 0.0)], 14)
         hole = hole if hole.n[0, 0] > 0 else hole.reversed()
         b = a + np.pi / 10
-        put("dark", hole.moved([at - (0.012 if back else 0.010), np.cos(b) * 0.228, np.sin(b) * 0.228]).moved([0.006, 0, 0]))
+        put("dark", hole.moved([(-0.048 if back else 0.052), np.cos(b) * 0.230, np.sin(b) * 0.230]))
     return {k: police.tidy(join(v)) for k, v in turning.items()}
 
 

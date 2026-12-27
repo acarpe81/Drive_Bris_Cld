@@ -116,8 +116,8 @@ class Skin:
     def tail(self, points):
         return shapely.Polygon(points)
 
-    def lid(self, y, lift=0.0, wall=0.07):
-        """The roof, with its edge rounded over by `wall` metres. The right half."""
+    def lid(self, y, wall=0.07, without=None):
+        """The roof, with its edge rounded over by `wall` metres and an opening `without` it, in (x, s). The right half."""
         us = self.breaks()[0]
         rows, normals = [], []
         for a in np.linspace(0, np.pi / 2, 5):
@@ -143,6 +143,10 @@ class Skin:
         # The top in squares, so that it can dent.
         ring = rows[-1][:, [0, 2]]
         area = shapely.Polygon(ring).buffer(0)
+        if without:
+            at = side.v[side.f].mean(1)
+            side.f = side.f[~shapely.contains_xy(without.buffer(0.1, join_style="mitre", cap_style="flat").intersection(shapely.box(-1, -9, without.bounds[2], 9)), at[:, 0], at[:, 2])]
+            area = area.difference(without)
         top = flat(area, y + wall)
         return mesh.join([side, top])
 

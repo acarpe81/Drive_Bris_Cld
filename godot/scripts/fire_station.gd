@@ -1,7 +1,8 @@
 class_name FireStation
 extends Node3D
 ## A fire station with bays that a fire engine really drives out of. It stands on the outline that the map has for the
-## real one, with a front, doors and a hall made here.
+## real one, with a front, doors and a hall made here. Temple's looks after photographs: red brick, grey doors, and
+## narrow windows in pairs, with a corner clad in dark grey. Southmead's has the same look, without knowing the real one.
 
 const HIGH := 8.2 # metres to the roof
 const BAY := 4.2 # width of a doorway, and its height
@@ -234,6 +235,11 @@ func _build() -> void:
 		bottom = minf(bottom, Terrain.ground(p) - floor_y - 0.4)
 	var faces := PackedVector3Array() # what is solid, on the flat plan
 	var solid := func(a: Vector2, b: Vector2) -> void: Walls._upright(faces, [a.x, a.y], [b.x, b.y])
+	# The next wall round the corner from the first door is clad in metal, with tall panes.
+	var corner := outline.find(front[0]) - 1
+	while outline[corner].distance_to(outline[corner + 1]) < 4:
+		corner -= 1
+	corner = posmod(corner, outline.size())
 	for i in outline.size():
 		var a := outline[i]
 		var b := outline[(i + 1) % outline.size()]
@@ -242,18 +248,22 @@ func _build() -> void:
 			facing = -facing
 		if a == front[0] and b == front[1]:
 			continue
-		_wall("brick", a, b, bottom, 4.6, facing)
-		_wall("cladding", a, b, 4.6, HIGH, facing)
-		_windows(a, b, facing)
+		var clad := i == corner
+		_wall("seams" if clad else "brick", a, b, bottom, HIGH, facing)
+		_coping(a, b, facing)
+		if clad:
+			_big_panes(a, b, facing)
+		else:
+			_windows(a, b, facing)
 		solid.call(a, b)
 	_build_front(bottom, solid)
 	_build_hall(solid)
 	# The roof, with a low edge round it.
-	for corner in Geometry2D.triangulate_polygon(outline):
+	for point in Geometry2D.triangulate_polygon(outline):
 		var sheet := _sheet("roof")
 		sheet.set_normal(Vector3.UP)
-		sheet.set_uv(outline[corner])
-		sheet.add_vertex(_at(outline[corner], HIGH - 0.35))
+		sheet.set_uv(outline[point])
+		sheet.add_vertex(_at(outline[point], HIGH - 0.35))
 	Walls._solid(self, "Station", Walls.HOUSES, faces)
 	var door_faces := PackedVector3Array()
 	var from := _doorway(ours) - along * BAY / 2
@@ -281,15 +291,37 @@ func _build() -> void:
 		add_child(player[0])
 
 
-func _windows(a: Vector2, b: Vector2, facing: Vector2) -> void:
+## The grey metal edge along the top of a wall.
+func _coping(a: Vector2, b: Vector2, facing: Vector2) -> void:
+	_wall("cladding", a + facing * 0.05, b + facing * 0.05, HIGH - 0.22, HIGH + 0.03, facing)
+	_quad("cladding", _at(a, HIGH - 0.22), _at(b, HIGH - 0.22), _at(b + facing * 0.05, HIGH - 0.22), _at(a + facing * 0.05, HIGH - 0.22), Vector3.DOWN)
+
+
+## A window in a dark frame.
+func _pane(middle: Vector2, way: Vector2, facing: Vector2, half: float, low: float, high: float, lit: bool) -> void:
+	_wall("frame", middle - way * (half + 0.06) + facing * 0.03, middle + way * (half + 0.06) + facing * 0.03, low - 0.06, high + 0.06, facing)
+	_wall("lit" if lit else "glass", middle - way * half + facing * 0.04, middle + way * half + facing * 0.04, low, high, facing)
+
+
+## Narrow upright windows, two by two.
+func _windows(a: Vector2, b: Vector2, facing: Vector2, floors := [1.1, 5.5]) -> void:
 	var long := a.distance_to(b)
 	var way := (b - a) / long
-	var many := int((long - 1.2) / 3.0)
+	var many := int((long - 1.2) / 3.6)
 	for i in many:
-		var middle := a + way * (long / 2 + (i - (many - 1) / 2.0) * 3.0) + facing * 0.03
-		for sill: float in [1.1, 5.3]:
-			_wall("frame", middle - way * 0.95, middle + way * 0.95, sill - 0.08, sill + 1.58, facing)
-			_wall("lit" if (i * 7 + int(sill)) % 3 == 0 else "glass", middle - way * 0.87 + facing * 0.01, middle + way * 0.87 + facing * 0.01, sill, sill + 1.5, facing)
+		var middle := a + way * (long / 2 + (i - (many - 1) / 2.0) * 3.6)
+		for sill: float in floors:
+			for side: float in [-0.62, 0.62]:
+				_pane(middle + way * side, way, facing, 0.31, sill, sill + 1.75, (i * 7 + int(sill)) % 3 == 0)
+
+
+func _big_panes(a: Vector2, b: Vector2, facing: Vector2) -> void:
+	var long := a.distance_to(b)
+	var way := (b - a) / long
+	var many := int((long - 1.6) / 1.5)
+	for i in many:
+		for row: Array in [[0.5, 2.9], [4.0, 5.5], [5.65, 7.3]]:
+			_pane(a + way * (long / 2 + (i - (many - 1) / 2.0) * 1.5), way, facing, 0.66, row[0], row[1], (i + int(row[0])) % 4 == 1)
 
 
 func _build_front(bottom: float, solid: Callable) -> void:
@@ -314,16 +346,9 @@ func _build_front(bottom: float, solid: Callable) -> void:
 		_quad("white", _at(one, DOOR), _at(two, DOOR), _at(two - out * THICK, DOOR), _at(one - out * THICK, DOOR), Vector3.DOWN)
 		if bay != ours:
 			solid.call(one, two)
-	# A red band with the name, and over it the crew's long window.
-	_wall("sign", a + out * 0.06, b + out * 0.06, DOOR + 0.3, DOOR + 1.45, out)
-	_quad("red", _at(a, DOOR + 0.3), _at(b, DOOR + 0.3), _at(b + out * 0.06, DOOR + 0.3), _at(a + out * 0.06, DOOR + 0.3), Vector3.DOWN)
-	_wall("cladding", a, b, DOOR + 1.45, HIGH, out)
-	var long := a.distance_to(b)
-	var many := maxi(1, int((long - 1.6) / 1.5))
-	for i in many:
-		var middle := (a + b) / 2 + along * (i - (many - 1) / 2.0) * 1.5 + out * 0.03
-		_wall("frame", middle - along * 0.75, middle + along * 0.75, DOOR + 1.85, HIGH - 0.45, out)
-		_wall("lit" if i % 5 in [1, 2] else "glass", middle - along * 0.69 + out * 0.01, middle + along * 0.69 + out * 0.01, DOOR + 1.93, HIGH - 0.53, out)
+	_wall("brick", a, b, DOOR + 0.3, HIGH, out)
+	_coping(a, b, out)
+	_windows(a, b, out, [5.95])
 
 
 func _build_hall(solid: Callable) -> void:
@@ -366,24 +391,18 @@ func _make_door(bay: int) -> Node3D:
 	sheets = {}
 	var one := _doorway(bay) - along * (BAY / 2 + 0.05) - out * 0.27
 	var two := _doorway(bay) + along * (BAY / 2 + 0.05) - out * 0.27
-	var rows := 6
+	var rows := 8
 	for row in rows:
 		var low := row * DOOR / rows - (0.35 if row == 0 else 0.0)
-		var high := (row + 1) * DOOR / rows - 0.035
-		if row in [2, 3]:
-			var panes := 4
-			for pane in panes + 1:
-				var mullion := one.lerp(two, float(pane) / panes)
-				_wall("red", mullion - along * 0.07, mullion + along * 0.07, low, high, out)
-				_wall("red", mullion - along * 0.07, mullion + along * 0.07, low, high, -out)
-			for facing: Vector2 in [out, -out]:
-				_wall("red", one, two, low, low + 0.08, facing)
-				_wall("red", one, two, high - 0.08, high, facing)
-				_wall("pane", one - out * 0.01, two - out * 0.01, low + 0.08, high - 0.08, facing)
-		else:
-			_wall("red", one, two, low, high, out)
-			_wall("red", one, two, low, high, -out)
-		_wall("frame", one - out * 0.02, two - out * 0.02, high, high + 0.035, out)
+		var high := (row + 1) * DOOR / rows - 0.03
+		for facing: Vector2 in [out, -out]:
+			_wall("door", one, two, low, high, facing)
+			if row == 4:
+				for pane in 4: # small windows at the height of the eyes
+					var middle := one.lerp(two, (pane + 0.5) / 4)
+					_wall("frame", middle - along * 0.31 + facing * 0.01, middle + along * 0.31 + facing * 0.01, low + 0.09, high - 0.09, facing)
+					_wall("lit", middle - along * 0.27 + facing * 0.015, middle + along * 0.27 + facing * 0.015, low + 0.13, high - 0.13, facing)
+			_wall("frame", one - facing * 0.01, two - facing * 0.01, high - 0.02, high + 0.05, facing)
 	for what: String in sheets:
 		var mesh := MeshInstance3D.new()
 		sheets[what].generate_tangents()
@@ -400,7 +419,7 @@ func _look(what: String) -> StandardMaterial3D:
 	look.metallic_specular = 0.3
 	match what:
 		"brick":
-			_photo(look, "brick", 2.0, Color(0.75, 0.7, 0.68))
+			_photo(look, "brick", 2.0, Color(0.92, 0.68, 0.57))
 		"floor":
 			_photo(look, "concrete", 2.7, Color(0.75, 0.75, 0.76))
 			look.roughness = 0.45
@@ -409,15 +428,19 @@ func _look(what: String) -> StandardMaterial3D:
 		"cladding":
 			look.albedo_color = Color(0.21, 0.22, 0.235)
 			look.roughness = 0.5
-		"red":
-			look.albedo_color = RED.linear_to_srgb()
-			look.roughness = 0.4
-		"sign": # lit from behind
-			look.albedo_color = RED.linear_to_srgb()
+		"seams": # sheets of metal with upright ribs
+			look.albedo_color = Color(0.25, 0.26, 0.275)
+			look.roughness = 0.5
+			look.albedo_texture = _ribs()
+			look.uv1_scale = Vector3.ONE / 0.45
+		"door":
+			look.albedo_color = Color(0.24, 0.25, 0.26)
+			look.roughness = 0.5
+		"silver": # lit from in front, like the letters
+			look.albedo_color = Color(0.8, 0.81, 0.82)
 			look.emission_enabled = true
-			look.emission = RED.linear_to_srgb()
-			look.emission_energy_multiplier = 0.2
-			look.roughness = 0.4
+			look.emission = Color(0.8, 0.81, 0.82)
+			look.emission_energy_multiplier = 0.35
 		"white":
 			look.albedo_color = Color(0.75, 0.75, 0.73)
 		"inside":
@@ -458,6 +481,15 @@ func _look(what: String) -> StandardMaterial3D:
 	return look
 
 
+static func _ribs() -> ImageTexture:
+	var image := Image.create(32, 4, true, Image.FORMAT_RGB8)
+	for x in 32:
+		for y in 4:
+			image.set_pixel(x, y, Color.WHITE * (0.5 if x == 0 else 1.25 if x == 1 else 1.0))
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+
 ## `metres` is how much of a wall the photograph shows.
 func _photo(look: StandardMaterial3D, picture: String, metres: float, tint: Color) -> void:
 	look.albedo_texture = load("res://photos/%s_colour.webp" % picture)
@@ -465,20 +497,41 @@ func _photo(look: StandardMaterial3D, picture: String, metres: float, tint: Colo
 	look.uv1_scale = Vector3.ONE / metres
 
 
+## The star of the brigade and its name, in silver letters over the doors.
 func _add_words() -> void:
-	var middle: Vector2 = (front[0] + front[1]) / 2
 	var basis_ := Basis(Vector3.UP, atan2(out.x, out.y))
-	var long: float = front[0].distance_to(front[1])
-	for line: Array in [[title.to_upper(), 0.66, DOOR + 0.88]]:
+	var star := _doorway(ours) - along * 2.55
+	if signf(along.dot(Vector2(basis_.x.x, basis_.x.z))) < 0: # it stands to the left of the words
+		star = _doorway(ours) + along * 2.55
+	var kept := sheets
+	sheets = {}
+	for disc: Array in [["silver", 0.56, 0.34, 0.06], ["frame", 0.29, 0.29, 0.065], ["silver", 0.24, 0.24, 0.07], ["frame", 0.13, 0.05, 0.075]]:
+		var sheet := _sheet(disc[0])
+		for i in 16:
+			for corner: int in [-1, i + 1, i]:
+				var far: float = 0.0 if corner < 0 else disc[1] if corner % 2 == 0 else disc[2]
+				sheet.set_normal(basis_.z)
+				sheet.set_uv(Vector2.ZERO)
+				sheet.add_vertex(_at(star + out * disc[3], DOOR + 0.92) + basis_ * Vector3(sin(corner * PI / 8), cos(corner * PI / 8), 0) * far)
+	for what: String in sheets:
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = sheets[what].commit()
+		mesh.material_override = _look(what)
+		mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+		add_child(mesh)
+	sheets = kept
+	for line: Array in [["Avon Fire & Rescue Service", 0.0046, 1.10], [title.get_slice(" ", 0), 0.0036, 0.66]]:
 		var words := Label3D.new()
 		words.text = line[0]
-		words.font_size = 128
+		words.font_size = 96
 		words.outline_size = 0
-		words.pixel_size = minf(line[1] / 92.0, (long - 1.5) / maxf(1, words.text.length() * 78.0))
-		words.modulate = Color(0.95, 0.93, 0.88)
+		words.pixel_size = line[1]
+		words.modulate = Color(0.87, 0.88, 0.89)
 		words.shaded = false
 		words.double_sided = false
-		words.transform = Transform3D(basis_, _at(middle + out * 0.09, line[2]))
+		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		words.transform = Transform3D(basis_, _at(star + out * 0.06, DOOR + line[2]) + basis_.x * 0.8)
+		words.offset.x = 0
 		add_child(words)
 	for bay in bays:
 		var number := Label3D.new()

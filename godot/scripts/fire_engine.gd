@@ -1,13 +1,13 @@
 class_name FireEngine
 extends DrivenCar
-## The fire engine, made by tools/fire_engine. It is long and weighs thirteen and a half tonnes: slow to get going,
-## slow to stop, and it needs room to turn.
+## The fire engine, made by tools/fire_engine: a Volvo FL of Avon Fire & Rescue Service, as at Temple fire station. It is
+## long and weighs thirteen and a half tonnes: slow to get going, slow to stop, and it needs room to turn.
 
-const FRONT_AXLE := 2.42 # metres ahead of the middle
-const REAR_AXLE := 1.55 # and behind it
-const WHEEL_RADIUS := 0.475
+const FRONT_AXLE := 2.70 # metres ahead of the middle
+const REAR_AXLE := 1.70 # and behind it
+const WHEEL_RADIUS := 0.45
 const BEAM := 11.0
-const PUMP := Vector3(0.45, 0.98, 4.0) # where the hose joins it, at the back
+const PUMP := Vector3(0.30, 1.0, 4.06) # where the hose joins it, at the back
 
 var beacons: Array[OmniLight3D] = []
 var beams: Array[SpotLight3D] = []
@@ -19,21 +19,23 @@ var was_moving := false
 
 func _init() -> void:
 	name = "FireEngine"
-	size_up(3.90, 1.25, 13500, (FRONT_AXLE + REAR_AXLE) / 2, 1.03, Crumple.new(3.90, 1.25, 3.0, Vector2(0.55, 0.5)))
+	size_up(4.0, 1.25, 13500, (FRONT_AXLE + REAR_AXLE) / 2, 1.03, Crumple.new(4.0, 1.25, 3.0, Vector2(0.55, 0.5)))
 	crumple.paint = Color(0.5, 0.02, 0.015)
 	engine_pitch = 0.56
+	sirens = [["fire_wail", "Wail"], ["fire_yelp", "Yelp"], ["fire_twotone", "Two-tone"]]
+	horn = "air_horn"
 	view_back = 5.0
 	view_up = 1.9
 
 
 func _ready() -> void:
 	super()
-	look = CarLook.new("res://fire_engine/engine.glb", {"axle": axle, "wheel": WHEEL_RADIUS, "arch": 0.60, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
+	look = CarLook.new("res://fire_engine/engine.glb", {"axle": axle, "wheel": WHEEL_RADIUS, "arch": 0.555, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
 	add_child(look.model)
 	var spray := CarLook.spray(track, REAR_AXLE)
 	spray.scale = Vector3.ONE * 1.35
 	look.model.add_child(spray)
-	look.model.add_child(CarLook.ground_shade(Vector2(1.22, 3.86), track, axle))
+	look.model.add_child(CarLook.ground_shade(Vector2(1.22, 3.96), track, axle))
 	throw_shadow()
 	_add_lights()
 	hiss = AudioStreamPlayer3D.new()
@@ -59,7 +61,7 @@ func _equip() -> void:
 func _add_lights() -> void:
 	for side: int in [-1, 1]:
 		var beam := SpotLight3D.new()
-		beam.position = Vector3(side * 0.93, 0.70, -3.98)
+		beam.position = Vector3(side * 0.95, 0.69, -4.10)
 		beam.rotation = Vector3(-0.055, side * -0.03, 0)
 		beam.light_color = Color(0.95, 0.95, 1)
 		beam.light_energy = BEAM
@@ -74,7 +76,7 @@ func _add_lights() -> void:
 		look.body.add_child(beam)
 		beams.append(beam)
 		var blue := OmniLight3D.new()
-		blue.position = Vector3(side * 0.9, 3.45, -2.9)
+		blue.position = Vector3(side * 0.8, 3.35, -3.36)
 		blue.light_color = Color(0.06, 0.2, 1)
 		blue.omni_range = 42
 		blue.light_energy = 0
@@ -83,7 +85,7 @@ func _add_lights() -> void:
 		look.body.add_child(blue)
 		beacons.append(blue)
 	brake_glow = SpotLight3D.new()
-	brake_glow.position = Vector3(0, 0.95, 3.95)
+	brake_glow.position = Vector3(0, 0.95, 4.08)
 	brake_glow.rotation = Vector3(-0.35, PI, 0)
 	brake_glow.light_color = Color(1, 0.07, 0.03)
 	brake_glow.spot_range = 9
@@ -91,7 +93,7 @@ func _add_lights() -> void:
 	brake_glow.spot_angle_attenuation = 0.8
 	look.body.add_child(brake_glow)
 	scene_light = SpotLight3D.new()
-	scene_light.position = Vector3(0, 3.1, 3.9)
+	scene_light.position = Vector3(0, 2.75, 4.05)
 	scene_light.rotation = Vector3(-0.8, PI, 0)
 	scene_light.light_color = Color(1, 0.96, 0.88)
 	scene_light.light_energy = 5
@@ -134,7 +136,6 @@ func flash(time: float) -> void:
 		var quick := strobe if lights_on and (beat < 0.5) == (side == 0) else 0.0
 		_shine(["lamp_left", "lamp_right"][side], lamp * 20 if mine else 0.0)
 		_shine("strobe_%d" % side, quick * 14)
-		_shine("head_%d" % side, 12.0 if mine else 0.0)
 		beams[side].light_energy = BEAM * (1.0 - smoothstep(0.1, 0.2, crumple.corners[side]))
 		beacons[side].visible = lights_on # even a dark lamp draws its shadows, six times over
 		beacons[side].light_energy = 10.0 * sin(PI * half) if mine else 0.0
