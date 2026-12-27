@@ -4,6 +4,7 @@ extends Node
 ## themselves are made by tools/build_sounds.gd.
 
 const FOLDER := "res://assets/built/"
+## Those of the police cars. Other vehicles bring their own, in DrivenCar.sirens.
 const SIRENS := [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_twotone", "Two-tone"], ["siren_pulsar", "Pulsar"]]
 const ENGINE_SPEEDS := [800.0, 1700.0, 3200.0] # turns a minute, one loop for each
 const GEARS := [348.0, 223.0, 149.0, 120.0, 92.0, 70.0, 57.0, 45.0] # turns a minute for each m/s
@@ -15,6 +16,7 @@ const POLICE_SIRENS := ["siren_wail", "siren_yelp", "siren_twotone"] # one for e
 const SOUND_SPEED := 343.0
 const SOFTEST_CRASH := 1.3 # m/s
 
+var sirens: Array = SIRENS
 var siren := 0
 var siren_on := false
 var hushed := false # while somebody is on the radio, the siren steps back
@@ -87,21 +89,38 @@ func _loop_at(sound: String, loud_within: float) -> AudioStreamPlayer3D:
 	return player
 
 
+## Takes on the sirens and the horn of a vehicle, silent to begin with.
+func fit(car: CharacterBody3D) -> void:
+	siren_on = false
+	siren = 0
+	sirens = car.sirens if car is DrivenCar else SIRENS
+	_swap(siren_player, sirens[0][0])
+	_swap(horn, car.horn if car is DrivenCar else "horn")
+
+
+func _swap(player: AudioStreamPlayer, sound: String) -> void:
+	player.stream = load(FOLDER + sound + ".res")
+	player.volume_linear = 0
+	player.play()
+
+
 func set_siren(on: bool) -> void:
 	siren_on = on
 
 
 ## Switches to one of the sirens and sounds it. Choosing the one that is sounding stops it.
 func choose(which: int) -> void:
+	if which >= sirens.size():
+		return
 	siren_on = not (siren_on and siren == which)
 	if siren != which:
 		siren = which
-		siren_player.stream = load(FOLDER + SIRENS[which][0] + ".res")
+		siren_player.stream = load(FOLDER + sirens[which][0] + ".res")
 		siren_player.play()
 
 
 func siren_name() -> String:
-	return "Siren: " + SIRENS[siren][1] if siren_on else ""
+	return "Siren: " + sirens[siren][1] if siren_on else ""
 
 
 func mute() -> void:

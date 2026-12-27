@@ -1635,6 +1635,12 @@ func check_ambulance() -> void:
 	van.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
 	await physics_frame
 	expect("the ambulance takes the police car's place", van.visible and not main.car.visible and main.my_car() == van, main.my_car().name)
+	var names := []
+	for i in 4:
+		main.sounds.choose(i)
+		names.append(main.sounds.siren_name())
+	expect("it has an ambulance's sirens and bullhorn", names == ["Siren: Wail", "Siren: Yelp", "Siren: Piercer", "Siren: Piercer"] and main.sounds.horn.stream == load("res://assets/built/bullhorn.res"), names)
+	main.sounds.set_siren(false)
 	var needs := {}
 	for one: Dictionary in main.radio.book.cases:
 		needs[one.needs] = needs.get(one.needs, 0) + 1
@@ -1708,6 +1714,7 @@ func check_ambulance() -> void:
 	main.traffic.count = Traffic.COUNT
 	main.play_as(false)
 	expect("the police car comes back", main.car.visible and not van.visible and main.my_car() == main.car, main.my_car().name)
+	expect("with its own sirens and horn", main.sounds.sirens == Sounds.SIRENS and main.sounds.horn.stream == load("res://assets/built/horn.res"), main.sounds.sirens)
 	main.car.player_drives = false
 
 

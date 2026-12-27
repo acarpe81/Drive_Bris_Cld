@@ -21,6 +21,11 @@ func _init() -> void:
 	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
 	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
+	# English ambulances carry a wail, a yelp, a piercer and a bullhorn, says the NHS specification for them (England,
+	# PRN02159, C41). In a recording of a West Midlands one (freesound.org/s/824560) the first two are those above.
+	# The piercer sweeps 800 times a minute, as published and as measured from Haztec's sample of it.
+	save("siren_piercer", siren(0.0752, func(t: float) -> float: return lerpf(840, 1665, climb(t))))
+	save("bullhorn", bullhorn())
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
@@ -164,6 +169,20 @@ func car_horn() -> PackedFloat32Array:
 			var start := float(n * n) # spreads the waves out, so that they do not all peak together
 			for i in sound.size():
 				sound[i] += loudness * sin(start + TAU * pitch * (n + 1) * i / RATE)
+	return sound
+
+
+## The harsh blare that a siren's loudspeaker makes in place of an air horn. Its overtones are 113 Hz apart and
+## crowd round 1074 Hz, measured from Haztec's sample.
+func bullhorn() -> PackedFloat32Array:
+	const LOW := 56.5
+	# How loud each odd overtone is, in decibels, from the seventh upwards.
+	var loud := [-32, -27, -23, -12, -10, -9, 0, -7, -17, -19, -21, -25, -23, -27, -33, -33, -33, -32, -31, -31, -29, -29, -31]
+	var sound := silence(2) # whole waves of all of them, so that the ends meet
+	for n in loud.size():
+		var strength := db_to_linear(loud[n])
+		for i in sound.size():
+			sound[i] += strength * sin(TAU * LOW * (7 + 2 * n) * i / RATE)
 	return sound
 
 

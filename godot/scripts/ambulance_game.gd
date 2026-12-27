@@ -526,4 +526,4 @@ func message() -> String:
 
 
 func keys(words: String) -> String:
-	return words.replace("start a chase", "next call").replace("police radio", "radio").replace("the car mended", "the ambulance mended")
+	return words.replace("start a chase", "next call").replace("police radio", "radio").replace("the car mended", "the ambulance mended").replace(": horn", ": bullhorn")

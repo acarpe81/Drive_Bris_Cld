@@ -157,7 +157,7 @@ func play_as(getaway: bool) -> void:
 	suspect_car.visible = getaway
 	for beam in suspect_car.beams:
 		beam.shadow_enabled = getaway
-	sounds.set_siren(false)
+	sounds.fit(my_car())
 	hud.show_keys()
 
 
@@ -191,7 +191,7 @@ func take_on(script: String) -> void:
 		radio.silence()
 	car.visible = mode == null
 	car.player_drives = mode == null
-	sounds.set_siren(false)
+	sounds.fit(my_car())
 	hud.mode = mode
 	hud.show_keys()
 
@@ -359,8 +359,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	match event.button_index:
 		JOY_BUTTON_B: new_chase()
 		JOY_BUTTON_X when not chase.getaway: sounds.set_siren(not sounds.siren_on)
-		JOY_BUTTON_DPAD_RIGHT when not chase.getaway: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
-		JOY_BUTTON_DPAD_LEFT when not chase.getaway: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
+		JOY_BUTTON_DPAD_RIGHT when not chase.getaway: sounds.choose((sounds.siren + 1) % sounds.sirens.size())
+		JOY_BUTTON_DPAD_LEFT when not chase.getaway: sounds.choose(posmod(sounds.siren - 1, sounds.sirens.size()))
 		JOY_BUTTON_DPAD_UP: music.next()
 		JOY_BUTTON_DPAD_DOWN: music.switch()
 		JOY_BUTTON_Y when not chase.getaway: my_car().lights_on = not my_car().lights_on

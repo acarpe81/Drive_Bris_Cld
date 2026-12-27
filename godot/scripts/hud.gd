@@ -64,6 +64,7 @@ func show_keys() -> void:
 		var trigger := "2" if Deck.here() else "T"
 		words = PAD_KEYS.format({"left": "L" + trigger, "right": "R" + trigger, "horn": Pad.shoulder("L"), "radio": Pad.shoulder("R")})
 	if mode:
+		words = words.replace("1 2 3 4: choose", " ".join(range(1, mode.vehicle.sirens.size() + 1)) + ": choose")
 		$Keys.text = mode.keys(words)
 		return
 	$Keys.text = words.replace(POLICE_KEYS, "").replace(POLICE_PAD_KEYS, "") if chase.getaway else words

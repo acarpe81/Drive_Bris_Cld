@@ -24,6 +24,8 @@ func _init() -> void:
 	size_up(LONG, WIDE, WEIGHT, AXLE, TRACK, Crumple.new(LONG, WIDE, HIGH, Vector2(0.95, 0.5)))
 	crumple.paint = YELLOW
 	engine_pitch = 0.78
+	sirens = [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_piercer", "Piercer"]]
+	horn = "bullhorn"
 	view_back = 2.3
 	view_up = 1.0
 

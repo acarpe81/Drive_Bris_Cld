@@ -25,6 +25,9 @@ var held := false
 ## Whether it is rubbing along something solid.
 var scraping := false
 var engine_pitch := 1.0 # beside the police car's
+## The sirens to choose from, each a sound and its name, and the sound of the horn button.
+var sirens: Array = Sounds.SIRENS
+var horn := "horn"
 ## Metres that the camera stays further back and higher than behind a car.
 var view_back := 0.0
 var view_up := 0.0
