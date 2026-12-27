@@ -168,7 +168,7 @@ in the game. The star on its doors is a simple one, not the brigade's crest. Tem
 has four doors where the real one has five, and Southmead's has the same look without a source.
 
 Its wail and yelp were measured from a recording of a Buckinghamshire fire engine, its two-tone from another British one, and
-the lower note of its air horn from a single horn; `tools/build_sounds.gd` names them. Which siren Avon's engines carry is
+its air horn from two lorries'; `tools/build_sounds.gd` names them. Which siren Avon's engines carry is
 not published anywhere that we found.
 
 ```sh

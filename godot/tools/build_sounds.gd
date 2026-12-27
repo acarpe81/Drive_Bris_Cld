@@ -30,7 +30,7 @@ func _init() -> void:
 	save("fire_wail", siren(5.35, func(t: float) -> float: return along(FIRE_WAIL, t * 5.35)))
 	save("fire_yelp", siren(0.36, func(t: float) -> float: return lerpf(845, 1670, climb(t * 0.483 / 0.36 if t < 0.36 else 0.483 + (t - 0.36) * 0.517 / 0.64))))
 	save("fire_twotone", siren(0.96, func(t: float) -> float: return 420.0 if t < 0.5 else 469.0))
-	save("air_horn", air_horn())
+	save("air_horn", air_horn(), true, AIR_HORN_STARTS)
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
@@ -56,7 +56,8 @@ func _init() -> void:
 
 
 ## Saves a sound at the same loudness as the others, whatever its peaks.
-func save(name: String, sound: PackedFloat32Array, loops := true) -> void:
+## `starts` is how many seconds are heard only once, before the part that repeats.
+func save(name: String, sound: PackedFloat32Array, loops := true, starts := 0.0) -> void:
 	var most := 0.0
 	var power := 0.0
 	for value in sound:
@@ -73,6 +74,7 @@ func save(name: String, sound: PackedFloat32Array, loops := true) -> void:
 	wav.data = bytes
 	if loops:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = int(starts * RATE)
 		wav.loop_end = sound.size()
 	var problem := ResourceSaver.save(wav, FOLDER + name + ".res", ResourceSaver.FLAG_COMPRESS)
 	print("%s: %.2f s, %s" % [name, float(sound.size()) / RATE, error_string(problem)])
@@ -190,20 +192,53 @@ func car_horn() -> PackedFloat32Array:
 	return sound
 
 
-## Two trumpets blown by compressed air. The lower note, 313 Hz, and all the overtones were measured from a recording of
-## one air horn (freesound.org/s/174819). The other is a guess: a third higher, as in the horns that fire engines carry.
+## Two trumpets blown by compressed air, as on lorries and fire engines. The notes and how loud each overtone is lie
+## halfway between two recordings of a lorry's (freesound.org/s/667749 and 570603: 333 with 403 Hz, and 320 with 386 Hz).
+## They start with a cough of air, a little sharp, and turn brassy as the pressure comes up. What follows the first
+## AIR_HORN_STARTS seconds repeats for as long as the button is held.
+const AIR_HORN_STARTS := 0.4
+const AIR_HORN_REPEATS := 3.0
+
 func air_horn() -> PackedFloat32Array:
-	const LOUD := [-6, 0, -10, -1, -12, -10, -12, -8, -20, -19, -22, -20, -22, -17, -24, -26]
-	var sound := silence(2) # whole waves of both, so that the ends meet
-	var rasp := band(noise(2), 2400, 0.7)
-	for pitch: int in [313, 394]:
-		for n in LOUD.size():
-			var loudness := db_to_linear(LOUD[n]) * (1.0 if pitch == 313 else 0.8)
-			for i in sound.size():
-				sound[i] += loudness * sin(float(n * n) + TAU * pitch * (n + 1) * i / RATE)
+	var trumpets := {
+		326: [-3, -7, -9, -12, -13, -17, -16, -20, -22, -24, -25, -27, -28, -30, -31, -33],
+		394: [-1, -9, -5, -10, -17, -17, -20, -21, -23, -25, -26, -28, -30, -31, -33, -35],
+	}
+	var sound := silence(AIR_HORN_STARTS + AIR_HORN_REPEATS)
+	var steady := silence(AIR_HORN_REPEATS)
+	# The pressure is never quite even. Each waver fits a whole number of times into what repeats.
+	var waver := func(t: float, set_off: float) -> float:
+		var sum := 0.0
+		for k: int in [7, 16, 31, 52]:
+			sum += sin(TAU * k * t / AIR_HORN_REPEATS + set_off * k)
+		return sum / 4
+	for pitch: int in trumpets:
+		var loud: Array = trumpets[pitch].map(func(d: float) -> float: return db_to_linear(d))
+		for i in sound.size():
+			var t := float(i) / RATE - AIR_HORN_STARTS
+			var since := t + AIR_HORN_STARTS - 0.03
+			if since <= 0:
+				continue
+			var blown := 1 - exp(-since / 0.028)
+			var phase: float = pitch * t + 0.022 * waver.call(t, pitch) - pitch * 0.03 * 0.03 * exp(-since / 0.03)
+			var sum := 0.0
+			for n in loud.size():
+				sum += loud[n] * pow(blown, 1 + n * 0.35) * sin(TAU * (n + 1) * phase)
+			sound[i] += sum * (1 + 0.10 * waver.call(t, pitch * 2.0))
+	# The rush of air, loudest before the trumpets speak.
+	for i in steady.size():
+		steady[i] = chance.randf_range(-1, 1)
+	var air := band(steady, 2600, 0.6)
 	for i in sound.size():
-		sound[i] += rasp[i] * 0.25
-	return sound
+		var t := float(i) / RATE
+		var rush := minf(1, t / 0.008) * (0.05 + 0.5 * exp(-maxf(0, t - 0.02) / 0.03))
+		sound[i] = tanh(0.75 * sound[i]) + rush * air[posmod(i - int(AIR_HORN_STARTS * RATE), air.size())]
+	# What comes back from the houses.
+	var heard := sound.duplicate()
+	for echo: Array in [[0.023, 0.22], [0.057, 0.16], [0.094, 0.12], [0.150, 0.09]]:
+		for i in range(int(echo[0] * RATE), sound.size()):
+			heard[i] += echo[1] * sound[i - int(echo[0] * RATE)]
+	return heard
 
 
 ## The harsh blare that a siren's loudspeaker makes in place of an air horn. Its overtones are 113 Hz apart and
