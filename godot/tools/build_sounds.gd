@@ -21,10 +21,13 @@ func _init() -> void:
 	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
 	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
-	# The ambulance has the first three of these and a bullhorn. That is what the siren of Bristol's Sprinters, a Whelen
-	# 295, is listed with: wail, yelp and hi-lo (youtube.com/watch?v=ZahdTZ5aoZs, WX67 ECW in Bristol, 2018). A film of
+	# The ambulance has a wail and a yelp of its own, the two-tone above and a bullhorn. That is what the siren of Bristol's
+	# Sprinters, a Whelen 295, is listed with: wail, yelp and hi-lo (youtube.com/watch?v=ZahdTZ5aoZs, WX67 ECW in Bristol, 2018). A film of
 	# others there has the bullhorn (youtube.com/watch?v=haJHU1zI78I). The two pitches of its hi-lo are Haztec's here.
 	save("bullhorn", bullhorn())
+	# Its wail and yelp follow recordings made at a Whelen siren box (freesound.org/s/157867 and 157866, no rights reserved).
+	save("ambulance_wail", siren(5.05, func(t: float) -> float: return along(AMBULANCE_WAIL, t * 5.05)))
+	save("ambulance_yelp", siren(0.379, func(t: float) -> float: return along(AMBULANCE_YELP, t * 0.379)))
 	# A fire engine's wail and yelp, from a recording of a Buckinghamshire one on its way to a call (freesound.org/s/546509):
 	# higher and slower than the police car's. The two-tone is from another British one (freesound.org/s/706295).
 	save("fire_wail", siren(5.35, func(t: float) -> float: return along(FIRE_WAIL, t * 5.35)))
@@ -128,6 +131,16 @@ func band(sound: PackedFloat32Array, pitch: float, sharp: float) -> PackedFloat3
 ## The pitch of a fire engine's wail: seconds and hertz, by turns.
 const FIRE_WAIL := [0.0, 840, 0.2, 1017, 0.4, 1200, 0.6, 1322, 0.8, 1403, 1.0, 1479, 1.2, 1542, 1.4, 1601, 1.6, 1655, 1.8, 1705, 2.0, 1740,
 	2.2, 1659, 2.4, 1561, 2.6, 1469, 2.8, 1388, 3.0, 1322, 3.2, 1257, 3.4, 1203, 3.6, 1150, 3.8, 1103, 4.0, 1058, 4.2, 1018, 4.4, 978, 4.6, 945, 4.8, 915, 5.0, 885, 5.2, 858, 5.35, 840]
+
+
+## And those of an ambulance's wail and yelp.
+const AMBULANCE_WAIL := [0.0, 764, 0.1, 844, 0.2, 1052, 0.3, 1132, 0.4, 1184, 0.5, 1226, 0.61, 1260, 0.81, 1320,
+	1.01, 1364, 1.21, 1408, 1.41, 1444, 1.62, 1480, 1.82, 1516, 2.02, 1536, 2.22, 1576, 2.32, 1564, 2.52, 1456,
+	2.73, 1356, 2.93, 1268, 3.13, 1192, 3.33, 1128, 3.53, 1064, 3.74, 1016, 3.94, 964, 4.14, 924, 4.34, 884, 4.54, 844,
+	4.75, 812, 4.95, 780, 5.05, 764]
+const AMBULANCE_YELP := [0.0, 768, 0.01, 870, 0.02, 990, 0.03, 1085, 0.04, 1150, 0.06, 1240, 0.08, 1305, 0.1, 1355,
+	0.12, 1410, 0.14, 1450, 0.16, 1505, 0.18, 1545, 0.192, 1560, 0.2, 1480, 0.21, 1410, 0.22, 1325, 0.24, 1215,
+	0.26, 1105, 0.28, 1010, 0.3, 945, 0.32, 890, 0.34, 830, 0.36, 792, 0.379, 768]
 
 
 ## The value at a place in a list like that.

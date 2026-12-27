@@ -101,6 +101,7 @@ func _ready() -> void:
 	menu.closed.connect(_go_on)
 	pad.changed.connect(menu._show_hint)
 	menu.detail_asked.connect(_choose_detail)
+	menu.keys_asked.connect(_switch_keys)
 	menu.test_asked.connect(_test_speed)
 	add_child(speed_test)
 	speed_test.done.connect(func() -> void: ask_where(false))
@@ -312,6 +313,12 @@ func _choose_detail(by: int) -> void:
 	menu.show_detail(Graphics.levels()[detail].name)
 
 
+## Shows or hides the list of keys.
+func _switch_keys() -> void:
+	$Screen/Keys.visible = not $Screen/Keys.visible
+	menu.show_keys($Screen/Keys.visible)
+
+
 func _test_speed() -> void:
 	menu.hide()
 	speed_test.start()
@@ -339,7 +346,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled() # or the menu would close again at once
 			ask_where()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
-		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
+		KEY_H: _switch_keys()
 		KEY_G:
 			automatic = false
 			set_detail((detail + 1) % Graphics.levels().size())
@@ -366,7 +373,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		JOY_BUTTON_Y when not chase.getaway: my_car().lights_on = not my_car().lights_on
 		JOY_BUTTON_START: reset()
 		JOY_BUTTON_RIGHT_SHOULDER: radio.switch()
-		JOY_BUTTON_LEFT_STICK: $Screen/Keys.visible = not $Screen/Keys.visible
 		JOY_BUTTON_BACK:
 			get_viewport().set_input_as_handled()
 			ask_where()

@@ -5,6 +5,7 @@ extends CanvasLayer
 signal chosen(area: int)
 signal closed
 signal detail_asked(by: int)
+signal keys_asked ## to show or hide the list of keys in the game
 signal test_asked
 
 const PIN := Color(0.31, 0.55, 1)
@@ -30,6 +31,7 @@ var area := 0
 var car := 0 # in CARS
 var pushed := false # the stick to one side, so that it moves only one car at a time
 var detail := "" # the graphics level
+var keys_shown := true # whether the game lists its keys
 var can_close := false # whether there is a game to go back to
 var buttons: Array[Button] = []
 var cards: Array[Button] = []
@@ -128,10 +130,17 @@ func _show_hint() -> void:
 		hint.text = CONTROLLER + ("    B: back" if can_close else "")
 	var change := "%s and %s" % [Pad.shoulder("L"), Pad.shoulder("R")]
 	hint.text += "\nGraphics: %s.    %s: change    %s: speed test, about %d seconds" % [detail, change if Pad.used else "G", Pad.name_of("V", "Y"), SpeedTest.seconds()]
+	if Pad.used:
+		hint.text += "    Click the left stick: list of buttons %s" % ("on" if keys_shown else "off")
 
 
 func show_detail(level: String) -> void:
 	detail = level
+	_show_hint()
+
+
+func show_keys(shown: bool) -> void:
+	keys_shown = shown
 	_show_hint()
 
 
@@ -187,6 +196,9 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
 			get_viewport().set_input_as_handled()
 			detail_asked.emit(-1 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else 1)
+		elif event.button_index == JOY_BUTTON_LEFT_STICK: # which sounds the horn in the game
+			get_viewport().set_input_as_handled()
+			keys_asked.emit()
 		elif event.button_index == JOY_BUTTON_Y:
 			get_viewport().set_input_as_handled()
 			test_asked.emit()

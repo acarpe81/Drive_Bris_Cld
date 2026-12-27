@@ -7,9 +7,9 @@ const REACH := 130.0
 const STREET_REACH := 14.0 # metres from the middle of a street that still count as in it
 const POLICE_KEYS := "E: blue lights    Q: siren    1 2 3 4: choose a siren    "
 const PAD_KEYS := "{right}: accelerate    {left}: brake and reverse    A: handbrake    Right stick: look around, click it: look behind
-B: start a chase    Y: blue lights    X: siren    D-pad left and right: choose a siren    {horn}: horn    {radio}: police radio
+B: start a chase    Y: blue lights    X: siren    D-pad left and right: choose a siren    {horn} or click the left stick: horn    {radio}: police radio
 D-pad up: next tune    D-pad down: music on or off    Menu: back to the start, with the car mended
-View: pause, start somewhere else, or change the graphics    Click the left stick: hide this"
+View: pause, start somewhere else, or change the graphics; there, click the left stick: hide this"
 const POLICE_PAD_KEYS := "Y: blue lights    X: siren    D-pad left and right: choose a siren    "
 const DARK := Color(0.063, 0.094, 0.118, 0.8)
 

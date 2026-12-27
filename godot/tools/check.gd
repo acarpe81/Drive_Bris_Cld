@@ -636,6 +636,18 @@ func check_sound() -> void:
 	expect("choosing a siren sounds it, choosing it again stops it", named == "Siren: Two-tone" and not sounds.siren_on, named)
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	main.chase.phase = Chase.Phase.WAITING
+	var honks := []
+	for button: JoyButton in [JOY_BUTTON_LEFT_STICK, JOY_BUTTON_LEFT_SHOULDER]:
+		for down in [true, false]:
+			var event := InputEventJoypadButton.new()
+			event.button_index = button
+			event.pressed = down
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			for i in 60:
+				sounds.update(STEP, car, main.chase, main.traffic)
+			honks.append(snappedf(sounds.horn.volume_linear, 0.1))
+	expect("the horn sounds while the left stick is clicked, or the left shoulder button pressed", honks == [0.5, 0.0, 0.5, 0.0], honks)
 	car.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 	var highest := 0.0
 	var gears := {}
@@ -1783,9 +1795,12 @@ func check_deck() -> void:
 	press(KEY_H)
 	await process_frame
 	expect("with the keys, the words name keys", "N: start a chase" in keys.text and "Press N" in main.hud._message(), main.hud._message())
+	await pad(JOY_BUTTON_BACK)
 	await pad(JOY_BUTTON_LEFT_STICK)
-	expect("clicking the left stick hides the list of buttons", not keys.visible, keys.visible)
+	expect("clicking the left stick on the start screen hides the list of buttons", not keys.visible and "buttons off" in main.menu.hint.text, main.menu.hint.text)
 	await pad(JOY_BUTTON_LEFT_STICK)
+	await pad(JOY_BUTTON_BACK)
+	expect("  and shows it again", keys.visible and not main.menu.visible, keys.visible)
 	expect("with a gamepad, they name its buttons", "B: start a chase" in keys.text and "Press B" in main.hud._message() and "RT: accelerate" in keys.text, main.hud._message())
 	main.radio.remembers = false
 	var on: bool = main.radio.on
