@@ -59,8 +59,13 @@ func _ready() -> void:
 	for side in [1, -1]:
 		doors.append(CarDoor.new(look.body, side, DOOR, WINDOW, HINGE, 0.95))
 	look.dent_doors()
+	throw_shadow()
 	_furnish()
 	hide()
+
+
+func throw_shadow() -> void:
+	look.throw_shadow(suspect.half, suspect.wide, 1.42)
 
 
 ## The seats and the rest that can be seen once a window is broken. The model is a shell with a block inside.

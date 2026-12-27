@@ -4,6 +4,8 @@ extends CanvasLayer
 
 signal chosen(area: int)
 signal closed
+signal detail_asked(by: int)
+signal test_asked
 
 const PIN := Color(0.31, 0.55, 1)
 const GETAWAY := 2 # in CARS
@@ -15,12 +17,14 @@ const CARS := [
 # A and X both start, as the button marked X is the first of these on some gamepads and the second on others.
 const START_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]
 const BACK_BUTTONS := [JOY_BUTTON_B, JOY_BUTTON_BACK]
+const CONTROLLER := "Controller: up and down for where to start, left and right for the car, A or X to go."
 const REACH := 26.0 # how near to a pin on the map the mouse has to be
 
 var pins: Array[Vector2] = [] # as shares of the map's width and height
 var area := 0
 var car := 0 # in CARS
 var pushed := false # the stick to one side, so that it moves only one car at a time
+var detail := "" # the graphics level
 var can_close := false # whether there is a game to go back to
 var buttons: Array[Button] = []
 var cards: Array[Button] = []
@@ -38,6 +42,8 @@ var cards: Array[Button] = []
 
 
 func set_up(street: Dictionary) -> void:
+	if Deck.here():
+		_fit_small_screen()
 	var b: Dictionary = street.bounds
 	$Page/Credit.text = street.attribution.text
 	for i in Areas.ALL.size():
@@ -46,7 +52,7 @@ func set_up(street: Dictionary) -> void:
 		var button := Button.new()
 		button.text = "%d   %s" % [i + 1, Areas.ALL[i].name]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.custom_minimum_size.y = 52
+		button.custom_minimum_size.y = 40 if Deck.here() else 52
 		button.focus_entered.connect(_show_area.bind(i))
 		button.mouse_entered.connect(button.grab_focus)
 		button.pressed.connect(choose.bind(i))
@@ -60,7 +66,7 @@ func set_up(street: Dictionary) -> void:
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		card.custom_minimum_size.y = 138
+		card.custom_minimum_size.y = 136 if Deck.here() else 138
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.toggle_mode = true
 		card.button_group = group
@@ -76,6 +82,21 @@ func set_up(street: Dictionary) -> void:
 	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void: _show_hint())
 
 
+## With larger words, there is less room for the pictures.
+func _fit_small_screen() -> void:
+	var page: Control = $Page
+	page.offset_left = -595
+	page.offset_right = 595
+	page.offset_top = -365
+	page.offset_bottom = 365
+	$Page/Title.label_settings.font_size = 36
+	$Page/Gap.custom_minimum_size.y = 0
+	$Page/Columns.add_theme_constant_override("separation", 20)
+	$Page/Columns/Left.custom_minimum_size.x = 262
+	picture.custom_minimum_size.y = 262
+	map.custom_minimum_size = Vector2(420, 398)
+
+
 func open(at: int, in_car: int, closable: bool) -> void:
 	can_close = closable
 	_show_hint()
@@ -88,7 +109,16 @@ func open(at: int, in_car: int, closable: bool) -> void:
 func _show_hint() -> void:
 	hint.text = "Up, down and Enter, a number, or the mouse: where to start.    Left and right, or the mouse: the car.    Esc: " + ("back to the game" if can_close else "quit")
 	if Input.get_connected_joypads():
-		hint.text = "Controller: up and down for where to start, left and right for the car, A or X to go." + ("    B: back to the game" if can_close else "") + "\n" + hint.text
+		hint.text = CONTROLLER + ("    B: back to the game" if can_close else "") + "\n" + hint.text
+	if Deck.here():
+		hint.text = CONTROLLER + ("    B: back" if can_close else "")
+	var change := "%s and %s" % [Pad.shoulder("L"), Pad.shoulder("R")]
+	hint.text += "\nGraphics: %s.    %s: change    %s: speed test, about %d seconds" % [detail, change if Pad.used else "G", Pad.name_of("V", "Y"), SpeedTest.seconds()]
+
+
+func show_detail(level: String) -> void:
+	detail = level
+	_show_hint()
 
 
 ## Which car to start in, once an area is chosen.
@@ -139,6 +169,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if can_close:
 				close()
+		elif event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+			get_viewport().set_input_as_handled()
+			detail_asked.emit(-1 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else 1)
+		elif event.button_index == JOY_BUTTON_Y:
+			get_viewport().set_input_as_handled()
+			test_asked.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -152,6 +188,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			close()
 		elif key == KEY_ESCAPE:
 			get_tree().quit()
+	elif key == KEY_G or key == KEY_V:
+		get_viewport().set_input_as_handled()
+		if key == KEY_G:
+			detail_asked.emit(1)
+		else:
+			test_asked.emit()
 	elif key >= KEY_1 and key < KEY_1 + buttons.size():
 		get_viewport().set_input_as_handled()
 		choose(key - KEY_1)

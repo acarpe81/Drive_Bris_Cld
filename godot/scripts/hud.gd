@@ -6,6 +6,11 @@ const MAP_SIZE := 230.0
 const REACH := 130.0
 const STREET_REACH := 14.0 # metres from the middle of a street that still count as in it
 const POLICE_KEYS := "E: blue lights    Q: siren    1 2 3 4: choose a siren    "
+const PAD_KEYS := "{right}: accelerate    {left}: brake and reverse    A: handbrake    Right stick: look around, click it: look behind
+B: start a chase    Y: blue lights    X: siren    D-pad left and right: choose a siren    {horn}: horn    {radio}: police radio
+D-pad up: next tune    D-pad down: music on or off    Menu: back to the start, with the car mended
+View: pause, start somewhere else, or change the graphics    Click the left stick: hide this"
+const POLICE_PAD_KEYS := "Y: blue lights    X: siren    D-pad left and right: choose a siren    "
 const DARK := Color(0.063, 0.094, 0.118, 0.8)
 
 var streets: Array[Dictionary] = []
@@ -28,6 +33,7 @@ func set_up(street: Dictionary, the_chase: Chase, the_pursuit: Pursuit) -> void:
 	chase = the_chase
 	pursuit = the_pursuit
 	keys = $Keys.text
+	show_keys()
 	for road: Dictionary in street.roads:
 		if road.name:
 			var line := PackedVector2Array()
@@ -52,7 +58,11 @@ func set_up(street: Dictionary, the_chase: Chase, the_pursuit: Pursuit) -> void:
 
 ## Shows the keys that do something in this game. A getaway car has no lights to flash and no sirens.
 func show_keys() -> void:
-	$Keys.text = keys.replace(POLICE_KEYS, "") if chase.getaway else keys
+	var words := keys
+	if Pad.used:
+		var trigger := "2" if Deck.here() else "T"
+		words = PAD_KEYS.format({"left": "L" + trigger, "right": "R" + trigger, "horn": Pad.shoulder("L"), "radio": Pad.shoulder("R")})
+	$Keys.text = words.replace(POLICE_KEYS, "").replace(POLICE_PAD_KEYS, "") if chase.getaway else words
 
 
 func update(car: CarState, time: float) -> void:
@@ -96,6 +106,7 @@ func street_at(at: Vector2, high := false) -> String:
 
 
 func _message() -> String:
+	var again := Pad.name_of("N", "B")
 	if chase.getaway:
 		return _getaway_message()
 	var metres := "%d m" % roundi(chase.distance)
@@ -103,33 +114,34 @@ func _message() -> String:
 		Chase.Phase.CAUGHT when chase.arresting:
 			return "You've got them! They are pulling up."
 		Chase.Phase.CAUGHT:
-			return "Suspect arrested in %d seconds. Press N for another chase." % roundi(chase.elapsed)
+			return "Suspect arrested in %d seconds. Press %s for another chase." % [roundi(chase.elapsed), again]
 		Chase.Phase.ESCAPED:
-			return "The suspect got away. Press N to try again."
+			return "The suspect got away. Press %s to try again." % again
 		Chase.Phase.CHASING:
 			if not chase.visible:
 				return "Out of sight! Head for the orange marker%s." % (", or the helicopter's light" if chase.elapsed > Radio.AIR_OVER_AFTER else "")
 			if chase.distance < Chase.CATCH_DISTANCE:
 				return "Stay close, or ram them off the road! " + metres
 			return "Catch the red car. " + metres
-	return "Press N to start a chase."
+	return "Press %s to start a chase." % again
 
 
 func _getaway_message() -> String:
+	var again := Pad.name_of("N", "B")
 	match chase.phase:
 		Chase.Phase.CAUGHT when chase.arresting:
 			return "They've got you!"
 		Chase.Phase.CAUGHT:
-			return "You were arrested after %d seconds. Press N to try again." % roundi(chase.elapsed)
+			return "You were arrested after %d seconds. Press %s to try again." % [roundi(chase.elapsed), again]
 		Chase.Phase.ESCAPED:
-			return "You got away in %d seconds! Press N for another chase." % roundi(chase.elapsed)
+			return "You got away in %d seconds! Press %s for another chase." % [roundi(chase.elapsed), again]
 		Chase.Phase.CHASING:
 			if not chase.visible:
 				return "Out of sight! Stay hidden%s." % (", but the helicopter is telling them where to look" if pursuit.helped() else "")
 			if chase.arrest > 0.05:
 				return "Keep moving, or they will arrest you!"
 			return "Lose the police! The nearest is %d m away." % roundi(chase.distance)
-	return "Press N to start a chase."
+	return "Press %s to start a chase." % again
 
 
 func _draw_marks() -> void:

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit deck game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -37,7 +37,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "deck", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
@@ -1547,6 +1547,99 @@ func check_getaway() -> void:
 
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.
+## The levels, words and buttons for a Steam Deck, and the speed test, whose clock is worked by hand.
+func check_deck() -> void:
+	var keys: Label = main.get_node("Screen/Keys")
+	for deck in [true, false]:
+		Deck.found = deck
+		var steps := range(Graphics.levels().size()).map(func(i: int) -> Dictionary: return Graphics.level(i))
+		var falling := true
+		for i in range(1, steps.size()):
+			for part in ["scale", "ssr", "people", "cars", "lamp_shadows", "lamp_light", "atlas", "sun", "trees", "lawn"]:
+				falling = falling and steps[i][part] <= steps[i - 1][part]
+		expect("each %s level is lighter than the one before" % ("Deck" if deck else "computer"), falling and steps.size() == 4, steps.size())
+		for i in steps.size():
+			main.set_detail(i)
+			expect("  %s is in force" % steps[i].name, absf(root.scaling_3d_scale - steps[i].scale) < 0.001, root.scaling_3d_scale)
+		main.set_detail(1)
+		car.use_car(true)
+		var casting := 0
+		for mesh: MeshInstance3D in car.look.model.find_children("*", "MeshInstance3D", true, false):
+			if mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				for part in mesh.mesh.get_surface_count():
+					var arrays := mesh.mesh.surface_get_arrays(part)
+					casting += (arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] else arrays[Mesh.ARRAY_VERTEX]).size() / 3
+		expect("  the police car's shadow is a simple shape on the Deck alone, triangles", casting == 24 if deck else casting > 100000, casting)
+		car.use_car(false)
+	car.lights_on = false
+	car.flash(0.1)
+	var dark: bool = car.beacons.all(func(light: Light3D) -> bool: return not light.visible)
+	car.lights_on = true
+	car.flash(0.1)
+	expect("blue lights cast shadows only while they are on", dark and car.beacons.all(func(light: Light3D) -> bool: return light.visible), dark)
+	car.lights_on = false
+	car.flash(0.1)
+	main.start_in(0)
+	press(KEY_H)
+	await process_frame
+	press(KEY_H)
+	await process_frame
+	expect("with the keys, the words name keys", "N: start a chase" in keys.text and "Press N" in main.hud._message(), main.hud._message())
+	await pad(JOY_BUTTON_LEFT_STICK)
+	expect("clicking the left stick hides the list of buttons", not keys.visible, keys.visible)
+	await pad(JOY_BUTTON_LEFT_STICK)
+	expect("with a gamepad, they name its buttons", "B: start a chase" in keys.text and "Press B" in main.hud._message() and "RT: accelerate" in keys.text, main.hud._message())
+	main.radio.remembers = false
+	var on: bool = main.radio.on
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+	expect("the right shoulder button switches the radio", main.radio.on != on, main.radio.on)
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+
+	var saved := FileAccess.get_file_as_bytes(Graphics.SETTINGS)
+	Deck.found = true
+	main.set_detail(1)
+	await pad(JOY_BUTTON_BACK)
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+	expect("on the start screen it chooses the next graphics", main.detail == 2 and "smooth" in main.menu.hint.text and main.radio.on == on, main.menu.hint.text)
+	expect("  which are remembered", Graphics.remembered() == 2 and main.first_detail() == 2, Graphics.remembered())
+	await pad(JOY_BUTTON_LEFT_SHOULDER)
+	expect("the left one goes back", main.detail == 1, main.detail)
+
+	var test: SpeedTest = main.speed_test
+	var rows: Array[Dictionary] = [{"rate": 21.0}, {"rate": 44.0}, {"rate": 58.0}]
+	expect("the test keeps the best looking level that is smooth", SpeedTest.best(rows) == 1 and SpeedTest.best(rows.slice(0, 1) as Array[Dictionary]) == 0, SpeedTest.best(rows))
+	var found := SpeedTest.measure(PackedFloat32Array([20, 20, 20, 40]), 40, 20)
+	expect("  and works out speeds", found.rate == 40 and found.low == 25 and found.chip == 10, found)
+	test.set_process(false)
+	main.area = 4
+	await pad(JOY_BUTTON_Y)
+	expect("Y starts the speed test", test.running and not main.menu.visible and not paused, test.words.text)
+	for i in 500:
+		if not test.running:
+			break
+		test._process(0.25)
+	expect("it tries every level", test.rows.size() == 4 and not test.running and paused, test.rows.size())
+	expect("  shows them all", Graphics.DECK.all(func(l: Dictionary) -> bool: return l.name in test.words.text), test.words.text.get_slice("\n", 0))
+	expect("  and remembers its choice", Graphics.remembered() == main.detail, main.detail)
+	await pad(JOY_BUTTON_A)
+	expect("A goes back to the start screen, at the same area", main.menu.visible and main.area == 4 and not test.visible and paused, main.area)
+	await pad(JOY_BUTTON_Y)
+	await pad(JOY_BUTTON_B)
+	expect("B stops a test", not test.running and main.menu.visible and paused, main.menu.visible)
+	expect("the player drives again", car.player_drives, car.player_drives)
+	test.set_process(true)
+	car.player_drives = false
+	Deck.found = false
+	if saved:
+		FileAccess.open(Graphics.SETTINGS, FileAccess.WRITE).store_buffer(saved)
+	else:
+		DirAccess.remove_absolute(Graphics.SETTINGS)
+	main.set_detail(0)
+	press(KEY_F12) # hands back on the keys, for the parts after this
+	await process_frame
+	main.start_in(0)
+
+
 func check_game() -> void:
 	main.reset()
 	main.set_process(true)

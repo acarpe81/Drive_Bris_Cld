@@ -3,13 +3,16 @@ extends Node3D
 ## Draws the trees: whole ones close by, simpler ones further off, and only a few large leaves for the hills
 ## far away. The first two are gathered again as the player moves; tools/build_street.gd sorts them into squares.
 
-const NEAR := 75.0 # metres to the middle of a square
 const FAR := 250.0
 const MOVED := 8.0 # metres before gathering again
 
 var kinds: Array = [] # for each kind of tree: { near: Array[MultiMesh], middle: Array[MultiMesh] }
 var cells: Dictionary = {} # square of the map to [middle, y, one PackedFloat32Array for each kind]
 var cell := 32.0
+var near := 75.0: # metres to the middle of a square
+	set(metres):
+		near = metres
+		last = Vector2.INF
 var tiles: Array = [] # [middle, node] of the far trees
 var last := Vector2.INF
 
@@ -71,7 +74,7 @@ func gather(here: Vector2) -> void:
 			var at := (Vector2(place) + Vector2(0.5, 0.5)) * cell
 			if whole.has(Vector2i((at / 160.0).floor())):
 				continue
-			var level := 0 if at.distance_to(here) < NEAR else 1
+			var level := 0 if at.distance_to(here) < near else 1
 			var here_: Array = cells[place]
 			for kind in kinds.size():
 				if here_[kind]:

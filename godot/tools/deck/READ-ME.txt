@@ -1,0 +1,21 @@
+DRIVE BRISTOL ON A STEAM DECK
+
+Install (in Desktop Mode: Steam button, Power, Switch to Desktop)
+1. Keep all the files in this folder together, somewhere like Documents.
+2. Right-click DriveBristol.x86_64 and choose "Add to Steam". This is the Linux version.
+   If it does not start later, right-click it, Properties, Permissions, and tick "Is executable".
+3. To compare, do the same with DriveBristol.exe, the Windows version. In Steam, open its Properties,
+   Compatibility, tick "Force the use of a specific Steam Play compatibility tool" and pick the newest Proton.
+4. Go back to Gaming Mode. Both are in the library under Non-Steam. In the controller settings of each,
+   use the "Gamepad with Joystick Trackpad" layout.
+
+Speed test
+Set the frame limit to off first (... button, Performance). On the game's start screen press Y. It takes about
+a minute, shows a table, and keeps the best looking graphics that run at 40 frames a second or more.
+Steam and R1 together take a screenshot of it.
+
+Controls
+R2 accelerate, L2 brake and reverse, A handbrake, left stick steer, right stick look around (click: look behind)
+B chase, Y blue lights, X siren, D-pad left and right choose a siren, L1 horn, R1 police radio
+D-pad up next tune, D-pad down music on or off, Menu back to the start
+View pause, start somewhere else, or change the graphics with L1 and R1
