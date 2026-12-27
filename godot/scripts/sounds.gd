@@ -22,6 +22,8 @@ var siren_on := false
 var hushed := false # while somebody is on the radio, the siren steps back
 var siren_player: AudioStreamPlayer
 var horn: AudioStreamPlayer
+var honking := false
+var blown := false # whether it is an air horn, which dies away as the pressure drops
 var engine: Array[AudioStreamPlayer] = []
 var tyres: AudioStreamPlayer
 var road: AudioStreamPlayer
@@ -96,6 +98,7 @@ func fit(car: CharacterBody3D) -> void:
 	sirens = car.sirens if car is DrivenCar else SIRENS
 	_swap(siren_player, sirens[0][0])
 	_swap(horn, car.horn if car is DrivenCar else "horn")
+	blown = car is DrivenCar and car.horn == "air_horn"
 
 
 func _swap(player: AudioStreamPlayer, sound: String) -> void:
@@ -146,8 +149,7 @@ func update(dt: float, car: CharacterBody3D, chase: Chase, traffic: Traffic, pol
 	quiet_for -= dt
 	height = car.handling.y
 	_ease(siren_player, (0.35 if hushed else 0.6) if siren_on else 0.0, dt)
-	var honk := Input.is_physical_key_pressed(KEY_B) or Pad.pressed(JOY_BUTTON_LEFT_STICK) or Pad.pressed(JOY_BUTTON_LEFT_SHOULDER)
-	_ease(horn, 0.5 if honk else 0.0, dt, 45)
+	_honk(Input.is_physical_key_pressed(KEY_B) or Pad.pressed(JOY_BUTTON_LEFT_STICK) or Pad.pressed(JOY_BUTTON_LEFT_SHOULDER), dt)
 	_drive_engine(dt, car)
 	var pace: float = car.handling.velocity.length()
 	_ease(tyres, 0.34 * slip(car), dt)
@@ -241,6 +243,16 @@ func _hear_traffic(dt: float, here: Vector2, traffic: Traffic) -> void:
 			passing[i].position = Vector3(car.pos.x, car.y + 0.6, car.pos.y)
 			passing[i].pitch_scale = (0.6 if car.kind.big else 0.8 if car.kind.name in ["van", "taxi"] else 1.0) * (0.6 + 0.07 * minf(car.speed, 14))
 			_ease(passing[i], (0.7 if car.kind.big else 0.45) * clampf((HEARD_FROM - car.pos.distance_to(here)) / 15, 0, 1), dt)
+
+
+func _honk(on: bool, dt: float) -> void:
+	if on and not honking:
+		horn.play() # from its beginning
+		horn.pitch_scale = 1
+	honking = on
+	if blown and not on:
+		horn.pitch_scale = lerpf(horn.pitch_scale, 0.96, 1 - exp(-12 * dt))
+	_ease(horn, 0.5 if on else 0.0, dt, 16.0 if blown and not on else 45.0)
 
 
 ## Changes a sound's loudness quickly but without a click.
