@@ -158,7 +158,18 @@ with it and puts the fire out before the place is lost.
 
 The tank holds 1,800 litres and the jet uses 15 a second; after 35 seconds the crew has joined a hydrant. The time to
 beat is the length of the way at 9.8 m/s, and 12 seconds more. These numbers are at the top of `fire_game.gd` and
-`blaze.gd`. The brigade, "Harbourside Fire & Rescue", is invented, and the engine has no maker's name.
+`blaze.gd`.
+
+The engine is Avon Fire & Rescue Service's own type: a Volvo FL with a body by Emergency One, in service since 2021 and with
+1,800 litres of water (Bath Echo, 10 May 2021). Its shape and markings were measured from
+photographs of WU21 LYC, the engine of Temple fire station, such as
+[this one](https://commons.wikimedia.org/wiki/File:Avon_Fire_%26_Rescue_WU21_LYC_Volvo_Emergency_One_FL_-_DSC_9148.jpg); no photograph is
+in the game. The star on its doors is a simple one, not the brigade's crest. Temple fire station follows photographs too, but
+has four doors where the real one has five, and Southmead's has the same look without a source.
+
+Its wail and yelp were measured from a recording of a Buckinghamshire fire engine, its two-tone from another British one, and
+the lower note of its air horn from a single horn; `tools/build_sounds.gd` names them. Which siren Avon's engines carry is
+not published anywhere that we found.
 
 ```sh
 python3 godot/tools/fire_engine/build.py   # makes fire_engine/engine.glb and markings.png

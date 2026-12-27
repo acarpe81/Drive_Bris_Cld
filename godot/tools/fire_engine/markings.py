@@ -1,5 +1,6 @@
 """The fire engine's markings, drawn as one picture. The upper part has the sides of the cab and of the body unrolled, as
-in skin.py, and the lower part the lettering. Alpha is 1 on vinyl and 0 on bare red paint."""
+in skin.py, and the lower part the lettering. Alpha is 1 on vinyl and 0 on bare red paint.
+It follows photographs of WU21 LYC, the engine of Temple fire station in Bristol."""
 import os
 import sys
 
@@ -9,17 +10,19 @@ import skia
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../police_car"))
 import livery
 from livery import YELLOW, _paint, _path, text
-from plan import BODY, CAB, MARKED
+from plan import BAND, BODY, CAB, FRONT_BAND, HALF, LOCKERS, SKIRT, STRIPE
 
 WIDE, HIGH = 8192, 4096
 SCALE = 740.0
 TOP = 3.0  # metres up, at the upper edge of the picture
 CAB_FROM, BODY_FROM = 1.15, 0.0  # where each part of the picture begins along the skin
 CAB_AT = int((BODY.end - 1.1) * SCALE)  # and in pixels
-RED, WHITE, SILVER = 0xFFC4160F, 0xFFECEEEE, 0xFFA9ADB0
+RED, WHITE, SILVER, ORANGE = 0xFFB8130E, 0xFFECEEEE, 0xFFC9CCCE, 0xFFFF5518
+BLUE, BLACK, PANEL = 0xFF14407E, 0xFF0A0A0B, 0xFF2D2E30
 DECALS = {  # size in metres, and place in pixels
-    "fire": (1.18, 0.19, (40, 2280)), "service": (3.9, 0.30, (1200, 2280)), "door": (0.62, 0.50, (40, 2700)),
-    "back": (1.5, 0.22, (1400, 2700)), "plate_front": (0.52, 0.111, (3000, 2700)), "plate_rear": (0.52, 0.111, (3000, 2900)), "sign": (0.62, 0.15, (3700, 2700)),
+    "service": (2.52, 0.13, (40, 2290)), "fire": (0.36, 0.17, (2260, 2290)), "fire_back": (0.36, 0.17, (2620, 2290)), "badge": (1.0, 0.26, (2980, 2290)),
+    "maker": (0.30, 0.050, (3900, 2290)), "builder": (0.34, 0.050, (3900, 2360)), "door": (0.86, 0.29, (40, 2560)), "station": (0.30, 0.15, (840, 2560)),
+    "web": (0.56, 0.15, (1160, 2560)), "tag": (0.34, 0.055, (1700, 2560)), "plate_front": (0.52, 0.111, (2100, 2600)), "plate_rear": (0.285, 0.203, (2640, 2600)),
 }
 DECAL_SCALE = 860.0
 
@@ -36,82 +39,123 @@ def _box(c, a, b, low, high, colour):
     c.drawRect(skia.Rect.MakeLTRB(min(a, b), low, max(a, b), high), _paint(colour))
 
 
-def _squares(c, skin, ahead, behind, low, high, size=0.62, rows=2, start=0):
-    """Yellow squares on the red paint."""
-    count = int(round((ahead - behind) / size))
-    tall = (high - low) / rows
-    for i in range(count):
-        a, b = ahead + (behind - ahead) * i / count, ahead + (behind - ahead) * (i + 1) / count
-        for row in range(rows):
-            _box(c, skin.at_side(a), skin.at_side(b), low + row * tall, low + (row + 1) * tall, YELLOW if (i + row + start) % 2 == 0 else RED)
-
-
 def _cab(c):
-    low, high = MARKED[0] - 0.28, MARKED[0] + 0.24
-    _squares(c, CAB, 3.56, 0.80, low - 0.02, high - 0.06, size=0.55)
-    # Round the corner to the lamps: yellow.
-    _box(c, CAB.at_side(3.56), CAB.end - 0.80, low - 0.02, high - 0.06, YELLOW)
-    # A white line under the windows.
-    _box(c, CAB.at_side(0.78), CAB.at_side(3.56), high - 0.045, high - 0.015, WHITE)
-    _box(c, CAB.at_side(0.78), CAB.at_side(3.50), 2.56, 2.60, WHITE)
+    # The stripe along the doors, with an orange edge above and below, and the wider one over the nose.
+    low, high = STRIPE
+    side = CAB.at_side
+    c.save()
+    c.clipRect(skia.Rect.MakeLTRB(0, 0, float(side(3.62)), 3), skia.ClipOp.kIntersect, True)
+    _box(c, 0, CAB.end, low - 0.034, high + 0.034, ORANGE)
+    _box(c, 0, CAB.end, low, high, YELLOW)
+    c.restore()
+    low, high = FRONT_BAND
+    edge = CAB.end - 0.862
+    top = [(CAB.end + 0.05, high - 0.012), (CAB.end - 0.45, high - 0.010), (CAB.end - 0.70, high), (edge, high + 0.035)]
+    c.drawPath(_path([(CAB.end + 0.05, low - 0.004), *[(x, y + 0.012) for x, y in top], (edge, low - 0.004)]), _paint(ORANGE))
+    c.drawPath(_path([(CAB.end + 0.05, low), *top, (edge, low)]), _paint(YELLOW))
 
 
 def _body(c):
     side = BODY.at_side
-    _squares(c, BODY, 0.66, -3.86, *MARKED, size=0.62, start=1)
-    _box(c, side(-3.86), side(0.66), 2.40, 2.435, YELLOW)
-    _box(c, side(-3.86), side(0.66), 2.79, 2.825, YELLOW)
-    # The back: stripes that climb towards the middle.
-    edge = float(side(-3.88))
+    edge = float(side(-HALF + 0.05))
+    # Orange round the body and between the lockers.
+    low, high = BAND
+    front = float(side(0.55))
+    first, short, last = LOCKERS
+    for a, b, bottom in ((0.55, first[0], 0.40), (first[1], short[0], 0.40), (short[1], last[0], 0.95), (last[1], -HALF + 0.05, 0.5)):
+        a, b = float(side(a)), float(side(b))
+        middle, half = (a + b) / 2, min(abs(a - b) / 2 - 0.012, 0.035)
+        _box(c, middle - half, middle + half, bottom, low, ORANGE)
+    c.drawPath(_path([(float(side(s)), y + up) for up, line in ((0, SKIRT), (0.045, SKIRT[::-1])) for s, y in line]), _paint(ORANGE))
+    _box(c, edge, front, low - 0.022, high + 0.022, ORANGE)
+    _box(c, edge, front, low, high, YELLOW)
+    # The back: stripes that climb towards the middle, and red corners at the top for the lamps.
     c.save()
-    c.clipRect(skia.Rect.MakeLTRB(-0.1, 0.4, edge, 2.40), skia.ClipOp.kIntersect, True)
+    c.clipRect(skia.Rect.MakeLTRB(-0.1, 0.4, edge - 0.045, 2.56), skia.ClipOp.kIntersect, True)
     c.drawPaint(_paint(YELLOW))
-    for i in range(-8, 14):
-        a = i * 0.36
-        c.drawPath(_path([(a, 2.6), (a + 0.18, 2.6), (a + 0.18 + 2.0, 0.6 - 0.2), (a + 2.0, 0.6 - 0.2)]), _paint(RED))
+    for i in range(-9, 15):
+        a = i * 0.40 + 0.05
+        c.drawPath(_path([(a, 2.6), (a + 0.20, 2.6), (a + 0.20 + 2.35, 0.25), (a + 2.35, 0.25)]), _paint(RED))
+    _box(c, 0.80, 1.25, 2.26, 2.6, RED)
+    _box(c, 0.82, 0.99, 2.42, 2.54, YELLOW)
     c.restore()
 
 
 def _crest(c, x, y, r):
-    """A star with a ring, in the manner of British brigades, but of no real one."""
+    """A star with a ring, after the badge that British brigades share. The device in the ring is a simple flame, not
+    the brigade's own."""
     c.save()
     c.translate(x, y)
     c.scale(r, r)
     points = []
     for i in range(16):
         a = i * np.pi / 8
-        far = 1.0 if i % 2 == 0 else 0.62
+        far = 1.0 if i % 2 == 0 else 0.60
         points.append((np.sin(a) * far, np.cos(a) * far))
-    c.drawPath(_path(points), _paint(0xFFD9DCDF))
-    c.drawPath(_path(points), _paint(0xFF33373C, 0.03))
-    c.drawCircle(0, 0, 0.55, _paint(0xFF8F1410))
-    c.drawCircle(0, 0, 0.55, _paint(0xFFE8E9EA, 0.05))
-    c.drawPath(_path([(-0.26, -0.08), (0.26, -0.08), (0.17, -0.22), (-0.17, -0.22)]), _paint(0xFFF0F0F0))
-    # A flame over the ship.
-    c.drawPath(_path([(0, 0.38), (0.13, 0.17), (0.15, 0.04), (0.08, -0.05), (-0.08, -0.05), (-0.15, 0.04), (-0.10, 0.16), (-0.05, 0.12)]), _paint(0xFFF0B51F))
-    for k in (-0.28, -0.35):
-        c.drawPath(_path([(t, k + 0.02 * np.sin(t * 30)) for t in np.linspace(-0.26, 0.26, 40)], False), _paint(0xFFF0F0F0, 0.028))
+    c.drawPath(_path(points), _paint(0xFFE9EBEC))
+    for i in range(16):
+        c.drawPath(_path([(0, 0), points[i]], False), _paint(0xFFB9BDC0, 0.022))
+    c.drawCircle(0, 0, 0.50, _paint(0xFF24282C))
+    c.drawCircle(0, 0, 0.43, _paint(0xFFE9EBEC))
+    c.drawPath(_path([(0, 0.36), (0.15, 0.12), (0.20, -0.06), (0.10, -0.28), (-0.10, -0.28), (-0.20, -0.06), (-0.12, 0.14), (-0.05, 0.06)]), _paint(0xFF24282C))
+    c.restore()
+
+
+def _slanted(c, words, x, y, height, colour, stretch, gap):
+    c.save()
+    c.translate(x, y)
+    c.skew(0.22, 0)
+    text(c, words, 0, 0, height, colour, stretch=stretch, gap=gap)
     c.restore()
 
 
 def _decal(c, name):
-    if name == "fire":
-        text(c, "FIRE", 0, 0, 0.165, WHITE, stretch=1.45, gap=20)
+    if name in ("fire", "fire_back"):
+        c.drawPaint(_paint(PANEL))
+        if name == "fire_back":  # to be read in a mirror
+            c.scale(-1, 1)
+        text(c, "FIRE", 0, 0, 0.125, SILVER, stretch=0.86, gap=6)
     elif name == "service":
-        text(c, "HARBOURSIDE FIRE & RESCUE", 0, 0, 0.180, WHITE, stretch=0.86, gap=7)
+        c.drawPaint(_paint(YELLOW))
+        text(c, "AVON FIRE & RESCUE SERVICE", 0, 0, 0.098, BLUE, stretch=1.13, gap=4)
+    elif name == "badge":
+        c.drawPaint(_paint(PANEL))
+        c.drawPath(_path([(-0.485, -0.125), (-0.43, -0.125), (0.485, 0.125), (0.43, 0.125)]), _paint(SILVER))
+        c.drawCircle(0, 0, 0.088, _paint(PANEL))
+        c.drawCircle(0, 0, 0.071, _paint(SILVER, 0.021))
+        _box(c, -0.083, 0.083, -0.019, 0.019, 0xFF24282C)
+        text(c, "VOLVO", 0, 0, 0.024, SILVER, stretch=1.05, gap=8)
+    elif name == "maker":
+        c.drawPaint(_paint(BLACK))
+        text(c, "VOLVO", 0, 0, 0.034, SILVER, stretch=1.45, gap=14, name="Liberation Serif")
+    elif name in ("builder", "tag"):
+        c.drawPaint(_paint(BLACK))
+        at = -0.045 if name == "builder" else 0
+        _slanted(c, "Emergency", at - 0.035, 0, 0.026, WHITE, 0.86, 0)
+        _slanted(c, "one", at + 0.092, 0, 0.026, 0xFFE0281C, 0.95, 0)
+        if name == "builder":
+            text(c, "FL", 0.135, 0, 0.034, SILVER, gap=5)
     elif name == "door":
-        c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeLTRB(-0.30, -0.245, 0.30, 0.245), 0.05, 0.05), _paint(0xFFB01410))
-        _crest(c, 0, 0.06, 0.17)
-        text(c, "HARBOURSIDE", 0, -0.165, 0.040, WHITE, gap=5)
-        text(c, "FIRE & RESCUE", 0, -0.222, 0.033, WHITE, gap=5)
-    elif name == "back":
-        text(c, "FIRE & RESCUE", 0, 0, 0.125, WHITE, stretch=0.88, gap=8)
-    elif name == "sign":
-        c.drawPaint(_paint(0xFF101010))
-        text(c, "KEEP BACK 50 m", 0, 0, 0.050, 0xFFF2F2F2, stretch=0.88, gap=3)
+        # The tag has a cut-off lower corner.
+        tag = [(-0.24, 0.080), (0.420, 0.080), (0.395, -0.080), (-0.24, -0.080)]
+        c.drawPath(_path(tag), _paint(0xFF9C100C))
+        c.drawPath(_path(tag), _paint(WHITE, 0.007))
+        _slanted(c, "AVON", 0.000, 0.028, 0.056, WHITE, 1.25, 6)
+        _slanted(c, "FIRE & RESCUE", 0.112, -0.040, 0.036, WHITE, 1.16, 4)
+        _crest(c, -0.285, 0, 0.140)
+    elif name == "station":
+        text(c, "Station 09", 0, 0.030, 0.036, WHITE, gap=3)
+        text(c, "Temple", 0, -0.034, 0.036, WHITE, gap=3)
+    elif name == "web":
+        text(c, "Follow us @AvonFireRescue", 0, 0.032, 0.030, WHITE, stretch=0.92, gap=1)
+        text(c, "www.avonfire.gov.uk", 0, -0.036, 0.030, WHITE, stretch=0.92, gap=1)
+    elif name == "plate_front":
+        c.drawPaint(_paint(0xFFE4E4DE))
+        text(c, "WU21 LYC", 0, 0.002, 0.079, BLACK, stretch=0.72, gap=14)
     else:
-        c.drawPaint(_paint(0xFFE4E4DE if name.endswith("front") else 0xFFE8B400))
-        text(c, "WX75 QIF", 0, 0.002, 0.079, 0xFF0A0A0A, stretch=0.72, gap=14)
+        c.drawPaint(_paint(0xFFE8B400))
+        text(c, "WU21", 0, 0.047, 0.074, BLACK, stretch=0.72, gap=14)
+        text(c, "LYC", 0, -0.047, 0.074, BLACK, stretch=0.72, gap=14)
 
 
 def draw(file):
