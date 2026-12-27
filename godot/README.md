@@ -24,7 +24,8 @@ godot --headless --path godot --script res://tools/check.gd # tests the rules an
 godot --headless --path godot --export-release Windows build/DriveBristol.exe
 ```
 
-The last step needs Godot's export templates. `assets/` and `street.tscn` are made by these steps, so
+The last step needs Godot's export templates. Pack the program with `7z a -mx=5`: Godot keeps the shapes of the city as they
+are, so that packs to well under half its size, and a zip does not (a file in the project's folder can have 500 MB at most). `assets/` and `street.tscn` are made by these steps, so
 they are not in the repository.
 
 The first import takes about five minutes. Trees, lamps and benches are drawn many at a time, a square of the map
@@ -166,7 +167,7 @@ levels of its own in `scripts/graphics.gd`. L1 and R1 on the start screen change
 through `Pad`, because the Deck's own controls take a number too. `SteamDeck=1` in the environment tries all this on another computer.
 
 ```sh
-godot/tools/deck/pack.sh # makes build/DriveBristol-SteamDeck.tar.gz
+godot/tools/deck/pack.sh # makes build/DriveBristol-SteamDeck.tar.xz
 ```
 
 That download has the Linux and the Windows version, which share one file with the city. Y on the start screen, or V, runs a
