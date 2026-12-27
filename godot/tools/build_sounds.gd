@@ -26,8 +26,8 @@ func _init() -> void:
 	# others there has the bullhorn (youtube.com/watch?v=haJHU1zI78I). The two pitches of its hi-lo are Haztec's here.
 	save("bullhorn", bullhorn())
 	# Its wail and yelp follow recordings made at a Whelen siren box (freesound.org/s/157867 and 157866, no rights reserved).
-	save("ambulance_wail", siren(5.05, func(t: float) -> float: return along(AMBULANCE_WAIL, t * 5.05)))
-	save("ambulance_yelp", siren(0.379, func(t: float) -> float: return along(AMBULANCE_YELP, t * 0.379)))
+	save("ambulance_wail", siren(5.05, func(t: float) -> float: return along(AMBULANCE_WAIL, t * 5.05), SOFTER))
+	save("ambulance_yelp", siren(0.379, func(t: float) -> float: return along(AMBULANCE_YELP, t * 0.379), SOFTER))
 	# A fire engine's wail and yelp, from a recording of a Buckinghamshire one on its way to a call (freesound.org/s/546509):
 	# higher and slower than the police car's. The two-tone is from another British one (freesound.org/s/706295).
 	save("fire_wail", siren(5.35, func(t: float) -> float: return along(FIRE_WAIL, t * 5.35)))
@@ -165,8 +165,20 @@ const OVERTONES := [
 ]
 
 
+## The same for the ambulance: halfway between those and what comes out of the Whelen box itself. Chosen by ear.
+const SOFTER := [
+	[35.5, 34.5, 30.0, 26.5, 25.5, 16.5, 15.5, 10.5],
+	[38.5, 34.5, 34.0, 21.5, 22.5, 14.5, 15.0, 10.5],
+	[40.5, 25.5, 26.5, 17.5, 18.0, 10.5, 11.5, 5.0],
+	[41.0, 22.0, 25.5, 15.5, 15.0, 11.0, 7.5, 4.0],
+	[38.5, 31.0, 26.0, 12.0, 11.0, 5.5, 4.5, -1.5],
+	[38.5, 29.0, 22.5, 12.5, 13.0, 4.5, 1.0, -5.0],
+	[40.0, 24.5, 19.5, 12.0, 15.5, 6.0, -4.0, -10.5],
+]
+
+
 ## A siren's tone, with the overtones of a real one heard through its horn speaker.
-func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
+func siren(seconds: float, pitch: Callable, overtones := OVERTONES) -> PackedFloat32Array:
 	# Short ones are repeated, so that a loop is never shorter than half a second.
 	var repeats := ceili(0.5 / seconds)
 	var sound := silence(seconds * repeats)
@@ -181,10 +193,10 @@ func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	var phase := 0.0
 	for i in count:
 		phase = fposmod(phase + pitches[i] * tune / RATE, 1)
-		var place := clampf((pitches[i] - 750) / 150, 0, OVERTONES.size() - 1.001)
+		var place := clampf((pitches[i] - 750) / 150, 0, overtones.size() - 1.001)
 		var row := int(place)
 		for n in 8:
-			var loudness := lerpf(OVERTONES[row][n], OVERTONES[row + 1][n], place - row)
+			var loudness := lerpf(overtones[row][n], overtones[row + 1][n], place - row)
 			sound[i] += db_to_linear(loudness - 40) * sin(TAU * (n + 1) * phase)
 	return sound
 
