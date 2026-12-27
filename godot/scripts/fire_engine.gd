@@ -30,7 +30,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	look = CarLook.new("res://fire_engine/engine.glb", {"axle": axle, "wheel": WHEEL_RADIUS, "arch": 0.555, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
+	# Little of the sky shows in the lacquer, or the tall red sides look grey between houses.
+	look = CarLook.new("res://fire_engine/engine.glb", {"axle": axle, "wheel": WHEEL_RADIUS, "arch": 0.555, "dirt": 0.45, "mirrored": 0.25}, "", Color.TRANSPARENT, crumple)
 	add_child(look.model)
 	var spray := CarLook.spray(track, REAR_AXLE)
 	spray.scale = Vector3.ONE * 1.35
