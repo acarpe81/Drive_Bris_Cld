@@ -175,10 +175,9 @@ func _beside(at: Vector2, by: float) -> Vector2:
 
 
 func look_round(dt: float) -> void:
-	var stick := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
-	var push := clampf((stick.length() - 0.15) / 0.85, 0, 1)
-	if push > 0:
-		turn_by(stick.normalized() * push * push * STICK * dt)
+	var push := Pad.look(STICK, dt)
+	if push:
+		turn_by(push * dt)
 
 
 ## Poses them where they are drawn, and returns that place.

@@ -6,7 +6,6 @@ extends Node
 
 const SPEED := 0.004 # radians for each pixel of the screen the mouse moves
 const STICK := Vector2(2.8, 1.6) # radians a second with the stick pushed all the way, sideways and up or down
-const SLACK := 0.2 # how far a stick can sit from the middle without being touched
 const LOWEST := -0.6 # radians
 const HIGHEST := 0.95
 const WAIT := 1.0 # seconds before the view swings back
@@ -28,7 +27,10 @@ func _input(event: InputEvent) -> void:
 		else:
 			let_go()
 	elif event is InputEventMouseMotion and held and not behind:
-		_turn(event.screen_relative * SPEED)
+		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_turn(event.screen_relative * SPEED)
+		else: # the button came up without a word
+			let_go()
 
 
 ## Turns by some radians to the right and downwards.
@@ -70,11 +72,9 @@ func clear() -> void:
 func update(dt: float, speed: float) -> void:
 	since += dt
 	behind = Input.is_physical_key_pressed(KEY_C) or Pad.pressed(JOY_BUTTON_RIGHT_STICK)
-	var stick := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
-	var push := clampf((stick.length() - SLACK) / (1 - SLACK), 0, 1)
-	if push > 0 and not behind: # clicking the stick also moves it a little
-		# Squared, so that a small push turns the view slowly.
-		_turn(stick.normalized() * push * push * STICK * dt)
+	var push := Pad.look(STICK, dt)
+	if push and not behind: # clicking the stick also moves it a little
+		_turn(push * dt)
 		since = 0
 	if held or since < WAIT or speed < MOVING:
 		return

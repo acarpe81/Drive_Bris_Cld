@@ -814,17 +814,19 @@ func click(down: bool) -> void:
 	Input.flush_buffered_events()
 
 
-func drag(x: float, y: float) -> void:
+func drag(x: float, y: float, down := true) -> void:
 	var event := InputEventMouseMotion.new()
+	event.button_mask = MOUSE_BUTTON_MASK_RIGHT if down else 0
 	event.screen_relative = Vector2(x, y)
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
 
 ## Pushes the right stick of a gamepad to the right and downwards.
-func push(x: float, y: float) -> void:
+func push(x: float, y: float, device := 0) -> void:
 	for axis: Array in [[JOY_AXIS_RIGHT_X, x], [JOY_AXIS_RIGHT_Y, y]]:
 		var event := InputEventJoypadMotion.new()
+		event.device = device
 		event.axis = axis[0]
 		event.axis_value = axis[1]
 		Input.parse_input_event(event)
@@ -880,6 +882,32 @@ func check_mouse() -> void:
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	after.call(0.1)
 	expect("starting again looks straight ahead", main.look.turn == 0 and main.look.lift == 0, view())
+	click(true)
+	drag(100, 0)
+	var turned: float = main.look.turn
+	drag(100, 0, false)
+	drag(100, 0, false)
+	expect("a button that came up unheard lets go", turned != 0 and not main.look.held and main.look.turn == turned, [turned, main.look.turn])
+	click(false)
+	main.look.clear()
+	Pad.hand = -1
+	push(1, 0)
+	push(-0.7, 0.4, 1)
+	after.call(3)
+	expect("a gamepad that nobody has used does not turn the view", main.look.turn == 0 and main.look.lift == 0, view())
+	push(0, 0)
+	await pad(JOY_BUTTON_LEFT_SHOULDER)
+	after.call(3)
+	expect("nor does another one beside the one in use", Pad.hand == 0 and main.look.turn == 0 and main.look.lift == 0, view())
+	push(0, 0, 1)
+	push(1, 0)
+	after.call(8)
+	var stuck: float = main.look.turn
+	after.call(2)
+	expect("a stick that is stuck stops turning it", main.look.turn == stuck, view())
+	push(0, 0)
+	after.call(0.1)
+	main.look.clear()
 	push(0.15, -0.1)
 	after.call(2)
 	expect("a stick that does not rest quite in the middle changes nothing", main.look.turn == 0 and main.look.lift == 0, view())

@@ -474,7 +474,8 @@ func _process(dt: float) -> void:
 	music.update(minf(dt, 0.1), chase, mode)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
-	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), Graphics.levels()[detail].name]
+	$Screen/Rate.text = "%d frames a second, detail: %s\n%s\nRight mouse button: %s" % [
+		Engine.get_frames_per_second(), Graphics.levels()[detail].name, Pad.report(), "held" if look.held else "up"]
 	_watch_speed(dt)
 
 
