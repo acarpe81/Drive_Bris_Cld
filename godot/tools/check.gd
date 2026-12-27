@@ -1639,7 +1639,7 @@ func check_ambulance() -> void:
 	for i in 4:
 		main.sounds.choose(i)
 		names.append(main.sounds.siren_name())
-	expect("it has an ambulance's sirens and bullhorn", names == ["Siren: Wail", "Siren: Yelp", "Siren: Piercer", "Siren: Piercer"] and main.sounds.horn.stream == load("res://assets/built/bullhorn.res"), names)
+	expect("it has an ambulance's sirens and bullhorn", names == ["Siren: Wail", "Siren: Yelp", "Siren: Two-tone", "Siren: Two-tone"] and main.sounds.horn.stream == load("res://assets/built/bullhorn.res"), names)
 	main.sounds.set_siren(false)
 	var needs := {}
 	for one: Dictionary in main.radio.book.cases:

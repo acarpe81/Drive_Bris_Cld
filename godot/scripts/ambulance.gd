@@ -1,15 +1,18 @@
 class_name Ambulance
 extends DrivenCar
-## The ambulance, a large van made by tools/ambulance, with its blue lights and with back doors that open.
+## The ambulance, made by tools/ambulance: a Mercedes-Benz Sprinter with a box body by WAS, as the South Western
+## Ambulance Service drives in Bristol. Its back doors open, and a lift behind them carries the stretcher.
 
-const LONG := 2.96 # half its length, and half its width
-const WIDE := 1.02
-const HIGH := 2.75
-const WEIGHT := 4200.0 # kg, with the crew and their kit
-const AXLE := 1.83
+const LONG := 3.15 # half its length, and half its width
+const WIDE := 1.12
+const HIGH := 2.90
+const WEIGHT := 5000.0 # kg, the most it may weigh
+const FRONT_AXLE := 2.12 # metres ahead of the middle
+const REAR_AXLE := 1.545 # and behind it
 const TRACK := 0.87
-const WHEEL_RADIUS := 0.345
-const YELLOW := Color(0.80, 0.64, 0.028)
+const WHEEL_RADIUS := 0.357
+const YELLOW := Color(0.79, 0.71, 0.034)
+const LIFTS := 0.72 # metres from the road to the floor inside
 const BEAM := 9.0
 
 var body: Node3D
@@ -21,22 +24,22 @@ var inner: OmniLight3D # over the patient, seen when the doors are open
 
 
 func _init() -> void:
-	size_up(LONG, WIDE, WEIGHT, AXLE, TRACK, Crumple.new(LONG, WIDE, HIGH, Vector2(0.95, 0.5)))
+	size_up(LONG, WIDE, WEIGHT, (FRONT_AXLE + REAR_AXLE) / 2, TRACK, Crumple.new(LONG, WIDE, HIGH, Vector2(0.95, 0.5)))
 	crumple.paint = YELLOW
 	engine_pitch = 0.78
-	sirens = [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_piercer", "Piercer"]]
+	sirens = [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_twotone", "Two-tone"]]
 	horn = "bullhorn"
-	view_back = 2.3
-	view_up = 1.0
+	view_back = 2.8
+	view_up = 1.15
 
 
 func _ready() -> void:
-	look = CarLook.new("res://ambulance/car.glb", {"axle": AXLE, "wheel": WHEEL_RADIUS, "arch": 0.41, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
+	look = CarLook.new("res://ambulance/car.glb", {"axle": axle, "ahead": FRONT_AXLE - axle, "wheel": WHEEL_RADIUS, "arch": 0.45, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
 	add_child(look.model)
 	body = look.body
 	lamps = look.lamps
-	look.model.add_child(CarLook.spray(TRACK, AXLE))
-	look.model.add_child(CarLook.ground_shade(Vector2(WIDE - 0.02, LONG - 0.02), TRACK, AXLE))
+	look.model.add_child(CarLook.spray(TRACK, REAR_AXLE))
+	look.model.add_child(CarLook.ground_shade(Vector2(WIDE - 0.02, LONG - 0.02), TRACK, axle, FRONT_AXLE - axle))
 	super()
 	throw_shadow()
 	_add_lights()
@@ -46,18 +49,24 @@ func _ready() -> void:
 ## A van pulls away more slowly than the police car, and leans on its tyres sooner in bends.
 func _equip() -> void:
 	super()
-	handling.carry(0.92, 0.88, 0.86, AXLE, 1.9)
+	handling.carry(0.92, 0.88, 0.86, axle, 1.9)
 
 
 func throw_shadow() -> void:
 	look.throw_shadow(LONG, WIDE, HIGH)
 
 
-## Opens or shuts the back doors. With them open, the ramp is down and the light is on.
+## Opens or shuts the back doors. With them open, the lift is unfolded and the light is on.
 func open_doors(wide_open: bool) -> void:
 	(body.get_node("DoorsOpen") as Node3D).visible = wide_open
 	(body.get_node("DoorsShut") as Node3D).visible = not wide_open
+	(body.get_node("Lift") as Node3D).visible = wide_open
 	inner.visible = wide_open
+
+
+## Puts the lift anywhere from the road, 0, to the floor inside, 1.
+func raise_lift(by: float) -> void:
+	(body.get_node("Lift") as Node3D).position.y = LIFTS * by
 
 
 ## Whether the driver can be seen at the wheel.
@@ -71,7 +80,7 @@ func seat_driver(there: bool) -> void:
 func _add_lights() -> void:
 	for side: int in [-1, 1]:
 		var beam := SpotLight3D.new()
-		beam.position = Vector3(side * 0.72, 0.92, -2.9)
+		beam.position = Vector3(side * 0.76, 0.94, -3.0)
 		beam.rotation = Vector3(-0.08, side * -0.03, 0)
 		beam.light_color = Color(0.92, 0.95, 1)
 		beam.light_energy = BEAM
@@ -87,7 +96,7 @@ func _add_lights() -> void:
 		beams.append(beam)
 
 		var blue := OmniLight3D.new()
-		blue.position = Vector3(side * 0.6, 3.05, -0.80 if side < 0 else 2.70)
+		blue.position = Vector3(side * 0.6, 3.08, -0.85 if side < 0 else 3.25)
 		blue.light_color = Color(0.06, 0.2, 1)
 		blue.light_energy = 0
 		blue.omni_range = 40 # without shadows it shines through houses
@@ -97,7 +106,7 @@ func _add_lights() -> void:
 		body.add_child(blue)
 		beacons.append(blue)
 	brake_glow = SpotLight3D.new() # backwards and down, on the road
-	brake_glow.position = Vector3(0, 1.0, 3.0)
+	brake_glow.position = Vector3(0, 1.0, 3.25)
 	brake_glow.rotation = Vector3(-0.35, PI, 0)
 	brake_glow.light_color = Color(1, 0.07, 0.03)
 	brake_glow.spot_range = 9
@@ -105,7 +114,7 @@ func _add_lights() -> void:
 	brake_glow.spot_angle_attenuation = 0.8
 	body.add_child(brake_glow)
 	inner = OmniLight3D.new()
-	inner.position = Vector3(0, 2.15, 1.2)
+	inner.position = Vector3(-0.2, 2.35, 1.4)
 	inner.light_color = Color(0.93, 0.97, 1)
 	inner.light_energy = 1.6
 	inner.omni_range = 5.5

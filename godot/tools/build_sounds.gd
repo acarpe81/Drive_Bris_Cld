@@ -21,10 +21,9 @@ func _init() -> void:
 	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
 	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
-	# English ambulances carry a wail, a yelp, a piercer and a bullhorn, says the NHS specification for them (England,
-	# PRN02159, C41). In a recording of a West Midlands one (freesound.org/s/824560) the first two are those above.
-	# The piercer sweeps 800 times a minute, as published and as measured from Haztec's sample of it.
-	save("siren_piercer", siren(0.0752, func(t: float) -> float: return lerpf(840, 1665, climb(t))))
+	# The ambulance has the first three of these and a bullhorn. That is what the siren of Bristol's Sprinters, a Whelen
+	# 295, is listed with: wail, yelp and hi-lo (youtube.com/watch?v=ZahdTZ5aoZs, WX67 ECW in Bristol, 2018). A film of
+	# others there has the bullhorn (youtube.com/watch?v=haJHU1zI78I). The two pitches of its hi-lo are Haztec's here.
 	save("bullhorn", bullhorn())
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:

@@ -119,10 +119,16 @@ races to the Bristol Royal Infirmary or Southmead Hospital. One bar shows how th
 - `scripts/rescue.gd` plays the films. The crew are the officer's figure in green, with clips of the arrest and of walking.
 - `scripts/hospital.gd` has the two ways in. The map does not say where ambulances stop, so both places are guesses, and
   the doors and signs are invented.
-- `scripts/ambulance.gd` is the van, with its doors and lights.
+- `scripts/ambulance.gd` is the ambulance, with its doors, its tail lift and its lights.
 
-The van is built by `tools/ambulance`: `van.py` has its shape, `marks.py` its markings, and `build.py` writes
-`ambulance/car.glb`, `markings.png` and `stretcher.glb`. The service, the call sign and the plate are invented.
+It is the kind that the South Western Ambulance Service runs in Bristol: a Mercedes-Benz Sprinter 519 with a box body by
+WAS, 6.55 m long. The outside was measured from three photos of such vehicles (`Mercedes_Benz_Sprinter_-_54726436799.jpg`,
+`SouthWesternAmbulance.jpg` and `South_Western_Ambulance_Service.jpg` on Wikimedia Commons) with the maker's length,
+width and wheelbase. The siren has the tones of the one they are listed with, a Whelen 295. Its plate, its number and the
+call sign are invented, and the inside is only roughly like the real one.
+
+It is built by `tools/ambulance`: `van.py` has its shape, `marks.py` its markings, and `build.py` writes
+`ambulance/car.glb`, `markings.png` and `stretcher.glb`, in two or three minutes.
 
 ```
 pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow

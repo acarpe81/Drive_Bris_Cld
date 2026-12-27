@@ -228,7 +228,7 @@ func _finish(from: BaseMaterial3D, shape: Dictionary, folder: String, paint: Col
 
 
 ## The dark patch that a car makes on the road under it.
-static func ground_shade(half_size: Vector2, track: float, axle: float) -> MeshInstance3D:
+static func ground_shade(half_size: Vector2, track: float, axle: float, ahead := 0.0) -> MeshInstance3D:
 	var made := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = half_size * 2 + Vector2.ONE
@@ -236,6 +236,7 @@ static func ground_shade(half_size: Vector2, track: float, axle: float) -> MeshI
 	look.shader = load("res://shaders/car_ground.gdshader")
 	look.set_shader_parameter("half_size", half_size)
 	look.set_shader_parameter("wheels", Vector2(track, axle))
+	look.set_shader_parameter("ahead", ahead)
 	plane.material = look
 	made.mesh = plane
 	made.position.y = 0.025

@@ -7,6 +7,7 @@ varying vec3 on_car;
 varying vec3 car_normal;
 
 uniform float axle = 1.488; // metres from the middle to each axle
+uniform float ahead = 0.0; // how much further from the middle the front axle is than that, and the rear axle less
 uniform float wheel = 0.385;
 uniform float arch = 0.44;
 
@@ -26,7 +27,7 @@ float dirt_noise(vec3 p) {
 }
 
 float from_axle() {
-	return length(vec2(abs(on_car.z) - axle, on_car.y - wheel));
+	return length(vec2(abs(on_car.z + ahead) - axle, on_car.y - wheel));
 }
 
 float grime() {

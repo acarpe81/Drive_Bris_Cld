@@ -1,7 +1,7 @@
 class_name Rescue
 extends Node3D
 ## The short films of the ambulance game. At the scene, the crew of two run to the patient, kneel beside them, and
-## push the stretcher up the ramp. At the hospital, they roll it out and in through the doors. Enter skips a film.
+## take the stretcher aboard on the lift. At the hospital, they roll it out and in through the doors. Enter skips a film.
 ## The people move by the clips made for the walkers and for the arrest; only the hands on the stretcher are posed here.
 
 enum Scene { NONE, FADE_IN, RUN, CARE, LOAD, UNLOAD, INSIDE, LEAVING }
@@ -10,19 +10,25 @@ const FADE := 0.4 # seconds
 const RUN_SPEED := 4.0 # m/s
 const LONGEST_RUN := 9.0 # metres; the film begins this close to the patient
 const CARE_FOR := 3.6 # seconds
-const LOAD_FOR := 5.2
-const UNLOAD_FOR := 4.8
+const LOAD_FOR := 7.0
 const PUSH_SPEED := 1.5 # m/s
 const SOLID := Walls.HOUSES | Walls.RAILS | Walls.THINGS | Walls.LAMPS
 
 # The van, in metres from its middle. Minus is behind it.
-const HALF_VAN := Vector2(1.08, 3.02)
-const FLOOR := 0.66 # as in tools/ambulance/van.py
-const RAMP_TOP := -2.9
-const RAMP_FOOT := -4.45
+const HALF_VAN := Vector2(1.18, 3.25)
+const FLOOR := 0.78 # as in tools/ambulance/van.py
+const LIFT_TOP := 0.06 # the lift when it is down, as in tools/ambulance/build.py
+const LIFT_EDGE := -4.88
+const FLAP_FOOT := -5.12
 const LOADED := -1.15 # the middle of the stretcher when it is inside
-const OUTSIDE := -7.2 # and when it is behind the ramp
+const LIFTED := Vector2(0.20, -4.0) # when it is on the lift, and how far that is to the right
+const OUTSIDE := -7.2 # and when it is behind the van
 const BEHIND := 9.4 # metres that the stretcher and those who push it need
+# The stretcher is rolled on to the lift, raised, and pulled inside, from and to these times in seconds. When it comes
+# out, the same is played backwards.
+const ROLLS := Vector2(0.2, 2.4)
+const RISES := Vector2(2.6, 4.5)
+const SLIDES := Vector2(4.7, 6.8)
 
 const WHEELS := 0.70 # from the middle of the stretcher to its wheels
 const MATTRESS := 0.845
@@ -76,6 +82,7 @@ var shot := -1
 var eye := Vector3.ZERO
 var drift := 0.0
 var voices: Array[AudioStreamPlayer3D] = []
+var strode := Vector2.INF # where the crew were along the van when last shown
 
 
 func _init(the_main: Node3D, the_van: Ambulance) -> void:
@@ -234,7 +241,7 @@ func update(dt: float) -> void:
 		Scene.UNLOAD:
 			if before < 0.1 and clock >= 0.1:
 				_sound("car_door", van.position + Vector3.UP, 0.8)
-			if clock >= UNLOAD_FOR:
+			if clock >= LOAD_FOR:
 				_go(Scene.INSIDE)
 		Scene.INSIDE:
 			if clock * PUSH_SPEED >= _way_in().x:
@@ -252,6 +259,7 @@ func _go(to: Scene) -> void:
 	stage = to
 	clock = 0
 	shown_to = 0
+	strode = Vector2.INF
 	shot = -1
 	var rolling := to in [Scene.LOAD, Scene.UNLOAD, Scene.INSIDE]
 	if to == Scene.LEAVING:
@@ -292,8 +300,8 @@ func _plan_run() -> void:
 	long = 0
 	var from := van.handling.pos
 	var best := INF
-	for right: float in [-1.6, 1.6]:
-		for ahead: float in [2.0, 0.0, -2.0, -3.8]:
+	for right: float in [-1.75, 1.75]:
+		for ahead: float in [2.0, 0.0, -2.0, -4.1]:
 			var at := Arrest._spot(van.handling, right, ahead)
 			if at.distance_to(lying) < best and not _hits(at, lying) and not _hits(at, goals[1]):
 				best = at.distance_to(lying)
@@ -317,7 +325,7 @@ func _room_behind() -> bool:
 	var was := it.pos
 	for ahead: float in [0.0, 1.5, 3.0, 5.0, -1.5]:
 		it.pos = was + CarState.facing(it.heading) * ahead
-		var free := not _walled(Vector2(-0.95, -BEHIND), Vector2(0.95, -3.1))
+		var free := not _walled(Vector2(-0.95, -BEHIND), Vector2(0.95, -3.4))
 		if ahead != 0:
 			free = free and not _walled(-HALF_VAN, HALF_VAN)
 		if free:
@@ -354,7 +362,7 @@ func _clear(at: Vector2, heading: float) -> void:
 	var it := CarState.new()
 	it.pos = at
 	it.heading = heading
-	var ground := Arrest._box(it, Vector2(-1.6, -BEHIND - 1), Vector2(1.6, 3.4))
+	var ground := Arrest._box(it, Vector2(-1.6, -BEHIND - 1), Vector2(1.6, 3.6))
 	main.traffic.cars.assign(main.traffic.cars.filter(func(c: TrafficCar) -> bool:
 		return not Arrest._meet(Arrest._box(c, Vector2(-c.wide, -c.half), Vector2(c.wide, c.half)), ground)))
 	main.people.walkers.assign(main.people.walkers.filter(func(w: Walker) -> bool:
@@ -395,10 +403,10 @@ func film(camera: Camera3D, dt: float, ahead: float) -> void:
 			var what := Terrain.at(lying, van.handling.y) + Vector3.UP * 0.5
 			_shoot(camera, CARE_FROM, what, _heading(lie), what, 42 - now * 0.8)
 		Scene.LOAD:
-			_show_ramp(lerpf(OUTSIDE, LOADED, smoothstep(0.2, LOAD_FOR - 0.4, now)), passed, 1.0, (LOADED - OUTSIDE) / (LOAD_FOR - 0.6))
+			_show_lift(now, passed)
 			_shoot_van(camera)
 		Scene.UNLOAD:
-			_show_ramp(lerpf(LOADED, OUTSIDE, smoothstep(0.3, UNLOAD_FOR, now)), passed, -1.0, (LOADED - OUTSIDE) / (UNLOAD_FOR - 0.3))
+			_show_lift(LOAD_FOR - now, passed)
 			_shoot_van(camera)
 		Scene.INSIDE:
 			_show_inside(now, passed)
@@ -439,33 +447,52 @@ func _show_care(now: float) -> void:
 		crew[i].player.seek(KNEEL_FROM + pingpong(now + i * 1.1, part), true)
 
 
-## How high the floor under a wheel is, `s` metres ahead of the middle of the van.
-static func _floor(s: float) -> float:
-	return FLOOR * clampf((s - RAMP_FOOT) / (RAMP_TOP - RAMP_FOOT), 0, 1)
+## How high the ground, the flap of the lift, or the lift is under a wheel, `s` metres ahead of the middle of the van.
+static func _ground(s: float) -> float:
+	return LIFT_TOP * clampf((s - FLAP_FOOT) / (LIFT_EDGE - FLAP_FOOT), 0, 1)
 
 
-## The stretcher on the ramp, or on the ground behind it. `way` is 1 going in and -1 coming out.
-func _show_ramp(s: float, passed: float, way: float, pace: float) -> void:
+## The stretcher on its way in, `now` seconds after it began. One of the crew pushes it on to the lift and stays on the
+## road, and the other pulls it in from inside.
+func _show_lift(now: float, passed: float) -> void:
 	var stands := van.global_transform * van.look.model.transform
-	var front := _floor(s + WHEELS)
-	var back := _floor(s - WHEELS)
-	bed.transform = stands * Transform3D(Basis(Vector3.RIGHT, atan2(front - back, WHEELS * 2)), Vector3(0, (front + back) / 2, -s))
+	var risen := smoothstep(RISES.x, RISES.y, now)
+	var rolled := lerpf(OUTSIDE, LIFTED.y, smoothstep(ROLLS.x, ROLLS.y, now))
+	var pulled := lerpf(LIFTED.y, LOADED, smoothstep(SLIDES.x, SLIDES.y, now))
+	var s := rolled + pulled - LIFTED.y
+	var right := lerpf(LIFTED.x, 0, inverse_lerp(LIFTED.y, LOADED, pulled))
+	van.raise_lift(risen)
+	var up := (FLOOR - LIFT_TOP) * risen
+	var front := _ground(s + WHEELS) + up
+	var back := _ground(s - WHEELS) + up
+	bed.transform = stands * Transform3D(Basis(Vector3.RIGHT, atan2(front - back, WHEELS * 2)), Vector3(right, (front + back) / 2, -s))
 	_lay_patient()
-	# One pushes, and the other walks beside it as far as the ramp.
-	var pusher := s - ARMS * way
-	var other := clampf(s + 0.5, -20, RAMP_FOOT - 0.35)
 	var ways: Array[Transform3D] = [
-		Transform3D(Basis(Vector3.UP, 0.0 if way > 0 else PI), Vector3(0, _floor(pusher), -pusher)),
-		Transform3D(Basis(Vector3.UP, 0.0 if way > 0 else PI), Vector3(-0.86, 0, -other)),
+		Transform3D(Basis(), Vector3(LIFTED.x, 0, ARMS - rolled)),
+		Transform3D(Basis(Vector3.UP, PI), Vector3(right, FLOOR, -pulled - ARMS)),
 	]
 	for i in 2:
 		crew[i].node.transform = stands * ways[i] * Transform3D(Basis.from_scale(Vector3.ONE * LOOKS[i].tall), Vector3.ZERO)
-	var still := other != s + 0.5
-	crew[0].act("walk", 0.2)
-	crew[0].player.advance(passed * pace / 1.415)
-	crew[1].act("idle" if still else "walk", 0.3)
-	crew[1].player.advance(passed * (1.0 if still else pace / 1.415))
-	_reach(crew[0], bed.transform * Vector3(-HANDLE.x * way, HANDLE.y, HANDLE.z * way), bed.transform * Vector3(HANDLE.x * way, HANDLE.y, HANDLE.z * way))
+	var moved := Vector2(rolled, pulled) - strode if strode != Vector2.INF else Vector2.ZERO
+	strode = Vector2(rolled, pulled)
+	_step(crew[0], moved.x, passed)
+	_step(crew[1], -moved.y, passed)
+	if now < RISES.x:
+		_hold(crew[0], 1)
+	if now > RISES.y:
+		_hold(crew[1], -1)
+
+
+## Walks somebody `by` metres ahead, or backwards, or lets them stand.
+func _step(who: Arrest.Actor, by: float, passed: float) -> void:
+	var walks := absf(by) > 0.15 * passed
+	who.act("walk" if walks else "idle", 0.3)
+	who.player.advance(by / 1.415 if walks else passed)
+
+
+## Puts somebody's hands on the stretcher, at its foot, 1, or its head, -1.
+func _hold(who: Arrest.Actor, end: float) -> void:
+	_reach(who, bed.transform * Vector3(-HANDLE.x * end, HANDLE.y, HANDLE.z * end), bed.transform * Vector3(HANDLE.x * end, HANDLE.y, HANDLE.z * end))
 
 
 ## Metres from the back of the van to the doors, and the bend on the way.
@@ -514,7 +541,7 @@ func _reach(who: Arrest.Actor, left: Vector3, right: Vector3) -> void:
 # The camera.
 
 func _shoot_van(camera: Camera3D) -> void:
-	var what := van.position + Vector3(sin(van.handling.heading), 0, cos(van.handling.heading)) * 4.1 + Vector3.UP * 1.15
+	var what := van.position + Vector3(sin(van.handling.heading), 0, cos(van.handling.heading)) * 4.4 + Vector3.UP * 1.25
 	var places := VAN_FROM.map(func(p: Vector3) -> Vector3: return p - Vector3(0, 0, 4.1))
 	_shoot(camera, places, what, van.handling.heading, what, 48)
 
@@ -551,7 +578,7 @@ func _sees(from: Vector3, what: Vector3) -> bool:
 	for other in others:
 		if other.pos.distance_squared_to(b) > 300:
 			continue
-		var box := Arrest._box(other, Vector2(-1.2, -other.half - 0.2), Vector2(1.2, other.half + 0.2))
+		var box := Arrest._box(other, Vector2(-1.3, -other.half - 0.2), Vector2(1.3, other.half + 0.2))
 		if Geometry2D.is_point_in_polygon(b, box):
 			return false
 		if (other != van.handling or stage < Scene.LOAD) and not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([a, b]), box).is_empty():
