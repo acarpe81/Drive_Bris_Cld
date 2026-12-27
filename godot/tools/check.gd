@@ -1933,6 +1933,7 @@ func look_at_fire(man: Firefighter, at: Vector3) -> void:
 
 
 func check_game() -> void:
+	car.player_drives = false # the parts before this may have handed it back to the keys
 	main.reset()
 	main.set_process(true)
 	main.set_physics_process(true)

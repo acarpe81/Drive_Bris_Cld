@@ -192,7 +192,7 @@ def _arch(p, axle, add):
             add("trim", _strip(p.v[line], p.v[line] + [-0.05, 0, 0]))
     t = np.linspace(-0.10, np.pi + 0.10, 40)
     arc = np.stack([np.zeros(40), WHEEL + np.sin(t) * (ARCH + 0.012), axle + np.cos(t) * (ARCH + 0.012)], 1)
-    add("dark", _strip(arc + [0.96, 0, 0], arc + [0.40, 0, 0]), block((0.02, 0.92, 0.92), (0.40, 0.57, axle), 0.005))
+    add("dark", _strip(arc + [0.96, 0, 0], arc + [0.40, 0, 0]), block((0.02, 0.73, 0.92), (0.40, 0.675, axle), 0.005))
     return p
 
 

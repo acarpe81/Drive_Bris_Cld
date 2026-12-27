@@ -34,7 +34,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	look = CarLook.new("res://ambulance/car.glb", {"axle": axle, "ahead": FRONT_AXLE - axle, "wheel": WHEEL_RADIUS, "arch": 0.45, "dirt": 0.45}, "", Color.TRANSPARENT, crumple)
+	look = CarLook.new("res://ambulance/car.glb", {"axle": axle, "ahead": FRONT_AXLE - axle, "wheel": WHEEL_RADIUS, "arch": 0.45, "dirt": 0.45, "mirrored": 0.25}, "", Color.TRANSPARENT, crumple)
 	add_child(look.model)
 	body = look.body
 	lamps = look.lamps
