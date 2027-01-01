@@ -142,6 +142,7 @@ func _start_as_asked(which: int) -> void:
 		play_as(menu.car == StartMenu.GETAWAY)
 		if not chase.getaway:
 			car.use_car(menu.car != 0) # the unmarked one to follow somebody in
+		hud.show_keys()
 	start_in(which)
 
 

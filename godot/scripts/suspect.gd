@@ -88,10 +88,10 @@ func place(from: int, to: int, police: Vector2) -> void:
 func set_off(police: Vector2) -> void:
 	var best := INF
 	for i in roads.starts.size():
-		if not roads.for_route[i]:
-			continue
 		var a := roads.starts[i]
 		var b := roads.ends[i]
+		if not roads.for_route[i] or roads.shut.has(Vector2i(a, b)):
+			continue
 		var near := Geometry2D.get_closest_point_to_segment(pos, roads.nodes[a], roads.nodes[b])
 		var score := near.distance_to(pos)
 		if score > 30 or score > best:
@@ -163,12 +163,12 @@ func _choose(from: int, at: int, police: Vector2) -> int:
 	var best := from # at a dead end, turn round
 	var best_score := -INF
 	for id in roads.links[at]:
-		if id == from:
+		if id == from or roads.shut.has(Vector2i(at, id)):
 			continue
 		var turn := absf(angle_difference(inbound, heading_to(here, roads.nodes[id])))
 		var gain := roads.nodes[roads.follow_to_junction(at, id)].distance_to(police) - here.distance_to(police)
 		var score := clampf(gain, -60, 60) - turn * 8
-		if not roads.on_loop[id]:
+		if not roads.on_loop[id] or roads.leads_nowhere(at, id):
 			score -= 300
 		score -= visits.get(id, 0) * 70 # or it would circle traffic islands
 		score += chance.randf() * 110 # enough chance that no two chases take the same route
@@ -190,6 +190,16 @@ func _extend_path(police: Vector2) -> void:
 		length += maxf(1, roads.nodes[at].distance_to(roads.nodes[next]))
 		path.append(next)
 		visits[next] = visits.get(next, 0) + 1
+
+
+# Whether the car is on the road after the next node already, without having been to the node: a driver who cuts a
+# hairpin would otherwise turn back for it, and go round and round.
+func _has_cut(at: Vector2) -> bool:
+	var after := roads.nodes[path[1]]
+	if (at - roads.nodes[previous]).dot(after - at) > 0:
+		return false
+	var off := Geometry2D.get_closest_point_to_segment(pos, at, after).distance_to(pos)
+	return off < 2.5 and off < Geometry2D.get_closest_point_to_segment(pos, roads.nodes[previous], at).distance_to(pos)
 
 
 # The point a set distance ahead along the planned roads.
@@ -232,7 +242,7 @@ func think(dt: float, police: Vector2) -> void:
 	# Move on once past the next node, measured along the road, so a wide line still counts.
 	while path.size() > 1:
 		var at := roads.nodes[path[0]]
-		if (at - pos).dot((at - roads.nodes[previous]).normalized()) > 2:
+		if (at - pos).dot((at - roads.nodes[previous]).normalized()) > 2 and not _has_cut(at):
 			break
 		previous = path[0]
 		path.remove_at(0)

@@ -77,7 +77,7 @@ func start() -> void:
 	if lane.is_empty():
 		return
 	var traffic: Traffic = main.traffic
-	wanted = traffic.make(Traffic.KINDS[0], lane.lane, lane.start)
+	wanted = traffic.make(Traffic.KINDS[0], lane.lane, lane.start, true)
 	wanted.manner = 0.9
 	wanted.deaf = true
 	wanted.crumple = main.chase.suspect.crumple
@@ -128,13 +128,14 @@ func _find_lane() -> Dictionary:
 	var here: Vector2 = main.car.handling.pos
 	var traffic: Traffic = main.traffic
 	var routes: Routes = main.routes()
+	traffic.find_shut()
 	var spare := {}
 	for attempt in 3000:
 		var lane: Dictionary = traffic.lanes[chance.randi() % traffic.lanes.size()]
 		var start: int = chance.randi() % (lane.points.size() - 1)
 		var at: Vector2 = lane.points[start]
 		var off := at.distance_to(here)
-		if off < NEAREST or off > FURTHEST or lane.width < 5 or lane.rise.is_finite():
+		if off < NEAREST or off > FURTHEST or lane.shut or lane.width < 5 or lane.rise.is_finite():
 			continue
 		var id := routes.near(at, Terrain.ground(at))
 		if routes.place(id).distance_to(at) > 12 or main.clear_view(here, at):
@@ -238,7 +239,8 @@ func _tail(dt: float, me: CarState, alarm: bool) -> void:
 	if alarm and distance < LIGHT_WITHIN and visible:
 		_light_up()
 		return
-	if visible and behind and distance < CHECK_WITHIN and checked < 1:
+	# From the side will do when it is this near, as on a small roundabout.
+	if visible and (behind or distance < 20) and distance < CHECK_WITHIN and checked < 1:
 		checked = minf(1, checked + dt / CHECK_SECONDS)
 		if checked >= 1:
 			_say("ready", INF, true)

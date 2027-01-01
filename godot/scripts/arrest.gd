@@ -686,7 +686,7 @@ func film(camera: Camera3D, dt: float, ahead: float) -> void:
 			_shoot_run(camera, officer.node.position)
 		Stage.FLED:
 			officer.player.advance(passed)
-			_watch(camera)
+			_watch(camera, dt)
 		Stage.ARRESTING, Stage.LEAVING:
 			if officer.node.visible and officer.clip in ["arrest", "detain"]:
 				officer.node.transform = _mirror(_stand())
@@ -787,11 +787,16 @@ func _shoot_run(camera: Camera3D, at: Vector3) -> void:
 	_point(camera, from, what, clampf(rad_to_deg(2 * atan(1.7 / from.distance_to(what))), 24, 50))
 
 
-## From where the camera is, after the car that is getting away.
-func _watch(camera: Camera3D) -> void:
-	var gone := suspect_car.get_global_transform_interpolated().origin + Vector3.UP * 0.8
-	var both := officer.node.position.lerp(gone, 0.7) + Vector3.UP * 0.2
-	_point(camera, camera.position, both, 52)
+## From where the camera is, after the car that is getting away, with the officer at the edge of the picture if they
+## are near it. The camera may be between the two, so it turns by angles and not to a point between them.
+func _watch(camera: Camera3D, dt: float) -> void:
+	var to_car := (suspect_car.get_global_transform_interpolated().origin + Vector3.UP * 0.9 - camera.position).normalized()
+	var to_officer := (officer.node.position + Vector3.UP * 1.1 - camera.position).normalized()
+	var apart := to_car.angle_to(to_officer)
+	var way := to_car.slerp(to_officer, minf(0.3, 0.2 / maxf(apart, 0.01))) if apart < 2.5 else to_car
+	var looking := -camera.basis.z
+	way = looking.slerp(way, 1 - exp(-14 * dt)) if looking.angle_to(way) < 2.5 else way
+	_point(camera, camera.position, camera.position + way * 6, lerpf(camera.fov, 52, 1 - exp(-6 * dt)))
 
 
 func _point(camera: Camera3D, eye: Vector3, what: Vector3, wide: float) -> void:

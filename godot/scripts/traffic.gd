@@ -118,6 +118,17 @@ func _add_lane(road: Dictionary, from: int, to: int, line: PackedVector2Array, l
 	})
 
 
+## Marks the lanes that go through a house, by an arch or a passage that the game does not have. Nobody minds if an
+## everyday car does that, but one that the player follows had better not.
+func find_shut() -> void:
+	if lanes and lanes[0].has("shut"):
+		return
+	for lane in lanes:
+		lane.shut = false
+		for i in range(1, lane.points.size()):
+			lane.shut = lane.shut or not clear_view.call(lane.points[i - 1], lane.points[i])
+
+
 static func _trim(points: PackedVector2Array, cut: float) -> PackedVector2Array:
 	while points.size() > 2 and points[0].distance_to(points[1]) <= cut:
 		cut -= points[0].distance_to(points[1])
@@ -168,8 +179,9 @@ func _spawn(player: CarState, anywhere: bool) -> TrafficCar:
 
 
 ## A car on its way along a lane, from one of its points.
-func make(kind: Dictionary, lane: Dictionary, start: int) -> TrafficCar:
+func make(kind: Dictionary, lane: Dictionary, start: int, fussy := false) -> TrafficCar:
 	var car := TrafficCar.new()
+	car.fussy = fussy
 	car.kind = kind
 	car.half = kind.half
 	car.wide = kind.wide
@@ -201,18 +213,22 @@ func _extend(car: TrafficCar) -> void:
 	while ahead < 60:
 		var arriving := CarState.heading_to(car.path[-2], car.path[-1])
 		var all: Array = leaving.get(car.lane.to, [])
+		if car.fussy:
+			all = all.filter(func(next: Dictionary) -> bool: return not next.get("shut", false))
 		var options := all.filter(func(next: Dictionary) -> bool: return next.to != car.lane.from and (next.big or not car.kind.big))
 		var best := {}
 		var best_score := -INF
 		for next: Dictionary in options if options else all:
 			var bend := absf(angle_difference(arriving, CarState.heading_to(next.points[0], next.points[1])))
-			var score := chance.randf() * 1.6 - bend - (9.0 if next.to == car.lane.from else 0.0) + (0.5 if next.big else 0.0)
+			var score: float = chance.randf() * 1.6 - bend - (9.0 if next.to == car.lane.from else 0.0) + (0.5 if next.big else 0.0) - 2.5 * car.seen.get(next.to, 0)
 			if score > best_score:
 				best_score = score
 				best = next
 		if best.is_empty():
 			break
 		car.lane = best
+		if car.fussy:
+			car.seen[best.to] = car.seen.get(best.to, 0) + 1
 		for i in best.points.size():
 			var length: float = best.points[i].distance_to(car.path[-1])
 			car.path.append(best.points[i])

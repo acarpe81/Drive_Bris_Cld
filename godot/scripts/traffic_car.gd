@@ -23,6 +23,8 @@ var stuck_for := 0.0
 var loose := 0.0 # above zero while knocked out of its lane and sliding, below once it has stopped
 var braking := false
 # For the car that the police are after, before it makes off (traffic_stop.gd).
+var fussy := false # stays out of the lanes that go through a house
+var seen: Dictionary[int, int] = {} # how often a fussy car has come to each node, so that it does not circle a roundabout
 var deaf := false # takes no notice of the siren
 var to_halt := INF # metres until it stops, where it was told to
 var halt_kerb := 0.0 # and how far to the left of its lane it will be there

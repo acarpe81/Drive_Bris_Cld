@@ -69,6 +69,8 @@ func show_keys() -> void:
 		words = words.replace("1 2 3 4: choose", " ".join(range(1, mode.vehicle.sirens.size() + 1)) + ": choose")
 		$Keys.text = mode.keys(words)
 		return
+	if stop.main.stopping:
+		words = words.replace("start a chase", "another ANPR hit")
 	$Keys.text = words.replace(POLICE_KEYS, "").replace(POLICE_PAD_KEYS, "") if chase.getaway else words
 
 

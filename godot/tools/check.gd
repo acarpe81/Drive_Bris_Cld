@@ -411,15 +411,18 @@ func check_pace() -> void:
 	var chase: Chase = main.chase
 	main.put_player(main.street.start.x, main.street.start.z, main.street.start.heading)
 	main.traffic.count = 0
-	var manners := {}
-	for n in 24:
+	var open := {} # speeds away from bends, by kind of driver, in three chases each
+	var spells := {}
+	var chases := {}
+	for n in 48:
 		chase.chance.seed = n * 7919 + 1
 		chase.start(car.handling)
 		var suspect := chase.suspect
-		if manners.has(suspect.manner):
+		var kind := suspect.manner
+		if chases.get(kind, 0) == 3:
 			continue
-		var spells := {}
-		var open: Array[float] = [] # the speeds away from bends
+		chases[kind] = chases.get(kind, 0) + 1
+		var speeds: Array = open.get_or_add(kind, [])
 		for i in int(90 / STEP):
 			# An officer who keeps some way behind, now closer and now further off.
 			var back := 30 + 22 * sin(i * STEP / 7)
@@ -427,11 +430,14 @@ func check_pace() -> void:
 			chase.update(STEP, car.handling, main.suspect_car.move)
 			chase.phase = Chase.Phase.CHASING
 			chase.arrest = 0
-			spells[suspect.spell] = true
+			spells.get_or_add(kind, {})[suspect.spell] = true
 			if i % 60 == 0 and suspect._corner_limit() > 20 and absf(suspect.speed) > 2:
-				open.append(suspect.speed)
-		open.sort()
-		manners[suspect.manner] = [roundi(open[open.size() / 10] * 2.237), roundi(open[open.size() / 2] * 2.237), roundi(open[-open.size() / 10 - 1] * 2.237), spells.keys()]
+				speeds.append(suspect.speed)
+	var manners := {}
+	for kind: String in open:
+		var speeds: Array = open[kind]
+		speeds.sort()
+		manners[kind] = [speeds[speeds.size() / 10], speeds[speeds.size() / 2], speeds[-speeds.size() / 10 - 1]].map(func(v: float) -> int: return roundi(v * 2.237)) + [spells[kind].keys()]
 	print("      mph on open road, slow, middling and fast, by kind of driver: ", manners)
 	expect("every kind of driver turns up", manners.size() == Suspect.MANNERS.size(), manners.keys())
 	expect("each changes speed", manners.values().all(func(m: Array) -> bool: return m[2] - m[0] >= 8 and m[3].size() > 1), manners.size())
@@ -452,9 +458,12 @@ func shadow(back: float, seconds: float, done := Callable()) -> void:
 				trail.append(it.pos)
 			var at := it.pos - CarState.facing(it.heading) * back
 			var far := 0.0
+			var gap := back
+			if stop.wanted and stop.wanted.stuck_for > 5: # as anybody would, give way to cars that are in a jam with it
+				gap += 14
 			for n in range(trail.size() - 1, 0, -1):
 				far += trail[n].distance_to(trail[n - 1])
-				if far >= back:
+				if far >= gap:
 					at = trail[n - 1]
 					break
 			var before := car.handling.pos
@@ -479,6 +488,7 @@ func check_stop() -> void:
 	main.menu.choose_car(StartMenu.STOP)
 	main._start_as_asked(1)
 	expect("the game begins with an unmarked car and its lights off", stop.active() and car.unmarked and not car.lights_on and chase.phase == Chase.Phase.WAITING, stop.stage)
+	expect("the list of keys says what N does here", "N: another ANPR hit" in main.hud.get_node("Keys").text, "")
 	expect("the wanted car is some way off, out of sight, m", stop.distance > TrafficStop.NEAREST - 30 and stop.distance < TrafficStop.FURTHEST + 30 and not stop.visible, stop.distance)
 	var found := []
 	for n in 9:
@@ -543,13 +553,43 @@ func check_stop() -> void:
 		ends[name] = ends.get(name, 0) + 1
 		if chase.phase == Chase.Phase.CHASING:
 			var from := chase.suspect.pos
+			# Somebody boxed in by a jam may take a while to barge out, or be caught there.
+			var boxed_in := traffic.cars.any(func(c: TrafficCar) -> bool: return c.pos.distance_to(from) < 7 and c.speed < 3)
 			for i in int(8 / STEP):
 				main._physics_process(STEP)
-			if chase.suspect.pos.distance_to(from) < 35 or car.held or main.arrest.filming() or traffic.wanted:
+			if (chase.suspect.pos.distance_to(from) < 35 and not boxed_in) or car.held or main.arrest.filming() or traffic.wanted:
 				bad.append([n, name, "did not get away", chase.suspect.pos.distance_to(from), from, car.held, main.arrest.stage])
 	expect("drivers who pull over stop, and those who run, run: each kind", ends.size() == 6, ends)
 	expect("  and what went wrong", bad.is_empty(), bad)
 	expect("  seconds from the lights going on to the stop", took.all(func(t: float) -> bool: return t < 35), took)
+
+	# The film follows a car that makes off while the officer walks up to it, also when it passes the camera.
+	stop.chance.seed = 4
+	chase.chance.seed = 4
+	car.lights_on = false
+	main.start_in(1)
+	trail.clear()
+	shadow(13, 6)
+	car.lights_on = true
+	shadow(13, 30, func() -> bool: return stop.stage == TrafficStop.Stage.LIT)
+	stop.plan = TrafficStop.Plan.WALK
+	shadow(13, 60, func() -> bool: return stop.stage != TrafficStop.Stage.LIT)
+	shadow(11, 10, func() -> bool: return main.arrest.filming())
+	main.arrest.flees_at = 0.6
+	main.set_process(true)
+	main.set_physics_process(true)
+	var widest := 0.0
+	var seen := 0
+	var until := Time.get_ticks_msec() + 30000
+	while main.arrest.filming() and Time.get_ticks_msec() < until:
+		await process_frame
+		if main.arrest.stage == Arrest.Stage.FLED and main.arrest.clock > 0.3:
+			var to_it: Vector3 = main.suspect_car.position + Vector3.UP * 0.8 - main.camera.position
+			widest = maxf(widest, rad_to_deg((-main.camera.basis.z).angle_to(to_it)))
+			seen += 1
+	main.set_physics_process(false)
+	main.set_process(false)
+	expect("the camera keeps a car that makes off in the picture, degrees off", seen > 20 and widest < 42, [widest, seen])
 
 	# What is drawn, when nobody has a hand in it.
 	var drawn := {}
