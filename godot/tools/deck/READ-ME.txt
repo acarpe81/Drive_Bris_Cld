@@ -16,6 +16,6 @@ Steam and R1 together take a screenshot of it.
 
 Controls
 R2 accelerate, L2 brake and reverse, A handbrake, left stick steer, right stick look around (click: look behind)
-B chase, Y blue lights, X siren, D-pad left and right choose a siren, L1 horn, R1 police radio
+B chase, Y blue lights, X siren, D-pad left and right choose a siren, L1 or click the left stick horn, R1 police radio
 D-pad up next tune, D-pad down music on or off, Menu back to the start
 View pause, start somewhere else, or change the graphics with L1 and R1

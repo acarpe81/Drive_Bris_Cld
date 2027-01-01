@@ -27,6 +27,16 @@ const GRAVITY := 9.81
 const HILL := 0.75 # share of a hill's real pull, to keep the driving light
 const MAX_STEP := 1.0 / 240.0
 
+## What sort of vehicle this is. These are the police car's; heavier ones change them (`carry`).
+var power := ENGINE_POWER
+var thrust := MAX_DRIVE_FORCE
+var axles := AXLE_DISTANCE # metres from the middle to each axle
+var spin := YAW_INERTIA # how unwilling it is to turn, for a car of MASS
+var grip := 1.0 # of the tyres, as a share of the police car's
+var brakes := BRAKE_BITE
+var most_steer := MAX_STEER
+var fastest := INF # m/s that a governor on the engine allows
+
 var steer := 0.0
 var wheel_angle := 0.0
 var forward_accel := 0.0
@@ -58,6 +68,16 @@ func feel() -> void:
 	hold = 1.0 - 0.16 * smoothstep(0.1, 0.6, maxf(maxf(c[0], c[1]), maxf(c[2], c[3])))
 
 
+## Makes this a larger vehicle: its shares of the police car's power, pull and grip, and metres from its middle to
+## each axle. Its real weight belongs in `mass`, which only crashes use.
+func carry(power_share: float, pull_share: float, grip_share: float, to_axle: float, unwilling: float) -> void:
+	power = ENGINE_POWER * power_share
+	thrust = MAX_DRIVE_FORCE * pull_share
+	grip = grip_share
+	axles = to_axle
+	spin = YAW_INERTIA * unwilling
+
+
 ## Changes velocity and heading over dt seconds. Moving the car is up to whoever calls this.
 func step(throttle: float, brake: float, steering: float, handbrake: bool, dt: float) -> void:
 	var steps := ceili(dt / MAX_STEP)
@@ -84,15 +104,15 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 		if forward < -0.3:
 			brake_share = throttle ** BRAKE_CURVE
 		else:
-			drive = throttle * minf(MAX_DRIVE_FORCE, ENGINE_POWER * health / maxf(forward, 1))
+			drive = throttle * minf(thrust, power * health / maxf(forward, 1)) * clampf(fastest - forward, 0, 1)
 	braking = brake_share > 0
 
-	var axle_load := MASS * GRAVITY / 2 * hold
-	var bite := BRAKE_BITE if braking else 1.0
+	var axle_load := MASS * GRAVITY / 2 * hold * grip
+	var bite := brakes if braking else 1.0
 	var coast := COAST_FORCE if drive == 0 else 0.0
-	var front := _tyre(forward, left + AXLE_DISTANCE * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,
+	var front := _tyre(forward, left + axles * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,
 		drive / 2, brake_share * BRAKE_SHARE * FRONT_GRIP * axle_load + coast / 2, bite, dt)
-	var rear := _tyre(forward, left - AXLE_DISTANCE * yaw_rate, 0.0, REAR_GRIP * axle_load, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
+	var rear := _tyre(forward, left - axles * yaw_rate, 0.0, REAR_GRIP * axle_load, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
 		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * REAR_GRIP * axle_load + coast / 2, 1.0 if handbrake else bite, dt)
 
 	forward_accel = (front.x + rear.x - DRAG * speed * forward) / MASS
@@ -100,11 +120,11 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 	var pull := GRAVITY * climb * HILL
 	velocity.x += ((pull - forward_accel) * sin(heading) - left_accel * cos(heading)) * dt
 	velocity.y += ((pull - forward_accel) * cos(heading) + left_accel * sin(heading)) * dt
-	yaw_rate += AXLE_DISTANCE * (front.y - rear.y) / YAW_INERTIA * dt
+	yaw_rate += axles * (front.y - rear.y) / spin * dt
 
 	if not handbrake:
-		var limit := FRONT_GRIP * GRAVITY / maxf(speed, 1)
-		var asked := clampf(forward * tan(wheel_angle) / (2 * AXLE_DISTANCE), -limit, limit)
+		var limit := FRONT_GRIP * grip * GRAVITY / maxf(speed, 1)
+		var asked := clampf(forward * tan(wheel_angle) / (2 * axles), -limit, limit)
 		var excess := yaw_rate - asked
 		if excess * yaw_rate > 0:
 			yaw_rate -= excess * minf(STABILITY * dt, 1)
@@ -116,10 +136,10 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 
 
 func _steer_limit(forward: float, left: float) -> float:
-	var cornering := 2 * AXLE_DISTANCE * FRONT_GRIP * GRAVITY / maxf(forward * forward, 1)
+	var cornering := 2 * axles * FRONT_GRIP * grip * GRAVITY / maxf(forward * forward, 1)
 	var slide := atan2(left, forward) if forward > 3 else 0.0
 	var catching := absf(slide) if signf(steer) == signf(slide) else 0.0
-	return minf(MAX_STEER, atan(cornering) + 0.06 + catching)
+	return minf(most_steer, atan(cornering) + 0.06 + catching)
 
 
 ## Force from one axle in the car's frame: x forwards, y to the left. `bite` makes its brakes stronger without

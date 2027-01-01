@@ -24,7 +24,8 @@ godot --headless --path godot --script res://tools/check.gd # tests the rules an
 godot --headless --path godot --export-release Windows build/DriveBristol.exe
 ```
 
-The last step needs Godot's export templates. `assets/` and `street.tscn` are made by these steps, so
+The last step needs Godot's export templates. Pack the program with `7z a -mx=5`: Godot keeps the shapes of the city as they
+are, so that packs to well under half its size, and a zip does not (a file in the project's folder can have 500 MB at most). `assets/` and `street.tscn` are made by these steps, so
 they are not in the repository.
 
 The first import takes about five minutes. Trees, lamps and benches are drawn many at a time, a square of the map
@@ -42,6 +43,8 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
 | `scripts/pursuit.gd`, `pursuer.gd`, `routes.gd` | A game as the getaway driver: its rules, the police cars that drive themselves, and how they find their way |
+| `scripts/fire_game.gd`, `fire_place.gd`, `blaze.gd`, `jet.gd`, `hose.gd`, `firefighter.gd`, `fire_engine.gd`, `fire_station.gd` | The fire engine game; see below |
+| `fire_engine/` | The fire engine, made by `tools/fire_engine` |
 | `scripts/arrest.gd`, `car_door.gd` | The film of the arrest once the suspect is caught, and doors that open and windows that break |
 | `scripts/traffic.gd`, `traffic_car.gd`, `traffic_view.gd` | Everyday cars and the timing of the traffic lights |
 | `scripts/people.gd`, `walker.gd`, `people_view.gd` | People on the pavements: what they do, and drawing them |
@@ -96,6 +99,84 @@ police car's handling, but is lighter, so a ram moves it further.
 The numbers above are at the top of `scripts/pursuit.gd` and `pursuer.gd`. `police_car/getaway.jpg` was made with
 `tools/shot.gd` and its `getaway`, `tail` and `by`.
 
+## Games with a vehicle of their own
+
+The ambulance is not a police game with another car. It is a `GameMode`: a script that brings a `DrivenCar` as its
+`vehicle` and has its own rules, small-map marks, bars and films. To add one, extend both, and list the script in
+`StartMenu.CARS`. `main` moves the traffic and the people and asks the mode for the rest. `guide()` draws the way through
+the streets on the small map; it keeps to one-way signs and can end in a yard.
+
+## The ambulance
+
+Somebody is hurt or taken ill a few streets away. The player races there, the crew load the patient, and the player
+races to the Bristol Royal Infirmary or Southmead Hospital. One bar shows how the patient is.
+
+- `scripts/ambulance_game.gd` has the rules, with the numbers at the top. The bar drops with time, by a pace worked out
+  from the length of the way, and with each knock while the patient is on board. When it runs out, another crew or the
+  air ambulance takes over, so nobody comes to harm.
+- `CASES` in `tools/radio/lines.py` has the patients: what happened, who plays them, what the radio says, and whether they
+  need the heart unit (BRI) or the trauma team (Southmead). The others go to the nearer one. Nobody in it is real.
+- `scripts/rescue.gd` plays the films. The crew are the officer's figure in green, with clips of the arrest and of walking.
+- `scripts/hospital.gd` has the two ways in. The map does not say where ambulances stop, so both places are guesses, and
+  the doors and signs are invented.
+- `scripts/ambulance.gd` is the ambulance, with its doors, its tail lift and its lights.
+
+It is the kind that the South Western Ambulance Service runs in Bristol: a Mercedes-Benz Sprinter 519 with a box body by
+WAS, 6.55 m long. The outside was measured from three photos of such vehicles (`Mercedes_Benz_Sprinter_-_54726436799.jpg`,
+`SouthWesternAmbulance.jpg` and `South_Western_Ambulance_Service.jpg` on Wikimedia Commons) with the maker's length,
+width and wheelbase. The siren has the tones of the one they are listed with, a Whelen 295. Its plate, its number and the
+call sign are invented, and the inside is only roughly like the real one.
+
+It is built by `tools/ambulance`: `van.py` has its shape, `marks.py` its markings, and `build.py` writes
+`ambulance/car.glb`, `markings.png` and `stretcher.glb`, in two or three minutes.
+
+```
+pip install numpy scipy scikit-image shapely trimesh embreex skia-python pyfqmr pillow
+python3 godot/tools/ambulance/build.py
+```
+
+`ambulance/ambulance.jpg`, for the start screen, is cut from a picture made with `tools/shot.gd` and `game:ambulance_game`.
+
+## The fire engine
+
+"Fire engine" on the start screen begins in the fire station nearest to the area chosen: Temple Back or Southmead. The
+bells go, the doors roll up, and the player races to a fire some streets away, stops within reach of the hose, gets out
+with it and puts the fire out before the place is lost.
+
+- `fire_place.gd` finds somewhere to burn: a house, shop, office or warehouse that faces a street, or a car left at the
+  roadside. It reads the windows from the walls as they are drawn, so flames come out of real windows.
+- `blaze.gd` is how it burns. Each window has a heat that grows, warms the windows round it until they catch, and drops
+  under water. The longer and harder it burns, the more is lost. `facade.gdshader` draws the burning rooms and the soot.
+- `jet.gd` throws the water. The player looks at a place; the pitch that lands the water there is worked out, and the
+  curve is followed until it meets a wall, the ground or the burning car.
+- `hose.gd` is a chain of links dragged along the ground, 45 m long at most. `firefighter.gd` walks, turns and leans, and
+  holds the camera.
+- `fire_station.gd` builds a station on an outline from `street.json` ("stations"): it picks the wall that a fire engine
+  gets out of best, and makes doors, a hall and forecourt lights there. The stations stand in every game.
+- `fire_engine.gd` weighs 13.5 tonnes. `Handling.carry` gives it less pull and grip than the police car, and `fastest`
+  a governor.
+
+The tank holds 1,800 litres and the jet uses 15 a second; after 35 seconds the crew has joined a hydrant. The time to
+beat is the length of the way at 9.8 m/s, and 12 seconds more. These numbers are at the top of `fire_game.gd` and
+`blaze.gd`.
+
+The engine is Avon Fire & Rescue Service's own type: a Volvo FL with a body by Emergency One, in service since 2021 and with
+1,800 litres of water (Bath Echo, 10 May 2021). Its shape and markings were measured from
+photographs of WU21 LYC, the engine of Temple fire station, such as
+[this one](https://commons.wikimedia.org/wiki/File:Avon_Fire_%26_Rescue_WU21_LYC_Volvo_Emergency_One_FL_-_DSC_9148.jpg); no photograph is
+in the game. The star on its doors is a simple one, not the brigade's crest. Temple fire station follows photographs too, but
+has four doors where the real one has five, and Southmead's has the same look without a source.
+
+Its wail and yelp were measured from a recording of a Buckinghamshire fire engine, its two-tone from another British one, and
+its air horn from two lorries'; `tools/build_sounds.gd` names them. Which siren Avon's engines carry is
+not published anywhere that we found.
+
+```sh
+python3 godot/tools/fire_engine/build.py   # makes fire_engine/engine.glb and markings.png
+```
+
+The firefighter is one of the people of `tools/people`.
+
 ## Steam Deck
 
 On a Deck (`scripts/deck.gd` says how the game knows) the words are larger, name the Deck's buttons, and there are graphics
@@ -103,7 +184,7 @@ levels of its own in `scripts/graphics.gd`. L1 and R1 on the start screen change
 through `Pad`, because the Deck's own controls take a number too. `SteamDeck=1` in the environment tries all this on another computer.
 
 ```sh
-godot/tools/deck/pack.sh # makes build/DriveBristol-SteamDeck.tar.gz
+godot/tools/deck/pack.sh # makes build/DriveBristol-SteamDeck.tar.xz
 ```
 
 That download has the Linux and the Windows version, which share one file with the city. Y on the start screen, or V, runs a

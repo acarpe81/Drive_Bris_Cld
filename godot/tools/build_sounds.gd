@@ -21,6 +21,19 @@ func _init() -> void:
 	save("siren_yelp", siren(0.3335, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
 	save("siren_twotone", siren(1.09, func(t: float) -> float: return 665.0 if t < 0.5 else 1085.0))
 	save("siren_pulsar", siren(0.083, func(t: float) -> float: return lerpf(765, 1620, climb(t))))
+	# The ambulance has a wail and a yelp of its own, the two-tone above and a bullhorn. That is what the siren of Bristol's
+	# Sprinters, a Whelen 295, is listed with: wail, yelp and hi-lo (youtube.com/watch?v=ZahdTZ5aoZs, WX67 ECW in Bristol, 2018). A film of
+	# others there has the bullhorn (youtube.com/watch?v=haJHU1zI78I). The two pitches of its hi-lo are Haztec's here.
+	save("bullhorn", bullhorn())
+	# Its wail and yelp follow recordings made at a Whelen siren box (freesound.org/s/157867 and 157866, no rights reserved).
+	save("ambulance_wail", siren(5.05, func(t: float) -> float: return along(AMBULANCE_WAIL, t * 5.05), SOFTER))
+	save("ambulance_yelp", siren(0.379, func(t: float) -> float: return along(AMBULANCE_YELP, t * 0.379), SOFTER))
+	# A fire engine's wail and yelp, from a recording of a Buckinghamshire one on its way to a call (freesound.org/s/546509):
+	# higher and slower than the police car's. The two-tone is from another British one (freesound.org/s/706295).
+	save("fire_wail", siren(5.35, func(t: float) -> float: return along(FIRE_WAIL, t * 5.35)))
+	save("fire_yelp", siren(0.36, func(t: float) -> float: return lerpf(845, 1670, climb(t * 0.483 / 0.36 if t < 0.36 else 0.483 + (t - 0.36) * 0.517 / 0.64))))
+	save("fire_twotone", siren(0.96, func(t: float) -> float: return 420.0 if t < 0.5 else 469.0))
+	save("air_horn", air_horn(), true, AIR_HORN_STARTS)
 	save("horn", car_horn())
 	for rpm in [800, 1700, 3200]:
 		save("engine_%d" % rpm, engine(rpm))
@@ -36,11 +49,18 @@ func _init() -> void:
 	save("glass", breaking_glass(), false)
 	save("thud", thud(), false)
 	save("cuffs", handcuffs(), false)
+	save("fire", fire())
+	save("hose", hose())
+	save("steam", steam(), false)
+	save("alarm", alarm(), false)
+	save("shutter", shutter())
+	save("air_brake", air_brake(), false)
 	quit()
 
 
 ## Saves a sound at the same loudness as the others, whatever its peaks.
-func save(name: String, sound: PackedFloat32Array, loops := true) -> void:
+## `starts` is how many seconds are heard only once, before the part that repeats.
+func save(name: String, sound: PackedFloat32Array, loops := true, starts := 0.0) -> void:
 	var most := 0.0
 	var power := 0.0
 	for value in sound:
@@ -57,6 +77,7 @@ func save(name: String, sound: PackedFloat32Array, loops := true) -> void:
 	wav.data = bytes
 	if loops:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = int(starts * RATE)
 		wav.loop_end = sound.size()
 	var problem := ResourceSaver.save(wav, FOLDER + name + ".res", ResourceSaver.FLAG_COMPRESS)
 	print("%s: %.2f s, %s" % [name, float(sound.size()) / RATE, error_string(problem)])
@@ -109,6 +130,29 @@ func band(sound: PackedFloat32Array, pitch: float, sharp: float) -> PackedFloat3
 	return made
 
 
+## The pitch of a fire engine's wail: seconds and hertz, by turns.
+const FIRE_WAIL := [0.0, 840, 0.2, 1017, 0.4, 1200, 0.6, 1322, 0.8, 1403, 1.0, 1479, 1.2, 1542, 1.4, 1601, 1.6, 1655, 1.8, 1705, 2.0, 1740,
+	2.2, 1659, 2.4, 1561, 2.6, 1469, 2.8, 1388, 3.0, 1322, 3.2, 1257, 3.4, 1203, 3.6, 1150, 3.8, 1103, 4.0, 1058, 4.2, 1018, 4.4, 978, 4.6, 945, 4.8, 915, 5.0, 885, 5.2, 858, 5.35, 840]
+
+
+## And those of an ambulance's wail and yelp.
+const AMBULANCE_WAIL := [0.0, 764, 0.1, 844, 0.2, 1052, 0.3, 1132, 0.4, 1184, 0.5, 1226, 0.61, 1260, 0.81, 1320,
+	1.01, 1364, 1.21, 1408, 1.41, 1444, 1.62, 1480, 1.82, 1516, 2.02, 1536, 2.22, 1576, 2.32, 1564, 2.52, 1456,
+	2.73, 1356, 2.93, 1268, 3.13, 1192, 3.33, 1128, 3.53, 1064, 3.74, 1016, 3.94, 964, 4.14, 924, 4.34, 884, 4.54, 844,
+	4.75, 812, 4.95, 780, 5.05, 764]
+const AMBULANCE_YELP := [0.0, 768, 0.01, 870, 0.02, 990, 0.03, 1085, 0.04, 1150, 0.06, 1240, 0.08, 1305, 0.1, 1355,
+	0.12, 1410, 0.14, 1450, 0.16, 1505, 0.18, 1545, 0.192, 1560, 0.2, 1480, 0.21, 1410, 0.22, 1325, 0.24, 1215,
+	0.26, 1105, 0.28, 1010, 0.3, 945, 0.32, 890, 0.34, 830, 0.36, 792, 0.379, 768]
+
+
+## The value at a place in a list like that.
+func along(line: Array, at: float) -> float:
+	for i in range(2, line.size(), 2):
+		if at <= line[i]:
+			return lerpf(line[i - 1], line[i + 1], inverse_lerp(line[i - 2], line[i], at))
+	return line[-1]
+
+
 ## How loud each overtone of a siren is, in decibels, at pitches from 750 Hz in steps of 150 Hz.
 const OVERTONES := [
 	[31, 39, 32, 33, 28, 25, 20, 19],
@@ -121,8 +165,20 @@ const OVERTONES := [
 ]
 
 
+## The same for the ambulance: halfway between those and what comes out of the Whelen box itself. Chosen by ear.
+const SOFTER := [
+	[35.5, 34.5, 30.0, 26.5, 25.5, 16.5, 15.5, 10.5],
+	[38.5, 34.5, 34.0, 21.5, 22.5, 14.5, 15.0, 10.5],
+	[40.5, 25.5, 26.5, 17.5, 18.0, 10.5, 11.5, 5.0],
+	[41.0, 22.0, 25.5, 15.5, 15.0, 11.0, 7.5, 4.0],
+	[38.5, 31.0, 26.0, 12.0, 11.0, 5.5, 4.5, -1.5],
+	[38.5, 29.0, 22.5, 12.5, 13.0, 4.5, 1.0, -5.0],
+	[40.0, 24.5, 19.5, 12.0, 15.5, 6.0, -4.0, -10.5],
+]
+
+
 ## A siren's tone, with the overtones of a real one heard through its horn speaker.
-func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
+func siren(seconds: float, pitch: Callable, overtones := OVERTONES) -> PackedFloat32Array:
 	# Short ones are repeated, so that a loop is never shorter than half a second.
 	var repeats := ceili(0.5 / seconds)
 	var sound := silence(seconds * repeats)
@@ -137,10 +193,10 @@ func siren(seconds: float, pitch: Callable) -> PackedFloat32Array:
 	var phase := 0.0
 	for i in count:
 		phase = fposmod(phase + pitches[i] * tune / RATE, 1)
-		var place := clampf((pitches[i] - 750) / 150, 0, OVERTONES.size() - 1.001)
+		var place := clampf((pitches[i] - 750) / 150, 0, overtones.size() - 1.001)
 		var row := int(place)
 		for n in 8:
-			var loudness := lerpf(OVERTONES[row][n], OVERTONES[row + 1][n], place - row)
+			var loudness := lerpf(overtones[row][n], overtones[row + 1][n], place - row)
 			sound[i] += db_to_linear(loudness - 40) * sin(TAU * (n + 1) * phase)
 	return sound
 
@@ -158,6 +214,69 @@ func car_horn() -> PackedFloat32Array:
 			var start := float(n * n) # spreads the waves out, so that they do not all peak together
 			for i in sound.size():
 				sound[i] += loudness * sin(start + TAU * pitch * (n + 1) * i / RATE)
+	return sound
+
+
+## Two trumpets blown by compressed air, as on lorries and fire engines. The notes and how loud each overtone is lie
+## halfway between two recordings of a lorry's (freesound.org/s/667749 and 570603: 333 with 403 Hz, and 320 with 386 Hz).
+## They start with a cough of air, a little sharp, and turn brassy as the pressure comes up. What follows the first
+## AIR_HORN_STARTS seconds repeats for as long as the button is held.
+const AIR_HORN_STARTS := 0.4
+const AIR_HORN_REPEATS := 3.0
+
+func air_horn() -> PackedFloat32Array:
+	var trumpets := {
+		326: [-3, -7, -9, -12, -13, -17, -16, -20, -22, -24, -25, -27, -28, -30, -31, -33],
+		394: [-1, -9, -5, -10, -17, -17, -20, -21, -23, -25, -26, -28, -30, -31, -33, -35],
+	}
+	var sound := silence(AIR_HORN_STARTS + AIR_HORN_REPEATS)
+	var steady := silence(AIR_HORN_REPEATS)
+	# The pressure is never quite even. Each waver fits a whole number of times into what repeats.
+	var waver := func(t: float, set_off: float) -> float:
+		var sum := 0.0
+		for k: int in [7, 16, 31, 52]:
+			sum += sin(TAU * k * t / AIR_HORN_REPEATS + set_off * k)
+		return sum / 4
+	for pitch: int in trumpets:
+		var loud: Array = trumpets[pitch].map(func(d: float) -> float: return db_to_linear(d))
+		for i in sound.size():
+			var t := float(i) / RATE - AIR_HORN_STARTS
+			var since := t + AIR_HORN_STARTS - 0.03
+			if since <= 0:
+				continue
+			var blown := 1 - exp(-since / 0.028)
+			var phase: float = pitch * t + 0.022 * waver.call(t, pitch) - pitch * 0.03 * 0.03 * exp(-since / 0.03)
+			var sum := 0.0
+			for n in loud.size():
+				sum += loud[n] * pow(blown, 1 + n * 0.35) * sin(TAU * (n + 1) * phase)
+			sound[i] += sum * (1 + 0.10 * waver.call(t, pitch * 2.0))
+	# The rush of air, loudest before the trumpets speak.
+	for i in steady.size():
+		steady[i] = chance.randf_range(-1, 1)
+	var air := band(steady, 2600, 0.6)
+	for i in sound.size():
+		var t := float(i) / RATE
+		var rush := minf(1, t / 0.008) * (0.05 + 0.5 * exp(-maxf(0, t - 0.02) / 0.03))
+		sound[i] = tanh(0.75 * sound[i]) + rush * air[posmod(i - int(AIR_HORN_STARTS * RATE), air.size())]
+	# What comes back from the houses.
+	var heard := sound.duplicate()
+	for echo: Array in [[0.023, 0.22], [0.057, 0.16], [0.094, 0.12], [0.150, 0.09]]:
+		for i in range(int(echo[0] * RATE), sound.size()):
+			heard[i] += echo[1] * sound[i - int(echo[0] * RATE)]
+	return heard
+
+
+## The harsh blare that a siren's loudspeaker makes in place of an air horn. Its overtones are 113 Hz apart and
+## crowd round 1074 Hz, measured from Haztec's sample.
+func bullhorn() -> PackedFloat32Array:
+	const LOW := 56.5
+	# How loud each odd overtone is, in decibels, from the seventh upwards.
+	var loud := [-32, -27, -23, -12, -10, -9, 0, -7, -17, -19, -21, -25, -23, -27, -33, -33, -33, -32, -31, -31, -29, -29, -31]
+	var sound := silence(2) # whole waves of all of them, so that the ends meet
+	for n in loud.size():
+		var strength := db_to_linear(loud[n])
+		for i in sound.size():
+			sound[i] += strength * sin(TAU * LOW * (7 + 2 * n) * i / RATE)
 	return sound
 
 
@@ -359,4 +478,86 @@ func handcuffs() -> PackedFloat32Array:
 		burst(sound, at, 0.02, 4200, 1.0, 1.0, 300)
 		at += 0.024 + 0.006 * i
 	struck(sound, at, [[1900, 0.5, 60], [3150, 0.6, 50], [5300, 0.4, 55]])
+	return sound
+
+
+## A house on fire: a low, uneven roar, with wood that cracks.
+func fire() -> PackedFloat32Array:
+	var seconds := 6.0
+	var roar := band(band(noise(seconds), 95, 0.5), 140, 0.4)
+	var rush := band(noise(seconds), 620, 0.4)
+	var hiss := band(noise(seconds), 4200, 0.6)
+	var sound := silence(seconds)
+	for i in sound.size():
+		var t := float(i) / sound.size() * TAU # whole waves, so that the ends of the loop meet
+		var swell := 1 + 0.35 * sin(t * 5 + 1) + 0.25 * sin(t * 13) + 0.15 * sin(t * 29 + 2)
+		sound[i] = 5.0 * roar[i] * swell + 0.7 * rush[i] * swell * swell + 0.12 * hiss[i]
+	for i in 150:
+		var at := chance.randf() * (seconds - 0.12)
+		var loud := chance.randf() ** 3
+		burst(sound, at, 0.05, chance.randf_range(900, 4200), 1.2, 0.6 + 3.2 * loud, chance.randf_range(90, 260))
+	for i in 9:
+		var at := chance.randf() * (seconds - 0.5)
+		struck(sound, at, [[chance.randf_range(90, 170), 0.5, 30], [chance.randf_range(300, 700), 0.25, 60]])
+		burst(sound, at, 0.12, 1300, 0.6, 2.2, 45)
+	return sound
+
+
+## Water under pressure leaving the branch.
+func hose() -> PackedFloat32Array:
+	var seconds := 3.0
+	var low := band(noise(seconds), 480, 0.5)
+	var high := band(noise(seconds), 2600, 0.45)
+	var sound := silence(seconds)
+	for i in sound.size():
+		var t := float(i) / sound.size() * TAU
+		sound[i] = low[i] * (1 + 0.2 * sin(t * 47)) + 0.8 * high[i] * (1 + 0.12 * sin(t * 19))
+	return sound
+
+
+## A fire going out: it spits, and then sighs.
+func steam() -> PackedFloat32Array:
+	var sound := silence(2.2)
+	burst(sound, 0, 2.1, 5200, 0.5, 2.2, 1.8)
+	burst(sound, 0, 1.6, 2300, 0.6, 1.4, 2.6)
+	for i in 30:
+		burst(sound, chance.randf() ** 1.6 * 1.6, 0.05, chance.randf_range(2500, 6000), 1.5, 1.6, 120)
+	return sound
+
+
+## The station's call-out tones: up and down three times, and then a long one.
+func alarm() -> PackedFloat32Array:
+	var sound := silence(3.2)
+	var phase := 0.0
+	for i in sound.size():
+		var t := float(i) / RATE
+		var step := int(t / 0.32)
+		var pitch := 880.0 if step >= 6 else 988.0 if step % 2 else 740.0
+		phase += pitch / RATE
+		var within := fposmod(t, 0.32) if step < 6 else t - 1.92
+		var loud := minf(1, within * 120) * (exp(-within * 1.6) if step < 6 else exp(-within * 2.4))
+		sound[i] = loud * (sin(TAU * phase) + 0.45 * sin(TAU * 2 * phase) + 0.22 * sin(TAU * 3 * phase) + 0.1 * sin(TAU * 5 * phase))
+	return sound
+
+
+## A big door rolling up: a motor, and slats that knock past the guides.
+func shutter() -> PackedFloat32Array:
+	var seconds := 2.0
+	var sound := silence(seconds)
+	var rumble := band(noise(seconds), 210, 0.6)
+	for i in sound.size():
+		var t := float(i) / RATE
+		sound[i] = 1.6 * rumble[i] + 0.16 * sin(TAU * 100 * t) + 0.1 * sin(TAU * 200 * t) + 0.05 * sin(TAU * 450 * t)
+	for i in 16:
+		var at := i * seconds / 16
+		struck(sound, at, [[330, 0.22, 60], [870, 0.14, 80], [140, 0.3, 45]])
+		burst(sound, at, 0.05, 1900, 0.9, 0.8, 110)
+	return sound
+
+
+## The air that a lorry's brakes let go.
+func air_brake() -> PackedFloat32Array:
+	var sound := silence(0.9)
+	burst(sound, 0, 0.8, 3400, 0.5, 2.4, 6)
+	burst(sound, 0, 0.5, 1200, 0.6, 1.2, 11)
 	return sound

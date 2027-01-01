@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit deck game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase arrest traffic people sound music radio mouse areas helicopter cars damage getaway pursuit ambulance deck fire game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -12,6 +12,7 @@ var main: Node3D
 var car: PoliceCar
 var roads: RoadNetwork
 var boxes: Array[Rect2] = [] # round each house
+var border := PackedVector2Array() # the edge of the map
 var menu_first := false # whether the game began by asking where to start
 
 
@@ -37,7 +38,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "deck", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "arrest", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "ambulance", "deck", "fire", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
@@ -69,6 +70,19 @@ func in_house(at: Vector2) -> bool:
 
 func in_water(at: Vector2) -> bool:
 	return main.street.water.any(func(pool: Dictionary) -> bool: return _inside(at, pool)) and roads.distance_off(at) > 1.2
+
+
+## Whether a place is on the map and at least so many metres from its edge.
+func on_map(at: Vector2, margin := 0.0) -> bool:
+	if border.is_empty():
+		for p: Array in main.street.outline:
+			border.append(Vector2(p[0], p[1]))
+	if not Geometry2D.is_point_in_polygon(at, border):
+		return false
+	for i in border.size() if margin > 0 else 0:
+		if Geometry2D.get_closest_point_to_segment(at, border[i - 1], border[i]).distance_to(at) < margin:
+			return false
+	return true
 
 
 func _inside(at: Vector2, shape: Dictionary) -> bool:
@@ -157,6 +171,7 @@ func follow(way: PackedVector2Array, speed: float, seconds: float) -> Array:
 	var next := 1
 	var stuck := 0.0
 	var backing := 0.0
+	var turned := 0.0
 	for i in int(seconds / STEP):
 		var at: Vector2 = car.handling.pos
 		while next < way.size() and at.distance_to(way[next]) < 6:
@@ -226,11 +241,9 @@ func check_streets() -> void:
 		ways.append(_line(long[i].points))
 	var blocked := []
 	var arches := 0
-	var b: Dictionary = main.street.bounds
-	var inside := Rect2(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ).grow(-8)
 	for way in ways:
 		# Roads run off the edge of the map, and some lanes go through an arch in a house.
-		if not inside.has_point(way[0]) or not inside.has_point(way[-1]):
+		if not Array(way).all(on_map.bind(8.0)):
 			continue
 		if _through_house(way):
 			arches += 1
@@ -242,7 +255,7 @@ func check_streets() -> void:
 		if car.handling.pos.distance_to(way[-1]) > 12:
 			blocked.append([way[0], car.handling.pos, way[-1]])
 	print("      %d of them pass through houses and were left out" % arches)
-	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 2, blocked) # one lane squeezes past the corner of a house
+	expect("%d road bridges and %d streets can be driven from end to end, but not" % [bridges, ways.size() - bridges], blocked.size() < 3, blocked) # two lanes squeeze past the corner of a house
 
 
 ## Looks along every pavement, path and street for barriers that nobody could see: those along the water, the
@@ -250,13 +263,12 @@ func check_streets() -> void:
 func check_pavements() -> void:
 	var walks: Dictionary = main.street.walks
 	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	var inside := Rect2(main.street.bounds.minX, main.street.bounds.minZ, main.street.bounds.maxX - main.street.bounds.minX, main.street.bounds.maxZ - main.street.bounds.minZ).grow(-1)
 	# The low ends of bridges have parapets that can be seen.
 	var parapets: Array = main.street.rails.filter(func(r: Array) -> bool: return r[4] == 2)
 	var found := []
 	var looks := [0]
 	var look := func(a: Vector2, b: Vector2) -> void:
-		if not inside.has_point(a) or not inside.has_point(b) or a.is_equal_approx(b):
+		if not on_map(a, 1) or not on_map(b, 1) or a.is_equal_approx(b):
 			return
 		looks[0] += 1
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(a.x, 1, a.y), Vector3(b.x, 1, b.y), Walls.RAILS))
@@ -320,7 +332,6 @@ func check_water() -> void:
 	var chance := RandomNumberGenerator.new()
 	chance.seed = 4
 	var wrong := []
-	var b: Dictionary = main.street.bounds
 	for i in 80:
 		var edge := chance.randi() % roads.starts.size()
 		if not roads.for_route[edge]:
@@ -332,7 +343,7 @@ func check_water() -> void:
 		for part in 4:
 			drive(2.5, 1, 0, chance.randf_range(-0.4, 0.4))
 			var now: Vector2 = car.handling.pos
-			if in_water(now) or in_house(now) or now.x < b.minX or now.x > b.maxX or now.y < b.minZ or now.y > b.maxZ:
+			if in_water(now) or in_house(now) or not on_map(now):
 				wrong.append([at, now])
 				break
 	expect("the car stays out of water and houses and on the map", wrong.is_empty(), wrong)
@@ -401,6 +412,8 @@ func check_arrest() -> void:
 	var arrest: Arrest = main.arrest
 	var police: PoliceCar = car
 	var theirs: SuspectCar = main.suspect_car
+	var clips := ["sit", "run", "idle", "arrest"]
+	expect("the suspect knows how to be arrested", clips.all(func(c: String) -> bool: return arrest.suspect.player.has_animation(c)), clips)
 	var chance := RandomNumberGenerator.new()
 	chance.seed = 4
 	var sides := {1.0: 0, -1.0: 0}
@@ -623,6 +636,18 @@ func check_sound() -> void:
 	expect("choosing a siren sounds it, choosing it again stops it", named == "Siren: Two-tone" and not sounds.siren_on, named)
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	main.chase.phase = Chase.Phase.WAITING
+	var honks := []
+	for button: JoyButton in [JOY_BUTTON_LEFT_STICK, JOY_BUTTON_LEFT_SHOULDER]:
+		for down in [true, false]:
+			var event := InputEventJoypadButton.new()
+			event.button_index = button
+			event.pressed = down
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			for i in 60:
+				sounds.update(STEP, car, main.chase, main.traffic)
+			honks.append(snappedf(sounds.horn.volume_linear, 0.1))
+	expect("the horn sounds while the left stick is clicked, or the left shoulder button pressed", honks == [0.5, 0.0, 0.5, 0.0], honks)
 	car.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
 	var highest := 0.0
 	var gears := {}
@@ -801,17 +826,19 @@ func click(down: bool) -> void:
 	Input.flush_buffered_events()
 
 
-func drag(x: float, y: float) -> void:
+func drag(x: float, y: float, down := true) -> void:
 	var event := InputEventMouseMotion.new()
+	event.button_mask = MOUSE_BUTTON_MASK_RIGHT if down else 0
 	event.screen_relative = Vector2(x, y)
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
 
 ## Pushes the right stick of a gamepad to the right and downwards.
-func push(x: float, y: float) -> void:
+func push(x: float, y: float, device := 0) -> void:
 	for axis: Array in [[JOY_AXIS_RIGHT_X, x], [JOY_AXIS_RIGHT_Y, y]]:
 		var event := InputEventJoypadMotion.new()
+		event.device = device
 		event.axis = axis[0]
 		event.axis_value = axis[1]
 		Input.parse_input_event(event)
@@ -867,6 +894,32 @@ func check_mouse() -> void:
 	main.put_player(380, -81, -PI / 2 - 0.07)
 	after.call(0.1)
 	expect("starting again looks straight ahead", main.look.turn == 0 and main.look.lift == 0, view())
+	click(true)
+	drag(100, 0)
+	var turned: float = main.look.turn
+	drag(100, 0, false)
+	drag(100, 0, false)
+	expect("a button that came up unheard lets go", turned != 0 and not main.look.held and main.look.turn == turned, [turned, main.look.turn])
+	click(false)
+	main.look.clear()
+	Pad.hand = -1
+	push(1, 0)
+	push(-0.7, 0.4, 1)
+	after.call(3)
+	expect("a gamepad that nobody has used does not turn the view", main.look.turn == 0 and main.look.lift == 0, view())
+	push(0, 0)
+	await pad(JOY_BUTTON_LEFT_SHOULDER)
+	after.call(3)
+	expect("nor does another one beside the one in use", Pad.hand == 0 and main.look.turn == 0 and main.look.lift == 0, view())
+	push(0, 0, 1)
+	push(1, 0)
+	after.call(8)
+	var stuck: float = main.look.turn
+	after.call(2)
+	expect("a stick that is stuck stops turning it", main.look.turn == stuck, view())
+	push(0, 0)
+	after.call(0.1)
+	main.look.clear()
 	push(0.15, -0.1)
 	after.call(2)
 	expect("a stick that does not rest quite in the middle changes nothing", main.look.turn == 0 and main.look.lift == 0, view())
@@ -1462,7 +1515,7 @@ func check_getaway() -> void:
 	press(KEY_L)
 	await process_frame
 	await process_frame
-	for i in 3: # once more than there are cars to pass
+	for i in StartMenu.GETAWAY - main.menu.car:
 		press(KEY_RIGHT)
 		await process_frame
 	expect("the arrows reach the third choice", main.menu.car == StartMenu.GETAWAY and main.menu.cards[2].button_pressed, main.menu.car)
@@ -1548,6 +1601,163 @@ func check_getaway() -> void:
 
 ## The whole game as it is played, keys and all, driving flat out after the suspect.
 ## The levels, words and buttons for a Steam Deck, and the speed test, whose clock is worked by hand.
+## A place some metres along a line, or past its end.
+static func along(line: PackedVector2Array, metres: float) -> Vector2:
+	for i in range(1, line.size()):
+		var piece := line[i].distance_to(line[i - 1])
+		if metres <= piece:
+			return line[i - 1].move_toward(line[i], metres)
+		metres -= piece
+	return line[-1]
+
+
+## Follows the way on the small map, as a careful player would. Returns the pedals for this moment.
+func steer_along(it: CarState, way: PackedVector2Array, end: Vector2) -> Dictionary:
+	var pace := it.velocity.length()
+	var line := PackedVector2Array([it.pos])
+	line.append_array(way)
+	var fast := 16.0
+	for far: float in [8, 14, 20, 28, 36]:
+		var there := along(line, far)
+		var before := along(line, far - 6)
+		if there.distance_to(before) > 2:
+			var bend := absf(angle_difference(it.heading, CarState.heading_to(before, there)))
+			fast = minf(fast, sqrt(pow(clampf(16 - bend * 11, 3.5, 16), 2) + 2 * 2.5 * maxf(0, far - 12)))
+	fast = minf(fast, sqrt(2 * 2.5 * maxf(0, it.pos.distance_to(end) - 3)))
+	var aim := along(line, 5 + pace * 0.5)
+	# Keep left, a little.
+	var side := (aim - it.pos).normalized()
+	aim += Vector2(side.y, -side.x) * minf(1.2, it.pos.distance_to(end) * 0.05)
+	var turn := angle_difference(it.heading, CarState.heading_to(it.pos, aim))
+	return {"throttle": clampf((fast - pace) * 0.5, 0, 1), "brake": clampf((pace - fast) * 0.5, 0, 1), "steer": clampf(turn * 2.2, -1, 1), "handbrake": false}
+
+
+## Drives the ambulance through a whole call, and says how it went.
+func _drive_a_call(game: AmbulanceGame, van: Ambulance) -> String:
+	main.start_in(1)
+	main.traffic.cars.clear()
+	main.new_chase()
+	var there := 0.0
+	var knocks := [0]
+	var count := func(speed: float, _at: Vector2) -> void: knocks[0] += int(speed > 2)
+	van.bumped.connect(count)
+	var stuck := 0.0
+	var backing := 0.0
+	var turned := 0.0
+	for i in int(400 / STEP):
+		var it := van.handling
+		var to: Vector2 = game.place.at if game.phase == AmbulanceGame.Phase.RESPONDING else game.goal.place.bay if game.goal else it.pos
+		if i % 6 == 0:
+			van.pedals = steer_along(it, game.way, to)
+		stuck = stuck + STEP if it.velocity.length() < 0.5 and not game.rescue.playing() else 0.0
+		if stuck > 1.5:
+			backing = 2.4
+			turned = signf(van.pedals.steer)
+			stuck = 0
+		if backing > 0:
+			backing -= STEP
+			van.pedals = {"throttle": 0.0, "brake": 0.8, "steer": -turned, "handbrake": false}
+		main._physics_process(STEP)
+		if game.phase == AmbulanceGame.Phase.LOADING and there == 0:
+			there = game.condition
+		if game.phase >= AmbulanceGame.Phase.DONE:
+			break
+	van.bumped.disconnect(count)
+	return "%s after %d s, bar at %.2f and then %.2f, %d knocks" % [AmbulanceGame.Phase.keys()[game.phase], game.took, there, game.condition, knocks[0]]
+
+
+func check_ambulance() -> void:
+	main.take_on("res://scripts/ambulance_game.gd")
+	main.start_in(1)
+	var game: AmbulanceGame = main.mode
+	var van: Ambulance = game.vehicle
+	van.player_drives = false
+	van.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+	await physics_frame
+	expect("the ambulance takes the police car's place", van.visible and not main.car.visible and main.my_car() == van, main.my_car().name)
+	var names := []
+	for i in 4:
+		main.sounds.choose(i)
+		names.append(main.sounds.siren_name())
+	expect("it has an ambulance's sirens and bullhorn", names == ["Siren: Wail", "Siren: Yelp", "Siren: Two-tone", "Siren: Two-tone"] and main.sounds.horn.stream == load("res://assets/built/bullhorn.res"), names)
+	main.sounds.set_siren(false)
+	var needs := {}
+	for one: Dictionary in main.radio.book.cases:
+		needs[one.needs] = needs.get(one.needs, 0) + 1
+		if main.people.cast.find_custom(func(who: Dictionary) -> bool: return who.name == one.look) < 0:
+			expect("somebody can play each patient", false, one.look)
+	expect("there are patients for both hospitals", needs.heart > 1 and needs.trauma > 1, needs)
+	for i in 240:
+		main._physics_process(STEP)
+	expect("a call comes by itself", game.phase == AmbulanceGame.Phase.RESPONDING and van.lights_on, main.mode.message())
+
+	# Where the calls are.
+	var spots := []
+	var wrong := []
+	var slowest := 0
+	for n in 40:
+		var start := Areas.spot(main.street, n % Areas.ALL.size())
+		van.put_at(start.at.x, start.at.y, start.heading)
+		var scene: String = ["ill", "hit", "crash"][n % 3]
+		var since := Time.get_ticks_msec()
+		var place := game.find_place(scene)
+		slowest = maxi(slowest, Time.get_ticks_msec() - since)
+		if place.is_empty():
+			wrong.append([scene, Areas.ALL[n % Areas.ALL.size()].name])
+			continue
+		spots.append(place.at)
+		if in_house(place.at) or in_water(place.at) or not on_map(place.at, 40) or place.cars.any(func(spot: Array) -> bool: return in_house(spot[0])):
+			wrong.append([scene, place.street, place.at])
+	expect("every start has places for a call, none in a house, in water or off the map", wrong.is_empty(), wrong if wrong else spots.size())
+	expect("and they are found quickly", slowest < 100, "%d ms" % slowest)
+
+	# Whole calls, with the driving in between left out.
+	for which: String in ["heart", "trauma"]:
+		game.chance.seed = 4
+		main.start_in(1 if which == "heart" else 8)
+		game._untold = [range(main.radio.book.cases.size()).filter(func(i: int) -> bool: return main.radio.book.cases[i].needs == which)[-1]]
+		while game.case.is_empty() or game.case.needs != which or game.phase != AmbulanceGame.Phase.RESPONDING:
+			main.new_chase()
+		var place := game.place
+		van.put_at(place.road.x, place.road.y, CarState.heading_to(place.road, place.at) + PI / 2)
+		var scenes := {}
+		var films := func(seconds: float, until: AmbulanceGame.Phase) -> void:
+			for i in int(seconds / STEP):
+				main._physics_process(STEP)
+				if i % 4 == 0:
+					main._process(STEP * 4)
+				if game.rescue.playing():
+					scenes[game.rescue.stage] = true
+				elif game.phase == until:
+					return
+		films.call(25, AmbulanceGame.Phase.RUSHING)
+		expect("the patient is taken on board", game.phase == AmbulanceGame.Phase.RUSHING and scenes.has(Rescue.Scene.CARE) and game.patient == null, [game.case.short, scenes.keys()])
+		expect("and goes to the right hospital", game.goal == game.hospitals["bri" if which == "heart" else "southmead"], game.message())
+		var before := game.condition
+		game._knocked(8, van.handling.pos)
+		expect("a knock hurts them", game.condition < before - 0.05, "%.2f to %.2f" % [before, game.condition])
+		var bay: Vector2 = game.goal.place.bay
+		van.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		van.put_at(bay.x + 2, bay.y + 2, game.goal.place.heading + 0.3)
+		var done := game.delivered
+		films.call(20, AmbulanceGame.Phase.DONE)
+		expect("and is handed over", game.phase == AmbulanceGame.Phase.DONE and game.delivered == done + 1 and scenes.has(Rescue.Scene.INSIDE), game.message())
+		expect("after which the van is as before", not van.held and van.body.get_node("DoorsShut").visible and not game.rescue.bed.visible and main.traffic.closed == Vector2.INF, van.handling.pos.distance_to(bay))
+
+	# One that is driven all the way, without other traffic, as this driver doesn't know how to get out of a queue. It
+	# also gets caught on a corner now and then, and the physics are not the same each time, so it has three tries.
+	main.traffic.count = 0
+	var tries := []
+	while tries.size() < 3 and game.phase != AmbulanceGame.Phase.DONE or tries.is_empty():
+		tries.append(_drive_a_call(game, van))
+	expect("a careful driver gets there in time, in three tries", game.phase == AmbulanceGame.Phase.DONE, tries)
+	main.traffic.count = Traffic.COUNT
+	main.play_as(false)
+	expect("the police car comes back", main.car.visible and not van.visible and main.my_car() == main.car, main.my_car().name)
+	expect("with its own sirens and horn", main.sounds.sirens == Sounds.SIRENS and main.sounds.horn.stream == load("res://assets/built/horn.res"), main.sounds.sirens)
+	main.car.player_drives = false
+
+
 func check_deck() -> void:
 	var keys: Label = main.get_node("Screen/Keys")
 	for deck in [true, false]:
@@ -1585,9 +1795,12 @@ func check_deck() -> void:
 	press(KEY_H)
 	await process_frame
 	expect("with the keys, the words name keys", "N: start a chase" in keys.text and "Press N" in main.hud._message(), main.hud._message())
+	await pad(JOY_BUTTON_BACK)
 	await pad(JOY_BUTTON_LEFT_STICK)
-	expect("clicking the left stick hides the list of buttons", not keys.visible, keys.visible)
+	expect("clicking the left stick on the start screen hides the list of buttons", not keys.visible and "buttons off" in main.menu.hint.text, main.menu.hint.text)
 	await pad(JOY_BUTTON_LEFT_STICK)
+	await pad(JOY_BUTTON_BACK)
+	expect("  and shows it again", keys.visible and not main.menu.visible, keys.visible)
 	expect("with a gamepad, they name its buttons", "B: start a chase" in keys.text and "Press B" in main.hud._message() and "RT: accelerate" in keys.text, main.hud._message())
 	main.radio.remembers = false
 	var on: bool = main.radio.on
@@ -1640,7 +1853,130 @@ func check_deck() -> void:
 	main.start_in(0)
 
 
+## The fire engine game: the station, a call-out, the hose, and what wins and loses.
+func check_fire() -> void:
+	main.take_on("res://scripts/fire_game.gd")
+	var game: FireGame = main.mode
+	var engine: FireEngine = game.vehicle
+	engine.player_drives = false
+	game.chance.seed = 5
+	main.start_in(0)
+	await physics_frame
+	expect("both fire stations are on the map", main.stations.size() == 2, main.stations.map(func(s: FireStation) -> String: return s.title))
+	expect("the engine stands in one, behind its door", game.station != null and game.station.inside(engine.handling.pos) and game.station.shut.collision_layer != 0, engine.handling.pos)
+	var fire := game.place
+	expect("there is a call, to a street with a name", fire != null and fire.road != "" and game.message().begins_with("Fire call"), game.message())
+	var stood := engine.handling.pos
+	engine.pedals = {"throttle": 1.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+	for i in 240:
+		main._physics_process(STEP)
+	expect("it waits for the door", engine.handling.pos.distance_to(stood) < 0.5, engine.handling.pos.distance_to(stood))
+	game.station._process(4)
+	var hits := [0.0]
+	var hit := func(speed: float, _at: Vector2) -> void: hits[0] = maxf(hits[0], speed)
+	engine.bumped.connect(hit)
+	for i in 900:
+		engine.pedals = {"throttle": 0.5 if engine.handling.forward_speed() < 5 else 0.0, "brake": 0.0, "steer": 0.0, "handbrake": false}
+		main._physics_process(STEP)
+		if engine.handling.pos.distance_to(stood) > 13:
+			break
+	engine.bumped.disconnect(hit)
+	expect("and then drives out without touching anything, m", engine.handling.pos.distance_to(stood) > 12 and hits[0] < 0.5, "%.1f, hit at %.1f m/s" % [engine.handling.pos.distance_to(stood), hits[0]])
+	expect("the way there is shown, m", game.left > 300 and game.left < 5000 and game.way.size() > 5, game.left)
+
+	# How it drives.
+	var h := Handling.new()
+	engine.handling = h
+	engine._equip()
+	var seconds := 0.0
+	while h.forward_speed() < 13.4 and seconds < 60:
+		h.step(1, 0, 0, false, STEP)
+		seconds += STEP
+	expect("30 mph takes a lorry's time, s", seconds > 4 and seconds < 12, seconds)
+	var far := 0.0
+	while h.forward_speed() > 0.2:
+		h.step(0, 1, 0, false, STEP)
+		far += h.forward_speed() * STEP
+	expect("and stops from there in, m", far > 9 and far < 22, far)
+
+	# At the fire. A minute's burning makes it spread.
+	for i in 900:
+		game.blaze.update(0.1)
+	expect("a fire left alone spreads", game.blaze.burning() > 2 and game.blaze.damage > 0.1, "%d burn, %.2f lost" % [game.blaze.burning(), game.blaze.damage])
+	main.put_player(fire.stop.x, fire.stop.y, fire.stop_heading, fire.middle.y)
+	await physics_frame
+	for i in 30:
+		engine.pedals = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": true}
+		main._physics_process(STEP)
+	expect("near it, the game says to get out", game.can_get_out() and "get out" in game.message(), game.message())
+	press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	var man := game.man
+	expect("Enter does so", game.on_foot() and engine.held, game.message())
+	expect("beside the engine and not in a wall", not in_house(man.pos) and absf(engine.handling.inside(man.pos).x) > 1.25, man.pos)
+	var before := game.blaze.strength()
+	var most := 0.0
+	seconds = 0
+	while game.stage == FireGame.Stage.WORKING and seconds < 150:
+		var worst := 0
+		for i in game.blaze.flames.size():
+			if game.blaze.flames[i].heat > game.blaze.flames[worst].heat:
+				worst = i
+		if int(seconds * 120) % 60 == 0:
+			look_at_fire(man, fire.seats[worst].at)
+		var close := Vector2(fire.middle.x, fire.middle.z).distance_to(man.pos) < 13
+		man.asked = {"move": Vector2(0, 0 if close else 1), "spray": seconds > 1}
+		main._physics_process(STEP)
+		seconds += STEP
+		if game.jet.landed != Vector3.INF and seconds > 4:
+			most = maxf(most, game.used)
+	expect("the water puts it out, s", game.stage == FireGame.Stage.SAVED and seconds > 8, "%.0f s, it burned at %.2f" % [seconds, before])
+	expect("  with water from the tank, litres", most > 100 and game.tank < FireGame.TANK, most)
+	expect("  and the game says how it went", game.tone() == GameMode.Tone.GOOD and "saved" in game.message(), game.message())
+	press(KEY_ENTER)
+	press(KEY_N)
+	await process_frame
+	await process_frame
+	expect("N gives the next call, from the station", game.stage == FireGame.Stage.TURNOUT and not game.on_foot() and game.station.inside(engine.handling.pos), game.message())
+
+	# Nobody comes.
+	for i in 6000:
+		game.blaze.update(0.1)
+	main._physics_process(STEP)
+	expect("a fire that nobody comes to is lost", game.tone() == GameMode.Tone.BAD, game.message())
+	# Every sort of place, all over the map.
+	var kinds := {}
+	var wrong := []
+	for i in 60:
+		var there := FirePlace.find(main, main.routes(), engine.handling.pos, 200, 3000, game.chance)
+		if there == null:
+			wrong.append("none")
+			continue
+		kinds[there.what] = kinds.get(there.what, 0) + 1
+		var from := Vector3(there.stop.x, there.middle.y, there.stop.y)
+		for seat in there.seats:
+			if there.car == null and (seat.at - from).dot(seat.out) > 0:
+				wrong.append("%s faces away from %s" % [there.what, there.road])
+	expect("fires start in many sorts of places", kinds.size() >= 4 and wrong.is_empty(), "%s %s" % [kinds, wrong])
+	press(KEY_L)
+	await process_frame
+	await process_frame
+	expect("the start screen shows which game it is", main.menu.visible and StartMenu.CARS[main.menu.car].name == "Fire engine", StartMenu.CARS[main.menu.car].name)
+	main.take_on("")
+	main.start_in(0)
+	expect("and the police car comes back", main.my_car() == car and car.visible and not engine.visible and not game.blaze.light.visible, main.my_car().name)
+
+
+func look_at_fire(man: Firefighter, at: Vector3) -> void:
+	for i in 4: # the camera moves as they turn
+		var way := (at - man.view(man.foot()).origin).normalized()
+		man.turn = atan2(-way.x, -way.z)
+		man.pitch = asin(way.y)
+
+
 func check_game() -> void:
+	car.player_drives = false # the parts before this may have handed it back to the keys
 	main.reset()
 	main.set_process(true)
 	main.set_physics_process(true)

@@ -4,6 +4,7 @@ extends Node
 ## themselves are made by tools/build_sounds.gd.
 
 const FOLDER := "res://assets/built/"
+## Those of the police cars. Other vehicles bring their own, in DrivenCar.sirens.
 const SIRENS := [["siren_wail", "Wail"], ["siren_yelp", "Yelp"], ["siren_twotone", "Two-tone"], ["siren_pulsar", "Pulsar"]]
 const ENGINE_SPEEDS := [800.0, 1700.0, 3200.0] # turns a minute, one loop for each
 const GEARS := [348.0, 223.0, 149.0, 120.0, 92.0, 70.0, 57.0, 45.0] # turns a minute for each m/s
@@ -15,11 +16,14 @@ const POLICE_SIRENS := ["siren_wail", "siren_yelp", "siren_twotone"] # one for e
 const SOUND_SPEED := 343.0
 const SOFTEST_CRASH := 1.3 # m/s
 
+var sirens: Array = SIRENS
 var siren := 0
 var siren_on := false
 var hushed := false # while somebody is on the radio, the siren steps back
 var siren_player: AudioStreamPlayer
 var horn: AudioStreamPlayer
+var honking := false
+var blown := false # whether it is an air horn, which dies away as the pressure drops
 var engine: Array[AudioStreamPlayer] = []
 var tyres: AudioStreamPlayer
 var road: AudioStreamPlayer
@@ -87,21 +91,39 @@ func _loop_at(sound: String, loud_within: float) -> AudioStreamPlayer3D:
 	return player
 
 
+## Takes on the sirens and the horn of a vehicle, silent to begin with.
+func fit(car: CharacterBody3D) -> void:
+	siren_on = false
+	siren = 0
+	sirens = car.sirens if car is DrivenCar else SIRENS
+	_swap(siren_player, sirens[0][0])
+	_swap(horn, car.horn if car is DrivenCar else "horn")
+	blown = car is DrivenCar and car.horn == "air_horn"
+
+
+func _swap(player: AudioStreamPlayer, sound: String) -> void:
+	player.stream = load(FOLDER + sound + ".res")
+	player.volume_linear = 0
+	player.play()
+
+
 func set_siren(on: bool) -> void:
 	siren_on = on
 
 
 ## Switches to one of the sirens and sounds it. Choosing the one that is sounding stops it.
 func choose(which: int) -> void:
+	if which >= sirens.size():
+		return
 	siren_on = not (siren_on and siren == which)
 	if siren != which:
 		siren = which
-		siren_player.stream = load(FOLDER + SIRENS[which][0] + ".res")
+		siren_player.stream = load(FOLDER + sirens[which][0] + ".res")
 		siren_player.play()
 
 
 func siren_name() -> String:
-	return "Siren: " + SIRENS[siren][1] if siren_on else ""
+	return "Siren: " + sirens[siren][1] if siren_on else ""
 
 
 func mute() -> void:
@@ -122,12 +144,12 @@ func crash(speed: float, at: Vector2) -> void:
 	player.play()
 
 
-## `car` is the one that the player drives, a PoliceCar or the SuspectCar. `police` are those after the player.
+## `car` is the one that the player drives, a DrivenCar or the SuspectCar. `police` are those after the player.
 func update(dt: float, car: CharacterBody3D, chase: Chase, traffic: Traffic, police: Array[PoliceCar] = []) -> void:
 	quiet_for -= dt
 	height = car.handling.y
 	_ease(siren_player, (0.35 if hushed else 0.6) if siren_on else 0.0, dt)
-	_ease(horn, 0.5 if Input.is_physical_key_pressed(KEY_B) or Pad.pressed(JOY_BUTTON_LEFT_SHOULDER) else 0.0, dt, 45)
+	_honk(Input.is_physical_key_pressed(KEY_B) or Pad.pressed(JOY_BUTTON_LEFT_STICK) or Pad.pressed(JOY_BUTTON_LEFT_SHOULDER), dt)
 	_drive_engine(dt, car)
 	var pace: float = car.handling.velocity.length()
 	_ease(tyres, 0.34 * slip(car), dt)
@@ -185,7 +207,7 @@ func _drive_engine(dt: float, car: CharacterBody3D) -> void:
 	for i in engine.size():
 		var share := maxf(0, 1 - absf(place - i))
 		_ease(engine[i], loud * sqrt(share), dt)
-		engine[i].pitch_scale = rpm / ENGINE_SPEEDS[i] * (HATCHBACK if car is SuspectCar else 1.0)
+		engine[i].pitch_scale = rpm / ENGINE_SPEEDS[i] * (car.engine_pitch if car is DrivenCar else HATCHBACK)
 
 
 ## The sirens of the police cars after the player, which rise as they come nearer and fall as they go.
@@ -221,6 +243,16 @@ func _hear_traffic(dt: float, here: Vector2, traffic: Traffic) -> void:
 			passing[i].position = Vector3(car.pos.x, car.y + 0.6, car.pos.y)
 			passing[i].pitch_scale = (0.6 if car.kind.big else 0.8 if car.kind.name in ["van", "taxi"] else 1.0) * (0.6 + 0.07 * minf(car.speed, 14))
 			_ease(passing[i], (0.7 if car.kind.big else 0.45) * clampf((HEARD_FROM - car.pos.distance_to(here)) / 15, 0, 1), dt)
+
+
+func _honk(on: bool, dt: float) -> void:
+	if on and not honking:
+		horn.play() # from its beginning
+		horn.pitch_scale = 1
+	honking = on
+	if blown and not on:
+		horn.pitch_scale = lerpf(horn.pitch_scale, 0.96, 1 - exp(-12 * dt))
+	_ease(horn, 0.5 if on else 0.0, dt, 16.0 if blown and not on else 45.0)
 
 
 ## Changes a sound's loudness quickly but without a click.

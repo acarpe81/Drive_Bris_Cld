@@ -50,7 +50,7 @@ static func seconds() -> int:
 
 
 func start() -> void:
-	before = {"area": main.area, "getaway": main.chase.getaway, "sync": DisplayServer.window_get_vsync_mode()}
+	before = {"area": main.area, "getaway": main.chase.getaway, "mode": main.modes.find_key(main.mode) if main.mode else "", "sync": DisplayServer.window_get_vsync_mode()}
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # or no level could be faster than the screen
 	RenderingServer.viewport_set_measure_render_time(main.get_viewport().get_viewport_rid(), true)
 	main.play_as(false)
@@ -159,7 +159,8 @@ func _put_back() -> void:
 	DisplayServer.window_set_vsync_mode(before.sync)
 	RenderingServer.viewport_set_measure_render_time(main.get_viewport().get_viewport_rid(), false)
 	main.play_as(before.getaway)
-	main.car.player_drives = not before.getaway
+	main.take_on(before.mode)
+	main.car.player_drives = not before.getaway and not before.mode
 	main.area = before.area
 	main.get_tree().paused = true
 

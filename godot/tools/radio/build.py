@@ -45,11 +45,16 @@ def talks_of(story):
     return [story["who"], *story["more"], story["caught"], story["escaped"]]
 
 
+def talks_of_case(case):
+    return [case["call"], case["aboard"], case["there"]]
+
+
 def everything():
     """All that is ever said, as {(who, words)}, and the streets as {who: {street: words}}."""
     said = [line for talk in lines.CHATTER for line in talk]
     said += [line for talks in lines.EVENTS.values() for talk in talks for line in talk]
     told = [line for story in lines.STORIES for talk in talks_of(story) for line in talk]
+    told += [line for case in lines.CASES for talk in talks_of_case(case) for line in talk]
     too_long = [words for _, words in told if len(words) > lines.LONGEST]
     assert not too_long, too_long
     said += told
@@ -183,6 +188,7 @@ def main():
                         "more": [[number[line] for line in talk] for talk in story["more"]],
                         "caught": [number[line] for line in story["caught"]],
                         "escaped": [number[line] for line in story["escaped"]]} for story in lines.STORIES]
+    book["cases"] = [{**case, **{part: [number[line] for line in case[part]] for part in ("call", "aboard", "there")}} for case in lines.CASES]
     book["streets"] = {who: {name: number[who, words] for name, words in named.items()} for who, named in streets.items()}
     book["open"], book["close"] = number["", "open"], number["", "close"]
     FOLDER.mkdir(exist_ok=True)

@@ -121,6 +121,8 @@ func _ready() -> void:
 	look.set_shader_parameter("badge", load("res://people/police.png"))
 	var colour := func(list: Array) -> Vector3: return Vector3(list[0][0], list[0][1], list[0][2])
 	for who: Dictionary in book.scene:
+		if who.name not in ["officer", "suspect"]:
+			continue # from another game
 		var police: bool = who.name == "officer"
 		var actor := Actor.new(who, look, 1 if police else 2, {
 			"skin": colour.call(who.skin), "top": colour.call(who.tops), "bottom": colour.call(who.bottoms), "hair": colour.call(who.hairs),

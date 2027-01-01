@@ -31,7 +31,7 @@ import { buildBarriers } from './barriers.js';
 import { buildClifton } from './clifton.js';
 import { frontGardens } from './gardens.js';
 import { isLined, layGround, packSheets } from './ground.js';
-import { Land } from './land.js';
+import { Land, off } from './land.js';
 import { streetParking } from './parking.js';
 import { recorded } from './recordScatter.js';
 import { findWalks } from './walks.js';
@@ -39,13 +39,16 @@ import { findWalks } from './walks.js';
 const PART = 2 ** 24; // bytes sent at once
 const TILE = 160; // metres: big meshes are cut into squares, so that those out of sight cost nothing
 const LAWN_DETAIL = 2.5; // pixels for each metre
-const PLAN_DETAIL = 1.5;
+const PLAN_DETAIL = 1.3; // so that the small map stays under 8192 pixels, which every graphics card can show
 const START = [310, 0]; // Prince Street, as in the browser game
 const SHOPPING = new Set([
   'Park Street', 'Queens Road', 'Whiteladies Road', 'Triangle West', 'Triangle South', 'Park Row', 'Corn Street', 'Clare Street', 'Baldwin Street', 'High Street', 'Wine Street',
   'Broad Street', 'Colston Street', 'Christmas Steps', "St Augustine's Parade", 'Broad Quay', 'Victoria Street', "Saint Stephen's Street", 'King Street',
   'The Mall', 'Princess Victoria Street', 'Regent Street', 'Boyces Avenue', 'Kings Road', 'Waterloo Street', 'Portland Street', 'Cotham Hill', 'Chandos Road', 'Gloucester Road', 'North View', 'Hotwell Road',
+  'Stokes Croft', 'Cheltenham Road', 'Old Market Street', 'West Street', 'Broadmead', 'The Horsefair', 'Union Street', 'Penn Street', 'Merchant Street', 'Southmead Road',
 ]);
+// Buildings that the game puts one of its own in place of. Their outlines go into street.json as `stations`.
+const STATIONS = new Map([['way/618528833', 'Temple Fire Station'], ['way/274703632', 'Southmead Fire Station']]);
 const KINDS = ['hatch', 'suv', 'taxi', 'van', 'bus'];
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -256,7 +259,7 @@ function trafficCars() {
 }
 
 /** Trees nobody has mapped: close together in the woods, and here and there in back gardens. */
-function wildTrees({ detail, bounds }, isClear) {
+function wildTrees({ detail, bounds, outline }, isClear) {
   const out = [];
   const scatter = (shapes, spacing, share, from, to, margin, seed) => {
     const inside = shapeFinder(shapes);
@@ -266,7 +269,7 @@ function wildTrees({ detail, bounds }, isClear) {
         n++;
         if (random(n) > share) continue;
         const [px, pz] = [x + (random(n + 0.3) - 0.5) * spacing, z + (random(n + 0.6) - 0.5) * spacing];
-        if (inside(px, pz) && isClear(px, pz, margin)) out.push({ x: px, z: pz, size: from + (to - from) * random(n + 0.9) });
+        if (inside(px, pz) && isClear(px, pz, margin) && off(outline, px, pz) < 60) out.push({ x: px, z: pz, size: from + (to - from) * random(n + 0.9) });
       }
     }
   };
@@ -361,12 +364,16 @@ window.run = async () => {
   note('surfaces');
   const map = await loadMap('bristol');
   map.attribution = { ...map.attribution, text: `${map.attribution.text}, Environment Agency` };
+  const { minX, minZ, maxX, maxZ } = map.bounds;
+  map.outline ??= [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]];
   const heights = await (await fetch(groundFile)).arrayBuffer();
   await save('ground.bin', heights);
   const land = new Land(map, new Int16Array(heights));
   map.decks = findDecks(map, land);
   // The towers of the Suspension Bridge stand over the road; clifton.js makes them.
   map.buildings = map.buildings.filter(({ name }) => !/^(Clifton|Leigh Woods) Tower$/.test(name ?? ''));
+  const stations = map.buildings.filter(({ osm }) => STATIONS.has(osm)).map(({ osm, outer }) => ({ name: STATIONS.get(osm), outer }));
+  map.buildings = map.buildings.filter(({ osm }) => !STATIONS.has(osm));
   for (const building of shipsIn(map)) building.ship = true;
   // Wide stretches of scrub are rough grass; only small beds are bare soil.
   const wide = ({ outer }) => Math.abs(outer.reduce((sum, [x, z], i) => sum + x * outer[(i + 1) % outer.length][1] - z * outer[(i + 1) % outer.length][0], 0)) / 2 > 100;
@@ -548,12 +555,17 @@ window.run = async () => {
   planOf(map.bounds, PLAN_DETAIL, ({ ctx, fill, stroke }) => {
     ctx.fillStyle = '#2c3530';
     ctx.fillRect(-9000, -9000, 18000, 18000);
+    ctx.save();
+    ctx.beginPath();
+    for (const [x, z] of map.outline) ctx.lineTo(x, z);
+    ctx.clip();
     fill([...grass, ...gardens], '#34463a');
     fill(map.detail.woods, '#2b4031');
     fill(map.water, '#3f7f9f');
     fill(map.buildings, '#59645d');
     stroke(map.roads.filter((r) => r.cars === 'none'), '#8d8f86');
     stroke(map.roads.filter((r) => r.cars !== 'none'), '#d9d6c8');
+    ctx.restore();
   }, (_pixels, y, _width, _rows, canvas) => small.getContext('2d').drawImage(canvas, 0, y));
   await save('minimap.png', await toBytes(small));
 
@@ -583,6 +595,8 @@ window.run = async () => {
   await save('street.json', JSON.stringify({
     attribution: map.attribution,
     bounds: map.bounds,
+    outline: map.outline, // the edge of the map, which is not a box
+    stations,
     start: new RoadNetwork(map).startNear(...START),
     ground: { step: land.step, across: land.across, down: land.down, metres: map.ground.metres },
     decks: map.decks.map(({ points, heights: ys, width }) => ({ points: points.map((p) => p.map(round)), heights: ys.map(round), width })),

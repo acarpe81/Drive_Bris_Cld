@@ -7,6 +7,10 @@ var chase: Chase
 var suspect_car := SuspectCar.new()
 var arrest: Arrest
 var pursuit: Pursuit # for a game as the getaway driver
+var mode: GameMode # what is played instead of the two police games, or null
+var modes: Dictionary[String, GameMode] = {} # those played so far, by their script
+var streets: Routes
+var stations: Array[FireStation] = []
 var traffic: Traffic
 var traffic_view: TrafficView
 var people: People
@@ -52,6 +56,7 @@ func _ready() -> void:
 	lawn = Lawn.new(street)
 	add_child(lawn)
 	chase = Chase.new(RoadNetwork.new(street), clear_view)
+	stations = FireStation.raise(street, chase.roads, self)
 	traffic = Traffic.new(street, clear_view)
 	traffic_view = TrafficView.new(traffic, street.paints)
 	add_child(traffic_view)
@@ -96,6 +101,7 @@ func _ready() -> void:
 	menu.closed.connect(_go_on)
 	pad.changed.connect(menu._show_hint)
 	menu.detail_asked.connect(_choose_detail)
+	menu.keys_asked.connect(_switch_keys)
 	menu.test_asked.connect(_test_speed)
 	add_child(speed_test)
 	speed_test.done.connect(func() -> void: ask_where(false))
@@ -107,7 +113,14 @@ func ask_where(closable := true) -> void:
 	get_tree().paused = true
 	hud.hide()
 	menu.show_detail(Graphics.levels()[detail].name)
-	menu.open(area, StartMenu.GETAWAY if chase.getaway else int(car.unmarked), closable)
+	menu.open(area, _choice(), closable)
+
+
+## What is being played, as a place in StartMenu.CARS.
+func _choice() -> int:
+	if mode:
+		return StartMenu.CARS.find_custom(func(c: Dictionary) -> bool: return c.get("script", "") == modes.find_key(mode))
+	return StartMenu.GETAWAY if chase.getaway else int(car.unmarked)
 
 
 func _go_on() -> void:
@@ -117,14 +130,19 @@ func _go_on() -> void:
 
 
 func _start_as_asked(which: int) -> void:
-	play_as(menu.car == StartMenu.GETAWAY)
-	if not chase.getaway:
-		car.use_car(menu.car == 1)
+	var script: String = StartMenu.CARS[menu.car].get("script", "")
+	if script:
+		take_on(script)
+	else:
+		play_as(menu.car == StartMenu.GETAWAY)
+		if not chase.getaway:
+			car.use_car(menu.car == 1)
 	start_in(which)
 
 
 ## Changes between driving the police car and driving the getaway car.
 func play_as(getaway: bool) -> void:
+	take_on("")
 	if chase.getaway == getaway:
 		return
 	chase.phase = Chase.Phase.WAITING
@@ -140,13 +158,56 @@ func play_as(getaway: bool) -> void:
 	suspect_car.visible = getaway
 	for beam in suspect_car.beams:
 		beam.shadow_enabled = getaway
-	sounds.set_siren(false)
+	sounds.fit(my_car())
+	hud.show_keys()
+
+
+## Changes to a game with a mode of its own, by its script, or with "" back to the police car.
+func take_on(script: String) -> void:
+	if script == (modes.find_key(mode) if mode else ""):
+		return
+	if mode:
+		mode.leave()
+		mode.vehicle.hide()
+		mode.vehicle.lights_on = false
+		mode.vehicle.player_drives = false
+		mode = null
+	if script:
+		play_as(false)
+		if not modes.has(script):
+			var made: GameMode = load(script).new()
+			modes[script] = made
+			made.main = self
+			made.vehicle.scraped.connect(func(at: Vector2) -> void: debris.scrape(at, made.vehicle.handling.y))
+			made.vehicle.bumped.connect(sounds.crash)
+			add_child(made)
+			add_child(made.vehicle)
+			made.vehicle.throw_shadow()
+		mode = modes[script]
+		mode.vehicle.player_drives = true
+		mode.vehicle.show()
+		chase.phase = Chase.Phase.WAITING
+		arrest.update(0)
+		car.lights_on = false
+		radio.silence()
+	car.visible = mode == null
+	car.player_drives = mode == null
+	sounds.fit(my_car())
+	hud.mode = mode
 	hud.show_keys()
 
 
 ## What the player drives.
 func my_car() -> CharacterBody3D:
-	return suspect_car if chase.getaway else car
+	return mode.vehicle if mode else suspect_car if chase.getaway else car
+
+
+## The ways through the streets, made when first asked for.
+func routes() -> Routes:
+	if not streets:
+		streets = Routes.new(chase.roads, clear_view, true)
+		streets.mind_the_signs()
+	return streets
 
 
 ## Puts the player in one of Areas.ALL, with no chase going on, unless the player is the one to be chased.
@@ -185,16 +246,20 @@ func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 
 
 func reset() -> void:
-	car.mend()
+	my_car().mend()
 	debris.clear()
-	var spot := Areas.spot(street, area)
+	var spot := mode.spot(area) if mode else Areas.spot(street, area)
 	put_player(spot.at.x, spot.at.y, spot.heading)
+	if mode:
+		mode.begin()
 	if chase.phase != Chase.Phase.WAITING:
 		new_chase()
 
 
 func new_chase() -> void:
-	if chase.getaway:
+	if mode:
+		mode.again()
+	elif chase.getaway:
 		pursuit.start()
 	else:
 		chase.start(car.handling)
@@ -234,6 +299,8 @@ func set_detail(level: int) -> void:
 	suspect_car.throw_shadow()
 	for unit in pursuit.units:
 		unit.car.throw_shadow()
+	for made: GameMode in modes.values():
+		made.vehicle.throw_shadow()
 	settling = 2.0
 	slow_for = 0.0
 
@@ -246,16 +313,25 @@ func _choose_detail(by: int) -> void:
 	menu.show_detail(Graphics.levels()[detail].name)
 
 
+## Shows or hides the list of keys.
+func _switch_keys() -> void:
+	$Screen/Keys.visible = not $Screen/Keys.visible
+	menu.show_keys($Screen/Keys.visible)
+
+
 func _test_speed() -> void:
 	menu.hide()
 	speed_test.start()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if mode and mode.take_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
-		KEY_E when not chase.getaway: car.lights_on = not car.lights_on
+		KEY_E when not chase.getaway: my_car().lights_on = not my_car().lights_on
 		KEY_Q when not chase.getaway: sounds.set_siren(not sounds.siren_on)
 		KEY_1, KEY_2, KEY_3, KEY_4 when not chase.getaway: sounds.choose(event.physical_keycode - KEY_1)
 		KEY_M: sounds.mute()
@@ -270,7 +346,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled() # or the menu would close again at once
 			ask_where()
 		KEY_F: $Screen/Rate.visible = not $Screen/Rate.visible
-		KEY_H: $Screen/Keys.visible = not $Screen/Keys.visible
+		KEY_H: _switch_keys()
 		KEY_G:
 			automatic = false
 			set_detail((detail + 1) % Graphics.levels().size())
@@ -282,25 +358,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if mode and event is not InputEventKey and mode.take_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is not InputEventJoypadButton or not event.pressed:
 		return
 	match event.button_index:
 		JOY_BUTTON_B: new_chase()
 		JOY_BUTTON_X when not chase.getaway: sounds.set_siren(not sounds.siren_on)
-		JOY_BUTTON_DPAD_RIGHT when not chase.getaway: sounds.choose((sounds.siren + 1) % Sounds.SIRENS.size())
-		JOY_BUTTON_DPAD_LEFT when not chase.getaway: sounds.choose(posmod(sounds.siren - 1, Sounds.SIRENS.size()))
+		JOY_BUTTON_DPAD_RIGHT when not chase.getaway: sounds.choose((sounds.siren + 1) % sounds.sirens.size())
+		JOY_BUTTON_DPAD_LEFT when not chase.getaway: sounds.choose(posmod(sounds.siren - 1, sounds.sirens.size()))
 		JOY_BUTTON_DPAD_UP: music.next()
 		JOY_BUTTON_DPAD_DOWN: music.switch()
-		JOY_BUTTON_Y when not chase.getaway: car.lights_on = not car.lights_on
+		JOY_BUTTON_Y when not chase.getaway: my_car().lights_on = not my_car().lights_on
 		JOY_BUTTON_START: reset()
 		JOY_BUTTON_RIGHT_SHOULDER: radio.switch()
-		JOY_BUTTON_LEFT_STICK: $Screen/Keys.visible = not $Screen/Keys.visible
 		JOY_BUTTON_BACK:
 			get_viewport().set_input_as_handled()
 			ask_where()
 
 
 func _physics_process(dt: float) -> void:
+	if mode:
+		_serve(dt)
+		return
 	arrest.update(dt)
 	if chase.getaway:
 		_flee(dt)
@@ -321,6 +402,20 @@ func _physics_process(dt: float) -> void:
 		suspect_car.show_state(dt)
 	else:
 		suspect_car.hide()
+
+
+## A step of a game with a mode of its own.
+func _serve(dt: float) -> void:
+	var mine := mode.vehicle
+	mode.before_step(dt)
+	mine.drive(dt)
+	var alarm := mine.lights_on or sounds.siren_on
+	var in_the_way := people.in_the_road()
+	in_the_way.append_array(mode.obstacles())
+	traffic.update(dt, mine.handling, null, alarm, slide, in_the_way)
+	people.update(dt, mine.handling, null, traffic.cars, alarm)
+	mode.step(dt)
+	mine.show_state(dt)
 
 
 ## A step of the game as the getaway driver.
@@ -370,7 +465,11 @@ func _process(dt: float) -> void:
 			get_node("Street/Signal%d%s" % [streets, light]).visible = light == on
 	hud.update(mine.handling, time)
 	$Screen/Siren.text = sounds.siren_name()
-	radio.update(minf(dt, 0.1), chase, hud.street_at)
+	if mode:
+		radio.speak(minf(dt, 0.1))
+		mode.frame(minf(dt, 0.1))
+	else:
+		radio.update(minf(dt, 0.1), chase, hud.street_at)
 	$Screen/Chase/Radio.text = radio.words
 	$Screen/Chase/Radio.visible = radio.words != ""
 	sounds.hushed = radio.talking() or arrest.filming()
@@ -378,10 +477,11 @@ func _process(dt: float) -> void:
 	helicopter.hushed = sounds.hushed
 	helicopter.filmed = arrest.filming()
 	helicopter.update(minf(dt, 0.1), chase, suspect_car.get_global_transform_interpolated().origin, mine.position)
-	music.update(minf(dt, 0.1), chase)
+	music.update(minf(dt, 0.1), chase, mode)
 	$Screen/Music.text = music.words
 	$Screen/Music.modulate.a = clampf(music.words_for, 0, 1)
-	$Screen/Rate.text = "%d frames a second, detail: %s" % [Engine.get_frames_per_second(), Graphics.levels()[detail].name]
+	$Screen/Rate.text = "%d frames a second, detail: %s\n%s\nRight mouse button: %s" % [
+		Engine.get_frames_per_second(), Graphics.levels()[detail].name, Pad.report(), "held" if look.held else "up"]
 	_watch_speed(dt)
 
 
@@ -399,7 +499,12 @@ func _watch_speed(dt: float) -> void:
 func _follow(dt: float) -> void:
 	var mine := my_car()
 	var driving: Handling = mine.handling
-	hud.filming = arrest.filming()
+	hud.filming = mode.filming() if mode else arrest.filming()
+	if mode and mode.film(camera, dt, (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second):
+		yaw = driving.heading
+		pull = 0
+		look.clear()
+		return
 	if arrest.filming():
 		arrest.film(camera, dt, (Engine.get_physics_interpolation_fraction() - 1) / Engine.physics_ticks_per_second)
 		# Afterwards, straight back behind the car.
@@ -416,11 +521,11 @@ func _follow(dt: float) -> void:
 	var at: Vector3 = mine.position if placed == Engine.get_physics_frames() else mine.get_global_transform_interpolated().origin
 	var side := yaw + turn
 	var back := Vector3(sin(side), 0, cos(side))
-	var distance := 6.7 + 2.6 * pull
+	var distance: float = 6.7 + 2.6 * pull + (mode.vehicle.view_back if mode else 0.0)
 	# Move in closer instead of looking at the inside of a building. Behind and ahead of a car on a high bridge
 	# is only the bridge, but houses can stand beside it.
 	var from := Vector2(at.x, at.z)
-	var high := 1.5 + 0.5 * pull
+	var high: float = 1.5 + 0.5 * pull + (mode.vehicle.view_up if mode else 0.0)
 	var sunk := high * sin(lift) # raising the camera also brings it nearer on the map
 	var flat := cos(lift)
 	var hit := {} if driving.high and absf(sin(turn)) < 0.3 else _look(from, from + Vector2(back.x, back.z) * (distance * flat - sunk + 0.5))

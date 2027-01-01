@@ -63,7 +63,8 @@ func put(node: Node, folder: String) -> void:
 func keep(resource: Resource, name: String) -> Resource:
 	if not saved.has(name):
 		var path := ASSETS + "built/%s.res" % name
-		ResourceSaver.save(resource, path, ResourceSaver.FLAG_COMPRESS)
+		# Not compressed for shapes: Godot does that in small blocks, which spoils it for the download's own packing.
+		ResourceSaver.save(resource, path, ResourceSaver.FLAG_NONE if resource is Mesh else ResourceSaver.FLAG_COMPRESS)
 		saved[name] = load(path)
 	return saved[name]
 
