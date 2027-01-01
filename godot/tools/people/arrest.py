@@ -351,3 +351,92 @@ def sitting(mover, seconds=4.0):
         pose['head'] = (4, 0, 6 * math.sin(a + 1))
         out.append(pose)
     return out
+
+
+# --- The calm one ---------------------------------------------------------------------------------
+# The driver has pulled over of his own accord. The officer knocks on the window, he gets out with his hands in
+# sight, turns round beside the back door, and is handcuffed standing.
+
+CALM_LENGTH = 12.6
+CALM_EVENTS = {'knock_1': 0.70, 'knock_2': 0.98, 'knock_3': 1.26, 'unlock': 2.45, 'door_open': 3.35, 'out': 5.35, 'cuff_1': 8.45, 'cuff_2': 9.45}
+CALM_STANCE = STANCE
+WAITS = np.array([1.36, -1.02]) # where he stands to be handcuffed, facing the car
+
+
+def calm_suspect(mover):
+    e = CALM_EVENTS
+    seat = np.array([0.36, 0.10, 0.45])
+    sat = lean(-24, 0, 0)
+    tall = mover.stand
+    wheel_r, wheel_l = np.array([0.53, 0.50, 0.86]), np.array([0.19, 0.50, 0.86])
+    cuffed_r, cuffed_l = on('pelvis', 0.045, -0.165, 0.10), on('pelvis', -0.045, -0.175, 0.12)
+    outside = np.array([1.30, -0.34, tall - 0.03])
+    o = e['out']
+    path = Track((0, seat), (e['unlock'], seat), (e['door_open'], seat + [0.06, 0, 0.02]), (3.85, (0.66, 0.05, 0.50)), (4.35, (0.98, -0.06, 0.62)), (4.85, (1.20, -0.22, tall - 0.16)), (o, outside),
+                 (o + 0.35, outside), (o + 1.65, (*WAITS, tall - 0.02)), (CALM_LENGTH, (*WAITS, tall - 0.02)))
+    turned = Track((0, 0), (e['door_open'], -8), (3.85, -48), (4.35, -66), (4.85, -72), (o, -84), (o + 0.35, -96), (o + 1.0, -176), (o + 1.75, -270), (CALM_LENGTH, -270))
+    bow = Track((0, -24), (e['door_open'], -18), (3.85, 4), (4.35, 26), (4.85, 20), (o, 3), (CALM_LENGTH, 1))
+    steps = Steps(lambda t: path(max(t, o)), lambda t: turned(max(t, o)), CALM_LENGTH, ankle=mover.ankle)
+    a = math.radians(-84)
+    right = np.array([math.cos(a), math.sin(a), 0])
+    here = np.array([outside[0], outside[1], mover.ankle])
+    up_r, up_l = on('spine_03', 0.36, 0.20, 0.20), on('spine_03', -0.36, 0.20, 0.22)
+    tracks = {
+        'hips': path,
+        'pelvis': lambda t: sat if t < e['unlock'] else lean(float(bow(t)), 0, float(turned(t))),
+        'spine': Track((0, (14, 0, 0)), (e['unlock'], (14, 0, 0)), (3.85, (26, 0, -10)), (4.35, (34, 0, -4)), (4.85, (20, 0, 0)), (o, (3, 0, 0)), (e['cuff_1'] - 0.6, (3, 0, 0)), (e['cuff_1'], (7, 0, -3)), (e['cuff_2'], (7, 0, 3)), (CALM_LENGTH, (5, 0, 0))),
+        'head': Track((0, (4, 0, 0)), (0.5, (4, 0, 0)), (0.95, (2, 0, -58)), (1.9, (2, 0, -62)), (e['unlock'], (10, 0, -40)), (e['door_open'], (4, 0, -30)), (4.35, (-10, 0, 0)), (o, (0, 0, -18)), (o + 0.35, (0, 0, -20)), (o + 1.7, (4, 0, 0)),
+                      (e['cuff_1'] - 0.3, (6, 0, 28)), (e['cuff_1'] + 0.5, (18, 0, 4)), (e['cuff_2'] + 0.6, (22, 0, 0)), (CALM_LENGTH - 1.3, (20, 0, 0)), (CALM_LENGTH - 0.5, (6, 0, 34)), (CALM_LENGTH, (6, 0, 34))),
+        'shrug': Track((0, 0), (1.9, 0), (2.15, 9), (2.4, 0), (o - 0.3, 0), (o, 5), (o + 1.6, 3), (e['cuff_1'], 0), (CALM_LENGTH, 0)),
+        'hand_r': Track((0, wheel_r), (1.9, wheel_r), (e['unlock'] - 0.1, (0.74, 0.30, 0.84)), (e['unlock'] + 0.15, (0.80, 0.32, 0.84)), (e['door_open'], (1.16, 0.44, 0.90)), (3.85, (1.24, 0.40, 0.98)), (4.5, (1.42, 0.20, 1.00)), (o, up_r), (o + 1.75, up_r),
+                        (o + 2.1, on('pelvis', 0.36, 0.02, 0.16)), (e['cuff_1'] - 0.5, on('pelvis', 0.30, -0.10, 0.10)), (e['cuff_1'] + 0.3, on('pelvis', 0.24, -0.14, 0.09)), (e['cuff_2'] - 0.15, cuffed_r), (CALM_LENGTH, cuffed_r)),
+        'hand_l': Track((0, wheel_l), (e['door_open'], wheel_l), (3.85, (0.34, 0.36, 0.80)), (4.35, (0.74, 0.22, 0.86)), (4.8, on('spine_03', -0.24, 0.26, -0.04)), (o + 0.05, up_l), (o + 1.75, up_l), (o + 2.1, on('pelvis', -0.36, 0.0, 0.18)),
+                        (e['cuff_1'] - 0.35, on('pelvis', -0.12, -0.17, 0.11)), (e['cuff_1'], cuffed_l), (CALM_LENGTH, cuffed_l)),
+        'elbow_r': Track((0, (0.6, -0.3, -1)), (4.5, (0.7, -0.5, -0.8)), (o, (0.9, -0.2, -1)), (o + 1.75, (0.9, -0.2, -1)), (o + 2.1, (1, -0.5, -0.1)), (CALM_LENGTH, (1, -0.6, 0))),
+        'elbow_l': Track((0, (-0.6, -0.3, -1)), (4.5, (-0.7, -0.5, -0.8)), (o, (-0.9, -0.2, -1)), (o + 1.75, (-0.9, -0.2, -1)), (o + 2.1, (-1, -0.5, -0.1)), (CALM_LENGTH, (-1, -0.6, 0))),
+        'kneel_r': Track((0, 1), (o - 0.05, 1), (o, 0), (CALM_LENGTH, 0)),
+        'kneel_l': Track((0, 1), (o - 0.05, 1), (o, 0), (CALM_LENGTH, 0)),
+        'foot_r': Track((0, (0.46, 0.88, 0.32, 18, -4)), (e['door_open'], (0.46, 0.88, 0.32, 18, -4)), (3.65, (0.84, 0.46, 0.34, 4, -40)), (3.95, (1.16, 0.10, mover.ankle, 0, -70)), (4.9, (1.16, 0.10, mover.ankle, 0, -70)), (o - 0.15, (*(here + right * 0.11), 0, -84)), (CALM_LENGTH, (*(here + right * 0.11), 0, -84))),
+        'foot_l': Track((0, (0.27, 0.90, 0.32, 18, 4)), (3.7, (0.30, 0.86, 0.34, 10, -10)), (4.15, (0.78, 0.42, 0.38, 0, -50)), (4.55, (1.28, 0.02, mover.ankle, 0, -76)), (o - 0.15, (*(here - right * 0.11), 0, -84)), (CALM_LENGTH, (*(here - right * 0.11), 0, -84))),
+        'knee_r': Track((0, (0.10, 0.35, 1)), (3.65, (0.6, 0.4, 0.8)), (4.2, (1, 0.2, 0.5)), (CALM_LENGTH, (1, 0.1, 0.2))),
+        'knee_l': Track((0, (-0.10, 0.35, 1)), (4.15, (0.6, 0.5, 0.8)), (4.6, (1, 0.3, 0.4)), (CALM_LENGTH, (1, 0.1, 0.2))),
+    }
+    return assemble(mover, CALM_LENGTH, tracks, steps)
+
+
+def calm_officer(mover, him):
+    e = CALM_EVENTS
+    tall = mover.stand
+    hold = him.hold
+    back = np.array([2.18, -0.80])
+    behind = np.array([WAITS[0] + 0.56, WAITS[1] - 0.02])
+    beside = np.array([WAITS[0] + 0.50, WAITS[1] - 0.34])
+    path = Track((0, (1.46, 0.24, tall - 0.03)), (1.45, (1.46, 0.24, tall - 0.03)), (2.5, (*back, tall - 0.03)), (e['out'] + 1.5, (*back, tall - 0.02)), (e['out'] + 2.3, (*behind, tall - 0.05)), (e['cuff_2'] + 0.4, (*behind, tall - 0.05)),
+                 (e['cuff_2'] + 1.3, (*beside, tall - 0.02)), (CALM_LENGTH, (*beside, tall - 0.02)))
+    turned = Track((0, 90), (1.45, 90), (2.5, 62), (e['out'], 62), (e['out'] + 1.5, 84), (e['out'] + 2.3, 90), (e['cuff_2'] + 0.4, 90), (e['cuff_2'] + 1.3, 74), (CALM_LENGTH, 70))
+    steps = Steps(path, turned, CALM_LENGTH, ankle=mover.ankle)
+    bow = Track((0, 6), (0.4, 12), (1.45, 10), (2.3, 2), (e['cuff_1'] - 0.8, 4), (e['cuff_1'] - 0.2, 14), (e['cuff_2'] + 0.2, 15), (e['cuff_2'] + 1.2, 2), (CALM_LENGTH, 2))
+    rest_r, rest_l = on('pelvis', 0.27, 0.06, -0.04), on('pelvis', -0.27, 0.06, -0.04)
+    belt_l = on('pelvis', -0.24, 0.12, 0.04)
+    knock = WINDOW + [0.13, -0.02, 0.06]
+    lifted = WINDOW + [0.24, -0.03, 0.08]
+    tracks = {
+        'hips': path,
+        'pelvis': lambda t: lean(0.55 * float(bow(t)), 0, float(turned(t))),
+        'spine': lambda t: np.array([0.75 * float(bow(t)), 0, 0]),
+        'head': Track((0, (6, 0, 0)), (1.4, (8, 0, 0)), (2.5, (4, 0, 8)), (4.3, (6, 0, 4)), (e['out'], (0, 0, 0)), (e['cuff_1'] - 0.5, (6, 0, 0)), (e['cuff_1'], (22, 0, 0)), (e['cuff_2'] + 0.2, (22, 0, 0)), (e['cuff_2'] + 1.1, (0, 0, 8)), (CALM_LENGTH, (0, 0, 14))),
+        'hand_r': Track((0, rest_r), (0.52, lifted), (e['knock_1'], knock), (0.84, lifted), (e['knock_2'], knock), (1.12, lifted), (e['knock_3'], knock), (1.42, lifted), (2.1, rest_r), (3.2, rest_r), (3.6, on('spine_03', 0.20, 0.40, -0.10)), (4.1, on('spine_03', 0.26, 0.38, -0.12)),
+                        (4.7, rest_r), (e['out'] + 0.5, rest_r), (e['out'] + 0.85, on('spine_03', 0.16, 0.42, -0.02)), (e['out'] + 1.5, on('spine_03', 0.10, 0.42, -0.02)), (e['cuff_1'] - 0.8, on('pelvis', 0.20, 0.16, 0.08)), (e['cuff_1'], hold('hand_l', (0.02, -0.06, 0.05))), (e['cuff_1'] + 0.3, hold('pelvis', (-0.02, -0.24, 0.14))),
+                        (e['cuff_2'] - 0.35, hold('hand_r', (0.02, -0.07, 0.05))), (e['cuff_2'], hold('pelvis', (0.03, -0.25, 0.13))), (e['cuff_2'] + 0.5, on('pelvis', 0.24, 0.18, 0.10)), (e['cuff_2'] + 1.4, on('spine_03', 0.14, 0.17, 0.02)), (CALM_LENGTH, on('spine_03', 0.13, 0.16, 0.05))),
+        'hand_l': Track((0, belt_l), (e['cuff_1'] - 1.1, belt_l), (e['cuff_1'] - 0.45, hold('lowerarm_l', (-0.02, -0.05, -0.10))), (e['cuff_1'] + 0.35, hold('lowerarm_l', (-0.02, -0.05, -0.12))), (e['cuff_2'] + 0.3, hold('lowerarm_l', (-0.02, -0.05, -0.08))), (e['cuff_2'] + 1.2, hold('upperarm_l', (-0.05, -0.04, -0.16))), (CALM_LENGTH, hold('upperarm_l', (-0.05, -0.04, -0.17)))),
+        'elbow_r': Track((0, (0.7, -0.6, -0.8)), (0.6, (0.6, -0.3, -1)), (CALM_LENGTH, (0.7, -0.5, -0.8))),
+        'elbow_l': Track((0, (-0.7, -0.5, -0.8))),
+    }
+    poses = []
+    for i, pose in enumerate(assemble(mover, CALM_LENGTH, tracks, steps)):
+        for s in 'lr':
+            want, bend = pose[f'reach_{s}']
+            if callable(want):
+                pose[f'reach_{s}'] = (lambda g, place, want=want, i=i: (setattr(him, 'i', min(i, len(him.places) - 1)), want(g, place))[1], bend)
+        poses.append(pose)
+    return poses

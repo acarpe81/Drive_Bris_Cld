@@ -26,6 +26,8 @@ const HARD_CRASH := 9.0 # m/s
 const BETWEEN_CRASHES := 90.0
 
 var on := true
+var busy := false # while a wanted car is being tailed, nobody chats
+var calls := "bolted" # what the officer says when a driver who was being tailed makes off
 var remembers := true # whether to save that for next time
 var words := "" # what to show on the screen
 var player := AudioStreamPlayer.new()
@@ -56,6 +58,7 @@ var street := "" # the last one given out
 var look_in := 0.0
 var now_on := "" # where the suspect is, and for how long
 var now_on_for := 0.0
+var eased := false # whether the officer has said that the driver slowed down
 var heading := 0.0 # of the suspect along the last street, before it turned off
 
 
@@ -112,7 +115,7 @@ func update(dt: float, chase: Chase, street_at: Callable) -> void:
 		pass # nothing is said until the handcuffs are on
 	elif chase.phase != phase:
 		if chase.phase == Chase.Phase.CAUGHT:
-			_end("caught")
+			_end("caught", "detained" if chase.calm else "caught")
 		elif chase.phase == Chase.Phase.ESCAPED:
 			_end("escaped")
 		next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
@@ -122,7 +125,7 @@ func update(dt: float, chase: Chase, street_at: Callable) -> void:
 		return
 	if phase == Chase.Phase.CHASING:
 		_follow(dt, chase, street_at)
-	elif not talking():
+	elif not talking() and not busy:
 		next_talk -= dt
 		if next_talk <= 0:
 			next_talk = randf_range(BETWEEN_TALKS[0], BETWEEN_TALKS[1])
@@ -218,6 +221,17 @@ func _begin(chase: Chase) -> void:
 	now_on = ""
 	heading = chase.suspect.heading
 	told = 0
+	eased = false
+	if chase.tailed: # it was said before who this is
+		report(calls, true)
+		return
+	pick_story()
+	report("start", true)
+	say(story.who)
+
+
+## Somebody new to be after.
+func pick_story() -> void:
 	var before := story
 	if stories.is_empty():
 		stories = book.stories.duplicate()
@@ -226,12 +240,10 @@ func _begin(chase: Chase) -> void:
 	if story == before: # the last of one round and the first of the next
 		story = stories.pop_back()
 		stories.append(before)
-	report("start", true)
-	say(story.who)
 
 
-func _end(event: String) -> void:
-	report(event, true)
+func _end(event: String, called: String = event) -> void:
+	report(called, true)
 	if story:
 		say(story[event])
 
@@ -280,6 +292,12 @@ func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
 	elif suspect.damage > 0.5 and not slowing:
 		slowing = true
 		report("slowing")
+	elif not eased and not chase.getaway and suspect.push < 0.62 and suspect.spell == "easing" and elapsed > 8:
+		eased = true
+		report("easing")
+	elif eased and suspect.push > 0.75:
+		eased = false
+		report("off_again")
 	elif told < story.more.size() and elapsed > TELL_AT[told]:
 		say(story.more[told])
 		told += 1

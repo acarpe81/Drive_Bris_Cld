@@ -1,5 +1,6 @@
 """Makes the police radio's voices in godot/radio:
-    python3 godot/tools/radio/build.py path/to/models [words]
+    python3 godot/tools/radio/build.py path/to/models [words | --new]
+With --new, only lines that are not in godot/radio yet are spoken, and the others are kept as they are.
 With some words, only the lines that have them are spoken, into the models folder, to try them out.
 
 The voices are Kokoro's (github.com/hexgrad/kokoro, Apache 2.0). Nobody was recorded, and no real force's radio
@@ -155,24 +156,38 @@ def tones(*parts):
     return ffmpeg(sound, RATE, "-c:a", "libvorbis", "-q:a", "3", "-bitexact", "-map_metadata", "-1", "-f", "ogg"), len(sound) / RATE
 
 
+def kept_clips():
+    """The clips there are already, as {(who, words): (data, seconds)}."""
+    book = json.loads((FOLDER / "radio.json").read_text())
+    bank = (FOLDER / "voices.bin").read_bytes()
+    return {(who, words): (bank[at:at + size], seconds) for who, words, at, size, seconds in book["clips"] if who}
+
+
 def main():
     models = pathlib.Path(sys.argv[1]).resolve()
     said, streets = everything()
     wanted = " ".join(sys.argv[2:])
+    before = {}
+    if wanted == "--new":
+        wanted = ""
+        before = kept_clips()
+    to_say = [line for line in said if line not in before]
     if wanted:
-        said = [line for line in said if wanted in line[1]]
+        said = to_say = [line for line in said if wanted in line[1]]
     with multiprocessing.Pool(4, start_speaker, [models]) as pool:
         clips = []
-        for i, clip in enumerate(pool.imap(make, said, chunksize=4)):
+        for i, clip in enumerate(pool.imap(make, to_say, chunksize=4)):
             clips.append(clip)
             if i % 50 == 49:
-                print(f"{i + 1} of {len(said)}", flush=True)
+                print(f"{i + 1} of {len(to_say)}", flush=True)
     if wanted:
         for (who, words), (data, seconds) in zip(said, clips):
             name = "".join(c for c in words if c.isalnum() or c == " ")[:60]
             (models / f"{who} {name}.ogg").write_bytes(data)
             print(f"{seconds:.1f} s  {who}: {words}")
         return
+    spoken = before | dict(zip(to_say, clips))
+    clips = [spoken[line] for line in said]
     # All the clips go into one file, one after another. The book says where each is and what is said in it.
     said += [("", "open"), ("", "close")]
     clips += [tones((1050, 0.05), (0, 0.02), (1400, 0.05)), tones((900, 0.06))]

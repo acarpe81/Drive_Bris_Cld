@@ -315,6 +315,100 @@ STORIES = [
      "escaped": [("control", "That's his best trick yet. I'm keeping the rabbit.")]},
 ]
 
+# A wanted car that the cameras have found. The player tails it quietly, and only then turns the blue lights on.
+# Nothing said before it stops or makes off may give away which it will be, because nobody knows.
+EVENTS.update({
+    "anpr": [ # and then control says who it is, from STORIES
+        [("control", "Hotel Bravo four seven, ANPR hit for you. Red hatchback, wanted driver."),
+         ("four_seven", "Four seven, show me making for it. Who is he?")],
+        [("control", "Four seven from control. A camera's just picked up a wanted car, not far from you."),
+         ("control", "It's a red hatchback."), ("four_seven", "Received. Who are we after?")],
+        [("control", "Hotel Bravo four seven, are you free? The cameras have found us a red hatchback."),
+         ("four_seven", "Yes, yes. Go ahead. Who's driving?")],
+    ],
+    "quiet": [
+        [("control", "Quiet approach, please. No lights and no siren until you're right behind him.")],
+        [("control", "Nice and gentle, four seven. He doesn't know we're looking.")],
+        [("control", "Leave your blues off, please. I'd like him to be surprised.")],
+    ],
+    "blues_off": [
+        [("control", "Four seven, turn your blues off! He'll see you coming.")],
+        [("control", "I said quiet, four seven. That isn't quiet.")],
+    ],
+    "sighted": [
+        [("four_seven", "Control, I've got eyes on it. I'll sit in behind."), ("control", "Received. Get me that number plate.")],
+        [("four_seven", "That's the one. I'm hanging back to check the plate."), ("control", "Take your time, four seven.")],
+        [("four_seven", "Red hatchback, in front of me now. Following."), ("control", "Received. Nice and steady.")],
+    ],
+    "tailing": [
+        [("control", "Has he seen you, four seven?"), ("four_seven", "I don't think so. I'm being a normal car.")],
+        [("four_seven", "Still behind him. He's singing along to something.")],
+        [("four_seven", "He's just let a bus out. Very polite, for a wanted man.")],
+        [("control", "What's he doing, four seven?"), ("four_seven", "Driving better than I do, control.")],
+    ],
+    "too_close": [
+        [("control", "Not too close, four seven. Give him some room.")],
+        [("four_seven", "He keeps looking in his mirror. I'll drop back a bit.")],
+    ],
+    "tail_lost": [
+        [("four_seven", "Control, he's turned off. I've lost him."), ("control", "Received. The cameras will find him again.")],
+        [("four_seven", "He's gone. I was only looking at the boats."), ("control", "Stand by. I'll find him for you.")],
+    ],
+    "ready": [
+        [("control", "Plate's confirmed, four seven. That's him. Stop him when you're ready.")],
+        [("four_seven", "That's the plate, control. It's definitely him."), ("control", "Received. Blues on, whenever you like.")],
+        [("control", "That's a match, four seven. He's all yours.")],
+    ],
+    "lit": [
+        [("four_seven", "Blues are on. Let's see what he does.")],
+        [("four_seven", "Lighting him up now, control. Stand by.")],
+        [("four_seven", "Here we go. Lights on.")],
+    ],
+    "ignoring": [
+        [("four_seven", "Nothing yet. He's still driving.")],
+        [("four_seven", "He must have seen me. He's having a think.")],
+        [("four_seven", "He's not stopped yet, control. Stand by.")],
+    ],
+    "pulling_in": [
+        [("four_seven", "He's pulling in, control. I'll stop behind him.")],
+        [("four_seven", "He's going for the kerb. Stand by.")],
+        [("four_seven", "He's pulling over. Let's have a word with him.")],
+    ],
+    "bolted": [
+        [("four_seven", "He's off! Vehicle's making off from me!"), ("control", "Received. All units, pursuit.")],
+        [("four_seven", "No, no, no, he's off! He's not stopping!")],
+        [("four_seven", "He's put his foot down! Failing to stop!"), ("control", "Received, four seven. Stay with him.")],
+    ],
+    "bolted_stopped": [
+        [("four_seven", "He let me stop, and now he's off!")],
+        [("four_seven", "He's gone! I hadn't even got my belt off!"), ("control", "Well, leave it on, then.")],
+    ],
+    "bolted_on_foot": [
+        [("four_seven", "He's gone! I was about to knock on his window!")],
+        [("four_seven", "He's off! I've got to run back to the car!"), ("control", "Quick as you can, four seven.")],
+    ],
+    "spooked": [
+        [("four_seven", "He's seen me! He's off!"), ("control", "Received. So much for quiet.")],
+        [("four_seven", "Control, he's clocked me. He's making a run for it!")],
+    ],
+    "detained": [
+        [("four_seven", "One detained, control. Good as gold."), ("control", "Received. That makes a change.")],
+        [("four_seven", "That's one in custody. He said it's a fair cop."), ("control", "Do people still say that?")],
+        [("four_seven", "He's given himself up. One detained, no bother at all."), ("control", "Lovely job, four seven.")],
+    ],
+    # In any chase, when the driver slows down by himself, and when he speeds up again.
+    "easing": [
+        [("four_seven", "He's slowed right down. Three zero, as if nothing's happened.")],
+        [("four_seven", "He's backed right off, control. He's using his mirrors and everything.")],
+        [("four_seven", "He's easing off. I think he's having second thoughts.")],
+    ],
+    "off_again": [
+        [("four_seven", "No, he's off again!")],
+        [("four_seven", "He's put his foot down again!")],
+        [("four_seven", "There he goes. Picking up speed.")],
+    ],
+})
+
 # The ambulance's own events.
 EVENTS.update({
     "job": [
@@ -444,8 +538,9 @@ CASES = [
 # How a street's name is given out. The officer sees the car turn into it. When the
 # officer has lost it, the helicopter's crew say where it is.
 SPOTTED = {
+    "control": ["Camera's got him on {0}.", "He's just gone through on {0}.", "Another hit, {0}."],
     "desk": ["It's on {0}.", "They're on {0}.", "That's {0}, please."],
     "four_seven": ["Now on {0}.", "{0}, {0}.", "Onto {0}.", "That's {0}."],
     "nine_nine": ["Four seven, it's on {0}.", "It's on {0}, four seven, {0}.", "{0} now. Follow the light."],
 }
-SHORTEST = {"desk": 200, "four_seven": 90, "nine_nine": 150}  # metres; a car is through a shorter street before it can be named
+SHORTEST = {"control": 150, "desk": 200, "four_seven": 90, "nine_nine": 150}  # metres; a car is through a shorter street before it can be named

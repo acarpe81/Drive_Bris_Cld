@@ -10,6 +10,25 @@ const CORNER_GRIP := 9.0 # sideways m/s² it will accept in a bend
 const MAX_TURN_RATE := 1.9
 const SKID_GRIP := 8.0 # m/s² with which a sideways skid slows
 const LONGEST_SKID := 2.5 # seconds
+## How it may be driven for a while: the share of the top speed and of the grip in bends that is used, and for how
+## many seconds. None is slower than STOPPED_SPEED in chase.gd, which would count as giving up.
+const SPELLS := {
+	"flat_out": {"push": 1.0, "grip": 1.0, "least": 5.0, "most": 12.0},
+	"brisk": {"push": 0.8, "grip": 0.9, "least": 5.0, "most": 11.0},
+	"easing": {"push": 0.56, "grip": 0.65, "least": 5.0, "most": 10.0},
+	"dab": {"push": 0.47, "grip": 1.0, "least": 0.7, "most": 1.3}, # of the brakes, to shake off whoever is behind
+}
+## What kinds of driver there are, how common each is, and how likely each spell is, with the police near and not.
+const MANNERS := {
+	"hothead": {"share": 0.34, "near": {"flat_out": 5, "brisk": 3, "dab": 0.5}, "far": {"flat_out": 3, "brisk": 3, "easing": 1}},
+	"jumpy": {"share": 0.28, "near": {"flat_out": 3, "brisk": 2, "easing": 1, "dab": 2}, "far": {"flat_out": 2, "brisk": 2, "easing": 2}},
+	"sly": {"share": 0.24, "near": {"flat_out": 2, "brisk": 4, "easing": 1.5}, "far": {"brisk": 1, "easing": 4}}, # blends in once out of sight
+	"stubborn": {"share": 0.14, "near": {"easing": 5, "brisk": 3}, "far": {"easing": 5, "brisk": 2}}, # will not stop, and will not speed
+}
+const NEAR := 45.0 # metres to the police that count as near
+const PRESSED := 18.0 # so near that nobody but the stubborn goes on dawdling
+const LIFTING := 0.18 # of the top speed, for each second that the driver eases off
+const PUSHING := 0.45 # and puts the foot down
 
 var roads: RoadNetwork
 var chance: RandomNumberGenerator
@@ -22,6 +41,10 @@ var stuck_for := 0.0
 var reversing_for := 0.0
 var visits: Dictionary[int, int] = {} # how often each node has been planned into the route
 var previous := 0
+var manner := "hothead"
+var spell := "flat_out"
+var spell_left := 0.0 # seconds
+var push := 1.0 # the share of the top speed it is being driven at
 var path := PackedInt32Array()
 ## For when the player is at the wheel: the same driving as in the police car.
 var handling: Handling
@@ -58,6 +81,80 @@ func place(from: int, to: int, police: Vector2) -> void:
 	previous = from
 	path = PackedInt32Array([to])
 	_extend_path(police)
+	take_heart()
+
+
+## Lets the driver flee from where the car is now, which may be in its lane or at the kerb.
+func set_off(police: Vector2) -> void:
+	var best := INF
+	for i in roads.starts.size():
+		if not roads.for_route[i]:
+			continue
+		var a := roads.starts[i]
+		var b := roads.ends[i]
+		var near := Geometry2D.get_closest_point_to_segment(pos, roads.nodes[a], roads.nodes[b])
+		var score := near.distance_to(pos)
+		if score > 30 or score > best:
+			continue
+		var way := absf(cos(angle_difference(heading, heading_to(roads.nodes[a], roads.nodes[b]))))
+		score += (1 - way) * 12 + (0.0 if roads.on_loop[a] and roads.on_loop[b] else 20.0) + minf(40, absf((roads.height_at(a) + roads.height_at(b)) / 2 - y) * 4)
+		if score >= best:
+			continue
+		best = score
+		var onwards := (roads.nodes[b] - roads.nodes[a]).dot(facing(heading)) > 0
+		previous = a if onwards else b
+		path = PackedInt32Array([b if onwards else a])
+	adrift = 0
+	stuck_for = 0
+	reversing_for = 0
+	visits.clear()
+	_extend_path(police)
+	take_heart()
+
+
+## Somebody new at the wheel, who sets off in a hurry.
+func take_heart() -> void:
+	var pick := chance.randf()
+	for name: String in MANNERS:
+		manner = name
+		pick -= MANNERS[name].share
+		if pick < 0:
+			break
+	_begin_spell("brisk" if manner == "stubborn" else "flat_out")
+	push = SPELLS[spell].push
+
+
+func _begin_spell(name: String) -> void:
+	spell = name
+	spell_left = chance.randf_range(SPELLS[name].least, SPELLS[name].most) * (0.6 if manner == "jumpy" else 1.0)
+
+
+## Now and then the driver changes their mind about how fast to go.
+func _mind_the_pace(dt: float, police: Vector2) -> void:
+	var off := pos.distance_to(police)
+	spell_left -= dt
+	if spell == "easing" and off < PRESSED and manner != "stubborn":
+		spell_left = minf(spell_left, 0)
+	if spell_left <= 0:
+		var likely: Dictionary = MANNERS[manner]["near" if off < NEAR else "far"]
+		var total := 0.0
+		for name: String in likely:
+			total += _weight(likely, name, off)
+		var pick := chance.randf() * total
+		for name: String in likely:
+			pick -= _weight(likely, name, off)
+			if pick < 0:
+				_begin_spell(name)
+				break
+	var wanted: float = SPELLS[spell].push
+	push = move_toward(push, wanted, (PUSHING if wanted > push else 1.5 if spell == "dab" else LIFTING) * dt)
+
+
+## Nobody dabs the brakes twice running, or with nobody there to mind, and a change is likelier than more of the same.
+func _weight(likely: Dictionary, name: String, off: float) -> float:
+	if (name == "dab" and (spell == "dab" or off > PRESSED)) or (name == "easing" and off < PRESSED and manner != "stubborn"):
+		return 0
+	return likely[name] * (0.4 if name == spell else 1.0)
 
 
 func _choose(from: int, at: int, police: Vector2) -> int:
@@ -111,6 +208,7 @@ func _aim(distance: float) -> Vector2:
 
 func _corner_limit() -> float:
 	var limit := TOP_SPEED
+	var grip: float = SPELLS[spell].grip
 	var from := roads.nodes[previous]
 	var last := pos
 	var travelled := 0.0
@@ -120,7 +218,7 @@ func _corner_limit() -> float:
 		var turn := absf(angle_difference(heading_to(from, at), heading_to(at, roads.nodes[path[i + 1]])))
 		if turn > 0.15:
 			var slow_in := maxf(0, travelled - 6)
-			limit = minf(limit, sqrt(CORNER_GRIP * 9 / turn + 2 * BRAKING * 0.7 * slow_in))
+			limit = minf(limit, sqrt(CORNER_GRIP * grip * 9 / turn + 2 * BRAKING * 0.7 * slow_in))
 		last = at
 		from = at
 	return limit
@@ -139,6 +237,7 @@ func think(dt: float, police: Vector2) -> void:
 		previous = path[0]
 		path.remove_at(0)
 	_extend_path(police)
+	_mind_the_pace(dt, police)
 
 	var error := angle_difference(heading, heading_to(pos, _aim(6 + absf(speed) * 0.35)))
 	var before := heading
@@ -148,7 +247,7 @@ func think(dt: float, police: Vector2) -> void:
 		speed = maxf(-6, speed - ACCELERATION * dt)
 		heading += clampf(error, -1, 1) * dt
 	else:
-		var target := minf(TOP_SPEED * (1 - 0.6 * damage), _corner_limit())
+		var target := minf(TOP_SPEED * push * (1 - 0.6 * damage), _corner_limit())
 		if absf(error) > 1:
 			target = minf(target, 6)
 		braking = speed > target + 0.5

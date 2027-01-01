@@ -118,15 +118,17 @@ def make(data, rigs, index):
             clips['hose_walk'] = mover.hose_walk(seconds=1.0, speed=1.5, wide=0.11)
         elif who['job'] == 'officer':
             clips['arrest'] = arrest.moved(arrest.officer(mover, arrest.Shadow(other, arrest.suspect(other))), mover, *arrest.STANCE), 0.0
+            clips['detain'] = arrest.moved(arrest.calm_officer(mover, arrest.Shadow(other, arrest.calm_suspect(other))), mover, *arrest.CALM_STANCE), 0.0
             clips['get_out'] = arrest.moved(arrest.get_out(mover), mover, *arrest.BY_CAR), 0.0
         else:
             clips['arrest'] = arrest.suspect(mover), 0.0
+            clips['detain'] = arrest.calm_suspect(mover), 0.0
             clips['sit'] = arrest.sitting(mover), 0.0
     rig.animation_data_create()
     speeds = {}
     for name, (poses, speed) in clips.items():
         speeds[name] = round(float(speed), 3)
-        loops = name not in ('fall', 'get_up', 'arrest', 'get_out')
+        loops = name not in ('fall', 'get_up', 'arrest', 'detain', 'get_out')
         gap = {'run': 1 / 1.5}.get(name, 2 if name.startswith('idle') or name in ('sit', 'hose') else 1)
         action = bpy.data.actions.new(name)
         rig.animation_data.action = action
@@ -179,7 +181,7 @@ def make_apart(data, rigs, index):
 
 
 if __name__ == '__main__':
-    from arrest import BY_CAR, EVENTS, LENGTH, OUT_EVENTS, OUT_LENGTH, STANCE
+    from arrest import BY_CAR, CALM_EVENTS, CALM_LENGTH, CALM_STANCE, EVENTS, LENGTH, OUT_EVENTS, OUT_LENGTH, STANCE
     from cast import CAST, HATS, SCENE
     data, rigs, *names = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True)
@@ -200,5 +202,6 @@ if __name__ == '__main__':
     # When things happen in the arrest, and where the officer stands for it: x to the car's right, y ahead of it.
     if scene:
         draw_badge()
-    book['arrest'] = {'length': LENGTH, 'events': EVENTS, 'stance': STANCE, 'out_length': OUT_LENGTH, 'out': OUT_EVENTS, 'by_car': BY_CAR}
+    book['arrest'] = {'length': LENGTH, 'events': EVENTS, 'stance': STANCE, 'out_length': OUT_LENGTH, 'out': OUT_EVENTS, 'by_car': BY_CAR,
+                      'calm': {'length': CALM_LENGTH, 'events': CALM_EVENTS, 'stance': CALM_STANCE}}
     json.dump(book, open(f'{OUT}/people.json', 'w'), indent=1)

@@ -20,6 +20,7 @@ var chase: Chase
 var map_look := ShaderMaterial.new()
 var marks := Control.new()
 var pursuit: Pursuit
+var stop: TrafficStop # with its wanted car, in a game that begins with one
 var mode: GameMode # what is played instead of a police game, or null
 var keys := "" # as written in main.tscn, for the police
 var filming := false # while a film plays, most of this is out of the way
@@ -30,7 +31,8 @@ var filming := false # while a film plays, most of this is out of the way
 @onready var escape: ProgressBar = $Chase/Bars/Escape
 
 
-func set_up(street: Dictionary, the_chase: Chase, the_pursuit: Pursuit) -> void:
+func set_up(street: Dictionary, the_chase: Chase, the_pursuit: Pursuit, the_stop: TrafficStop) -> void:
+	stop = the_stop
 	chase = the_chase
 	pursuit = the_pursuit
 	keys = $Keys.text
@@ -100,8 +102,8 @@ func update(car: CarState, time: float) -> void:
 func _show_bars() -> void:
 	bars.visible = chase.phase != Chase.Phase.WAITING and not filming
 	var shown: Array[Array] = [["Arrest", chase.arrest], ["Losing them", chase.escape]]
-	if mode:
-		shown = mode.bars()
+	if mode or stop.active():
+		shown = mode.bars() if mode else stop.bars()
 		bars.visible = not shown.is_empty() and not filming
 	for i in 2:
 		var bar: ProgressBar = [arrest, escape][i]
@@ -132,10 +134,16 @@ func _message() -> String:
 	var again := Pad.name_of("N", "B")
 	if chase.getaway:
 		return _getaway_message()
+	if stop.active():
+		return stop.message()
 	var metres := "%d m" % roundi(chase.distance)
 	match chase.phase:
 		Chase.Phase.CAUGHT when chase.arresting:
-			return "You've got them! They are pulling up."
+			return "You've got them!" if chase.calm else "You've got them! They are pulling up."
+		Chase.Phase.CAUGHT when chase.calm:
+			return "Arrested without a chase. Press %s for another ANPR hit." % again
+		Chase.Phase.CAUGHT when chase.tailed:
+			return "Suspect arrested after a chase of %d seconds. Press %s for another ANPR hit." % [roundi(chase.elapsed), again]
 		Chase.Phase.CAUGHT:
 			return "Suspect arrested in %d seconds. Press %s for another chase." % [roundi(chase.elapsed), again]
 		Chase.Phase.ESCAPED:
@@ -172,7 +180,9 @@ func _draw_marks() -> void:
 		return
 	var middle := marks.size / 2
 	if mode:
-		_draw_work(middle)
+		_draw_work(middle, mode.way, mode.marks())
+	elif stop.active():
+		_draw_work(middle, stop.guide.way, stop.marks())
 	elif chase.getaway:
 		_draw_police(middle)
 	elif chase.phase != Chase.Phase.WAITING:
@@ -184,11 +194,11 @@ func _draw_marks() -> void:
 	marks.draw_colored_polygon(PackedVector2Array([middle + Vector2(0, -10), middle + Vector2(7, 8), middle + Vector2(-7, 8)]), Color(0.88, 0.19, 0.23) if chase.getaway else Color(0.17, 0.42, 1))
 
 
-## The way there and the places that matter, in a game with a mode of its own.
-func _draw_work(middle: Vector2) -> void:
+## The way there and the places that matter.
+func _draw_work(middle: Vector2, way: PackedVector2Array, dots: Array[Array]) -> void:
 	var scale := middle.x / REACH
 	var line := PackedVector2Array([middle])
-	for p in mode.way:
+	for p in way:
 		var at := (p - player.pos).rotated(player.heading) * scale
 		if at.length() > middle.x - 4:
 			# Cut off where it leaves the map.
@@ -197,10 +207,10 @@ func _draw_work(middle: Vector2) -> void:
 			line.append(middle + last.lerp(at, out if out >= 0 else 0.0))
 			break
 		line.append(middle + at)
-	if line.size() > 1 and not mode.way.is_empty():
+	if line.size() > 1 and not way.is_empty():
 		marks.draw_polyline(line, Color(0, 0, 0, 0.45), 8, true)
 		marks.draw_polyline(line, Color(0.36, 0.78, 1), 4.5, true)
-	for mark in mode.marks():
+	for mark in dots:
 		var at: Vector2 = (mark[0] - player.pos).limit_length(REACH - 12).rotated(player.heading) * scale
 		marks.draw_circle(middle + at, 8.5, Color(0, 0, 0, 0.55), true, -1, true)
 		marks.draw_circle(middle + at, 6.5, mark[1], true, -1, true)

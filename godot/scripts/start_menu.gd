@@ -9,11 +9,14 @@ signal keys_asked ## to show or hide the list of keys in the game
 signal test_asked
 
 const PIN := Color(0.31, 0.55, 1)
-const GETAWAY := 2 # in CARS
+const STOP := 2 # in CARS
+const GETAWAY := 3
 ## The games there are. `script` is that of a GameMode; the police games, which came first, have none.
 const CARS := [
 	{"name": "Marked XC60", "picture": "res://police_car/marked.jpg", "about": "Police: chase the suspect and make the arrest."},
 	{"name": "Unmarked XC60", "picture": "res://police_car/unmarked.jpg", "about": "Police, in plain midnight blue with hidden lights."},
+	{"name": "ANPR stop", "picture": "res://police_car/stop.jpg",
+		"about": "Police: a camera finds a wanted car. Tail it quietly, then light it up, and see what the driver does."},
 	{"name": "Getaway driver", "picture": "res://police_car/getaway.jpg", "about": "Lose the police before they box you in."},
 	{"name": "Ambulance", "picture": "res://ambulance/ambulance.jpg", "script": "res://scripts/ambulance_game.gd",
 		"about": "Rush to people who are hurt or ill, and race them to the BRI or Southmead Hospital."},

@@ -24,6 +24,7 @@ var tune := randi() % CRUISING.size()
 var chase_tune := randi() % CHASING.size()
 var chasing := false
 var chased_for := 0.0
+var gave_up := false # whether the suspect has been arrested without a chase
 var filter := AudioEffectLowPassFilter.new()
 var bus := -1
 var words := "" # what to show on the screen, and for how many more seconds
@@ -88,7 +89,7 @@ func turn(steps: int) -> void:
 ## `mode` is what the player plays instead of a police game, or null.
 func update(dt: float, chase: Chase, mode: GameMode = null) -> void:
 	words_for = maxf(0, words_for - dt)
-	var now := chase.phase == Chase.Phase.CHASING or (chase.phase == Chase.Phase.CAUGHT and chase.arresting)
+	var now := chase.phase == Chase.Phase.CHASING or (chase.phase == Chase.Phase.CAUGHT and chase.arresting and not chase.calm)
 	var won := (chase.phase == Chase.Phase.CAUGHT) != chase.getaway
 	var ended := chase.phase != Chase.Phase.WAITING
 	if mode:
@@ -104,6 +105,11 @@ func update(dt: float, chase: Chase, mode: GameMode = null) -> void:
 		if ended:
 			ending.stream = streams["arrested" if won else "escaped"]
 			ending.play()
+	var quietly := chase.phase == Chase.Phase.CAUGHT and chase.calm and not chase.arresting
+	if quietly and not gave_up and not mode:
+		ending.stream = streams["arrested"]
+		ending.play()
+	gave_up = quietly
 	chased_for = chase.elapsed
 	_fade(pursuit, 1.0 if chasing else 0.0, dt / (0.05 if chasing else 0.3))
 	# The quiet music waits for the last notes of the chase, and carries on from where it stopped.
