@@ -139,8 +139,7 @@ func put_at(x: float, z: float, heading: float, y := 1000.0) -> void:
 	suspect.velocity = Vector2.ZERO
 	suspect.speed = 0
 	suspect.turning = 0
-	suspect.yaw_rate = 0
-	suspect.adrift = 0
+	suspect.settle()
 	suspect.equip()
 	Terrain.settle(suspect)
 	suspect.tell_handling()
@@ -206,6 +205,6 @@ func show_state(dt: float) -> void:
 	look.pose(suspect.turning * suspect.speed, clampf(accel, -13, 7), clampf(bend, -0.6, 0.6), suspect.speed, dt)
 	look.lamps.brake.set_shader_parameter("glow", 10.0 if suspect.braking else 2.5)
 	var spray: GPUParticles3D = look.model.get_node("Spray")
-	spray.amount_ratio = CarLook.spray_strength(absf(suspect.speed))
+	spray.amount_ratio = CarLook.spray_strength(suspect.velocity.length())
 	spray.emitting = spray.amount_ratio > 0
 	look.show_steam(absf(suspect.speed))

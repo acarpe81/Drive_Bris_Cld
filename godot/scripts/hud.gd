@@ -153,8 +153,10 @@ func _message() -> String:
 		Chase.Phase.CHASING:
 			if not chase.visible:
 				return "Out of sight! Head for the orange marker%s." % (", or the helicopter's light" if chase.elapsed > Radio.AIR_OVER_AFTER else "")
+			if chase.suspect.spinning:
+				return "You've spun it out! Stop beside it before the driver gets going again."
 			if chase.distance < Chase.CATCH_DISTANCE:
-				return "Stay close, or ram them off the road! " + metres
+				return "Stay close, or steer into its back corner to spin it round! " + metres
 			return "Catch the red car. " + metres
 	return "Press %s to start a chase." % again
 

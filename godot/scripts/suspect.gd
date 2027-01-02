@@ -10,6 +10,15 @@ const CORNER_GRIP := 9.0 # sideways m/s² it will accept in a bend
 const MAX_TURN_RATE := 1.9
 const SKID_GRIP := 8.0 # m/s² with which a sideways skid slows
 const LONGEST_SKID := 2.5 # seconds
+# The PIT manoeuvre: a police car beside its back wheel turns into it, the back tyres let go, and it spins.
+const PIT_SPEED := 7.0 # m/s, about 16 mph; slower than this, the tyres hold
+const PIT_BEHIND := 0.15 # metres behind its middle from where a push turns it round instead of aside
+const PIT_SWAY := 0.8 # radians a second that the pushes have to add up to
+const SWAY_FADES := 3.0 # how quickly the driver catches pushes that are too weak
+const PIT_TURN := [1.6, 3.3] # radians that it spins round, when slow and at full speed
+const PIT_RATE := [1.8, 3.4] # and how quickly, in radians a second
+const SPIN_GRIP := 8.0 # m/s² with which it slows meanwhile
+const DAZED := [1.6, 3.0] # seconds that the driver then needs to get going again
 ## How it may be driven for a while: the share of the top speed and of the grip in bends that is used, and for how
 ## many seconds. None is slower than STOPPED_SPEED in chase.gd, which would count as giving up.
 const SPELLS := {
@@ -35,6 +44,11 @@ var chance: RandomNumberGenerator
 var speed := 0.0
 var damage := 0.0 # 0 is undamaged, 1 is wrecked
 var adrift := 0.0 # seconds since it was knocked out of the driver's control, or 0
+var spinning := false # whether that was a PIT; then it goes right round
+var to_turn := 0.0 # radians that it still has to spin, positive to the left
+var spin_rate := 0.0
+var dazed_for := 0.0 # seconds that it will stand still
+var sway := 0.0 # radians a second that a police car has pushed its tail aside
 var braking := false
 var turning := 0.0 # radians a second
 var stuck_for := 0.0
@@ -72,8 +86,7 @@ func place(from: int, to: int, police: Vector2) -> void:
 	speed = 0
 	velocity = Vector2.ZERO
 	damage = 0
-	adrift = 0
-	yaw_rate = 0
+	settle()
 	crumple.mend()
 	stuck_for = 0
 	reversing_for = 0
@@ -84,9 +97,11 @@ func place(from: int, to: int, police: Vector2) -> void:
 	take_heart()
 
 
-## Lets the driver flee from where the car is now, which may be in its lane or at the kerb.
-func set_off(police: Vector2) -> void:
+## Lets the driver flee from where the car is now, which may be in its lane or at the kerb: the way it faces, or with
+## `turn_round` away from the police, whichever way it faces.
+func set_off(police: Vector2, turn_round := false) -> void:
 	var best := INF
+	var wish := pos - police if turn_round else facing(heading)
 	for i in roads.starts.size():
 		var a := roads.starts[i]
 		var b := roads.ends[i]
@@ -101,15 +116,14 @@ func set_off(police: Vector2) -> void:
 		if score >= best:
 			continue
 		best = score
-		var onwards := (roads.nodes[b] - roads.nodes[a]).dot(facing(heading)) > 0
+		var onwards := (roads.nodes[b] - roads.nodes[a]).dot(wish) > 0
 		previous = a if onwards else b
 		path = PackedInt32Array([b if onwards else a])
-	adrift = 0
+	settle()
 	stuck_for = 0
 	reversing_for = 0
 	visits.clear()
 	_extend_path(police)
-	take_heart()
 
 
 ## Somebody new at the wheel, who sets off in a hurry.
@@ -236,6 +250,12 @@ func _corner_limit() -> float:
 
 ## Steers and changes speed for dt seconds.
 func think(dt: float, police: Vector2) -> void:
+	if spinning:
+		_spin(dt)
+		if not spinning:
+			set_off(police, true)
+			_begin_spell("flat_out")
+		return
 	if adrift > 0:
 		_skid(dt)
 		return
@@ -265,6 +285,8 @@ func think(dt: float, police: Vector2) -> void:
 		var pace := absf(speed)
 		var rate := minf(minf(MAX_TURN_RATE, pace / 4.5), CORNER_GRIP * 1.5 / maxf(pace, 1))
 		heading += clampf(error * 4, -rate, rate) * dt
+		heading += sway * dt
+		sway *= exp(-SWAY_FADES * dt)
 		stuck_for = stuck_for + dt if pace < 1.5 else 0.0
 		if stuck_for > 1.2:
 			stuck_for = 0
@@ -322,8 +344,58 @@ func _skid(dt: float) -> void:
 	speed = along
 	turning = (heading - before) / dt
 	if (absf(across) < 1.0 and absf(yaw_rate) < 0.5) or adrift > LONGEST_SKID:
-		adrift = 0
-		yaw_rate = 0
+		settle()
+
+
+## Round and round after a PIT, tyres smoking, until it stands still and the driver has come to.
+func _spin(dt: float) -> void:
+	adrift += dt
+	braking = true
+	var before := heading
+	var pace := velocity.length()
+	if to_turn != 0 and pace > 1.5:
+		yaw_rate = move_toward(yaw_rate, signf(to_turn) * spin_rate, 10 * dt)
+		to_turn = move_toward(to_turn, 0, maxf(0, yaw_rate * signf(to_turn)) * dt)
+	else:
+		to_turn = 0
+		yaw_rate *= exp(-6 * dt)
+	heading += yaw_rate * dt
+	velocity = velocity.move_toward(Vector2.ZERO, SPIN_GRIP * dt)
+	speed = velocity.dot(facing(heading))
+	turning = (heading - before) / dt
+	if pace < 0.3 and absf(yaw_rate) < 0.2:
+		dazed_for -= dt
+		if dazed_for <= 0:
+			settle()
+
+
+## The driver has it back under control.
+func settle() -> void:
+	adrift = 0
+	yaw_rate = 0
+	spinning = false
+	sway = 0
+
+
+## Call after a police car has run into it. Whether that was a PIT: a push from the side on its tail, by a car that
+## goes along with it. Pushes that are too weak alone add up while the police car keeps turning in.
+func pitted_by(police: CarState) -> bool:
+	if adrift > 0 or speed < PIT_SPEED or touched.y > -PIT_BEHIND or absf(shoved.x) < 0.7 or shoved.x * touched.x > 0:
+		return false
+	if inside(police.pos).y > touched.y or police.velocity.dot(facing(heading)) < speed * 0.5:
+		return false
+	sway += yaw_rate
+	if absf(sway) < PIT_SWAY:
+		return false
+	var fast := clampf(inverse_lerp(PIT_SPEED, TOP_SPEED, speed), 0, 1)
+	spinning = true
+	adrift = 0.001
+	to_turn = signf(sway) * lerpf(PIT_TURN[0], PIT_TURN[1], fast) * chance.randf_range(0.85, 1.15)
+	spin_rate = lerpf(PIT_RATE[0], PIT_RATE[1], fast)
+	dazed_for = chance.randf_range(DAZED[0], DAZED[1])
+	yaw_rate = clampf(sway, -2, 2)
+	read_velocity()
+	return true
 
 
 ## Call after a crash with another car: a hard enough knock sends it into a skid.

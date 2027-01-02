@@ -385,6 +385,7 @@ func _stand_by(dt: float, me: CarState) -> void:
 func _take_over() -> void:
 	_copy()
 	var it: Suspect = main.chase.suspect
+	it.settle()
 	it.yaw_rate = wanted.yaw_rate
 	it.damage = it.crumple.harm
 	it.adrift = 0.001 if wanted.loose != 0 else 0.0

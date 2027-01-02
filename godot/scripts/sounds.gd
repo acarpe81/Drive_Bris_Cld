@@ -165,7 +165,10 @@ func update(dt: float, car: CharacterBody3D, chase: Chase, traffic: Traffic, pol
 	_ease(suspect_engine, 0.8 if running else 0.0, dt)
 	# A small petrol engine: higher, and held on to in each gear.
 	suspect_engine.pitch_scale = lerpf(suspect_engine.pitch_scale, 1.05 + fposmod(absf(suspect.speed), 8.5) / 8.5 * 0.9, 1 - exp(-10 * dt))
-	_ease(suspect_tyres, 0.8 * clampf(absf(suspect.turning * suspect.speed) / 9 - 0.55, 0, 1) if running else 0.0, dt)
+	var squeal := clampf(absf(suspect.turning * suspect.speed) / 9 - 0.55, 0, 1)
+	if suspect.adrift > 0:
+		squeal = clampf(suspect.velocity.length() / 6, 0, 1)
+	_ease(suspect_tyres, 0.8 * squeal if running else 0.0, dt)
 	_hear_police(dt, car.handling, police)
 	_hear_traffic(dt, car.handling.pos, traffic)
 

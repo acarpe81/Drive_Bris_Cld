@@ -286,7 +286,7 @@ func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
 			guide_in = GUIDE_EVERY
 			street = here
 			say([book.streets.nine_nine[here]])
-	elif chase.rams > rams and since_ram > BETWEEN_RAMS:
+	elif chase.rams > rams and since_ram > BETWEEN_RAMS and not suspect.spinning: # the officer waits to see if it goes on
 		since_ram = 0
 		report("rammed")
 	elif suspect.damage > 0.5 and not slowing:
@@ -313,4 +313,5 @@ func _follow(dt: float, chase: Chase, street_at: Callable) -> void:
 	elif quiet_for > FILL_AFTER:
 		var tens := clampi(roundi(suspect.speed * 2.23694 / 10), 0, 5) * 10
 		report("speed_%d" % tens if tens >= 30 and randf() < 0.5 else "filler")
-	rams = chase.rams
+	if not suspect.spinning:
+		rams = chase.rams

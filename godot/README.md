@@ -105,6 +105,19 @@ Every suspect has a manner, drawn from `MANNERS` in `scripts/suspect.gd`: hothea
 they mix the `SPELLS`: flat out, brisk, easing off when they think they have got away, and dabs of the brakes. Police close
 behind make them push harder.
 
+## The PIT manoeuvre
+
+In a chase, a police car can spin the suspect round as real ones do: draw level with its back wheel, match its speed and
+steer gently into it. There is no button for it.
+
+- `Suspect.pitted_by` decides whether a touch counts: a push from the side, behind the middle, by a car that comes from
+  behind and goes the same way, at 16 mph or more. Weak pushes add up while the police car keeps turning in, and fade
+  when it stops. Ramming it squarely from behind, or from the side at its doors, is still only a ram.
+- The suspect then turns half round or so, more at speed, and slides to a halt. The driver needs two or three seconds to
+  get going again, and then turns away from the police, so a player who stops beside it makes the arrest.
+
+The numbers are the ones with `PIT` in their names at the top of `scripts/suspect.gd`.
+
 ## The getaway driver
 
 The fourth choice on the start screen puts the player in the red hatchback, with the police after it at once. It has the

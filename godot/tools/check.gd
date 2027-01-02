@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the game without a screen and checks that it behaves. Give the names of the parts to run,
 ## or none for all of them:
-##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase pace arrest stop traffic people sound music radio mouse areas helicopter cars damage getaway pursuit ambulance deck fire game
+##   godot --headless --path godot --script res://tools/check.gd -- rules drawn driving hills streets pavements walls water chase pace arrest stop traffic people sound music radio mouse areas helicopter cars damage pit getaway pursuit ambulance deck fire game
 ## The physics steps run as fast as the computer allows, so this takes less time than playing.
 
 const STEP := 1.0 / 120
@@ -38,7 +38,7 @@ func run() -> void:
 	await physics_frame
 	main.set_physics_process(false) # stepped from here instead
 	var parts := OS.get_cmdline_user_args()
-	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "pace", "arrest", "stop", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "getaway", "pursuit", "ambulance", "deck", "fire", "game"]:
+	for part: String in ["rules", "drawn", "driving", "hills", "streets", "pavements", "walls", "water", "chase", "pace", "arrest", "stop", "traffic", "people", "sound", "music", "radio", "mouse", "areas", "helicopter", "cars", "damage", "pit", "getaway", "pursuit", "ambulance", "deck", "fire", "game"]:
 		if parts.is_empty() or part in parts:
 			var since := Time.get_ticks_msec()
 			car.mend()
@@ -1607,6 +1607,157 @@ func check_damage() -> void:
 			round = maxf(round, absf(angle_difference(was, suspect.heading)))
 	expect("a nudge beside the back wheel spins the suspect, degrees", skidded and rad_to_deg(round) > 25, rad_to_deg(round))
 	expect("who then gets going again", suspect.adrift == 0 and absf(suspect.speed) > 3, suspect.speed)
+	chase.phase = Chase.Phase.WAITING
+	main.traffic.count = Traffic.COUNT
+	main.start_in(0)
+
+
+## Puts the police car beside the suspect's tail, both at a speed, `side` metres to the right of its middle and `back`
+## metres behind it, and steers in for up to `seconds`. Returns whether that spun the suspect.
+func pit(speed: float, side: float, back: float, turn_in: float, seconds := 2.0) -> bool:
+	var it: Suspect = main.chase.suspect
+	it.settle()
+	it.speed = speed
+	it.velocity = CarState.facing(it.heading) * speed
+	var ahead := CarState.facing(it.heading)
+	var at := it.pos - ahead * back + Vector2(-ahead.y, ahead.x) * side
+	car.mend()
+	car.put_at(at.x, at.y, it.heading, it.y)
+	car.handling.velocity = it.velocity
+	for i in int(seconds / STEP):
+		it.push = speed / Suspect.TOP_SPEED
+		it.spell_left = 9
+		var short := it.speed + 0.5 - car.handling.forward_speed()
+		car.pedals = {"throttle": clampf(short, 0, 1), "brake": clampf(-short - 1, 0, 1), "steer": signf(side) * turn_in, "handbrake": false}
+		car.drive(STEP)
+		main.chase.update(STEP, car.handling, main.suspect_car.move)
+		if it.spinning:
+			return true
+	return false
+
+
+## The player spins the suspect round by steering into its back corner.
+func check_pit() -> void:
+	var chase: Chase = main.chase
+	var it := chase.suspect
+	main.traffic.count = 0
+	main.traffic.cars.clear()
+	chase.chance.seed = 5
+	chase.start(car.handling)
+	# On the longest wide straight there is.
+	var longest := 0.0
+	var on := 0
+	for i in roads.starts.size():
+		var long := roads.nodes[roads.starts[i]].distance_to(roads.nodes[roads.ends[i]])
+		if long > longest and roads.for_route[i] and roads.on_loop[roads.starts[i]] and roads.on_loop[roads.ends[i]] and roads.widths[i] >= 7 and not roads.shut.has(Vector2i(roads.starts[i], roads.ends[i])):
+			longest = long
+			on = i
+	var line_up := func() -> void:
+		chase.phase = Chase.Phase.CHASING
+		chase.arrest = 0
+		it.place(roads.starts[on], roads.ends[on], car.handling.pos)
+		it.pos = roads.nodes[roads.starts[on]].move_toward(roads.nodes[roads.ends[on]], 15)
+	for speed: float in [9, 15, 22]:
+		for side: float in [2.1, -2.1]:
+			for turn_in: float in [0.15, 0.8]:
+				for stays: bool in [true, false]:
+					line_up.call()
+					var what := "%d mph, from the %s, steering %s, then %s" % [roundi(speed * 2.237), "right" if side > 0 else "left", "gently" if turn_in < 0.5 else "hard", "stopping beside it" if stays else "driving off"]
+					var was := it.heading
+					var mine := it.heading
+					var spun := pit(speed, side, 3.4, turn_in)
+					var last := was
+					var turned := 0.0
+					var swung := 0.0
+					var halted := -1.0
+					var clock := 0.0
+					while clock < 14 and chase.phase == Chase.Phase.CHASING and (it.spinning or stays or clock < 10):
+						clock += STEP
+						var me := car.handling
+						if stays:
+							var off := it.pos - me.pos
+							var aim := clampf(angle_difference(me.heading, CarState.heading_to(me.pos, it.pos)) * 2, -1, 1) if off.length() > 6 else 0.0
+							var short := sqrt(16 * maxf(0, off.length() - 7)) - me.forward_speed()
+							car.pedals = {"throttle": clampf(short * 0.5, 0, 1), "brake": clampf(-short, 0, 1) if me.forward_speed() > 0.3 else 0.0, "steer": aim, "handbrake": me.forward_speed() < 0.5 and off.length() < 8}
+							car.drive(STEP)
+						else: # out of the way
+							me.pos += CarState.facing(mine) * 30 * STEP
+							me.velocity = Vector2.ZERO
+							if clock < 0.5:
+								swung = maxf(swung, absf(angle_difference(mine, me.heading)))
+						chase.update(STEP, me, main.suspect_car.move)
+						if it.spinning:
+							turned += angle_difference(last, it.heading)
+							if halted < 0 and it.velocity.length() < 0.3:
+								halted = clock
+						last = it.heading
+						if clock < 1 and stays:
+							swung = maxf(swung, absf(angle_difference(mine, me.heading)))
+					var found := "turned %d degrees, still after %.1f s, %s at %.1f s, police car swung %d degrees, dent %.2f m" % [rad_to_deg(turned), halted, Chase.Phase.find_key(chase.phase), clock, rad_to_deg(swung), car.crumple.nose]
+					expect(what, spun and turned * side < 0 and absf(turned) > 1.2 and rad_to_deg(swung) < 30 and car.crumple.nose < 0.05 and (chase.phase == Chase.Phase.CAUGHT if stays else not it.spinning and it.speed > 5), found)
+
+	# The film of the arrest follows, also when the suspect is still sliding as the bar fills up.
+	line_up.call()
+	pit(20, 2.1, 3.4, 0.5)
+	chase.arrest = 0.99
+	var until := 0.0
+	var sliding := 0.0
+	while not main.arrest.filming() and until < 12:
+		until += STEP
+		car.pedals = {"throttle": 0.0, "brake": 1.0, "steer": 0.0, "handbrake": false}
+		main._physics_process(STEP)
+		if chase.phase == Chase.Phase.CAUGHT and sliding == 0:
+			sliding = it.velocity.length()
+	expect("the arrest waits until it has stopped spinning: seconds, and m/s when caught", main.arrest.filming() and sliding > 2 and until < 7 and it.velocity.length() < 0.1, [until, sliding])
+	chase.phase = Chase.Phase.WAITING
+	main.arrest.update(0)
+	car.held = false
+	main.traffic.cars.clear()
+
+	# What is not a PIT.
+	line_up.call()
+	expect("not at walking pace", not pit(5, 2.1, 3.4, 0.5), it.speed)
+	line_up.call()
+	expect("not against its doors", not pit(15, 2.1, 0.3, 0.4, 1.0), it.touched)
+	line_up.call()
+	expect("nor squarely from behind", not pit(15, 0.01, 4.5, 0.0) and it.touched.y < -1.9, it.touched)
+	line_up.call()
+	expect("nor just by driving beside it", not pit(15, 2.1, 3.4, 0.0), it.sway)
+
+	# In the middle of chases all over the map, with walls, kerbs and bends about.
+	var tried := 0
+	var worked := 0
+	var bad := []
+	var away := []
+	for n in 24:
+		chase.chance.seed = n * 3331 + 11
+		main.put_player(Areas.spot(main.street, n % 9).at.x, Areas.spot(main.street, n % 9).at.y, Areas.spot(main.street, n % 9).heading)
+		chase.start(car.handling)
+		for i in int((4 + n % 5) / STEP):
+			chase.update(STEP, car.handling, main.suspect_car.move)
+			chase.phase = Chase.Phase.CHASING
+		if it.speed < 8:
+			continue
+		tried += 1
+		if not pit(it.speed, 2.1 if n % 2 else -2.1, 3.4, 0.5):
+			continue
+		worked += 1
+		var clock := 0.0
+		car.handling.velocity = Vector2.ZERO
+		while it.spinning and clock < 12:
+			clock += STEP
+			chase.update(STEP, car.handling, main.suspect_car.move)
+			chase.arrest = 0
+		var from := it.pos
+		if it.spinning or in_house(it.pos) or in_water(it.pos):
+			bad.append([n, it.pos, clock])
+		for i in int(8 / STEP):
+			chase.update(STEP, car.handling, main.suspect_car.move)
+			chase.phase = Chase.Phase.CHASING
+		away.append(roundi(it.pos.distance_to(from)))
+	expect("it works in the middle of a chase: times of", worked > tried * 0.7, [worked, tried])
+	expect("the suspect never ends up in a house or the water", bad.is_empty(), bad)
+	expect("and can drive on, metres in 8 s", away.filter(func(m: int) -> bool: return m < 10).size() <= 1, away)
 	chase.phase = Chase.Phase.WAITING
 	main.traffic.count = Traffic.COUNT
 	main.start_in(0)

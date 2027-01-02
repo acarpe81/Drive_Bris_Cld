@@ -22,6 +22,9 @@ var mass := 1500.0
 ## The shape its bodywork has been knocked into, or null for a car that cannot be damaged, or has not been yet.
 var crumple: Crumple
 var rubbed := 0.0 # seconds of scraping along something since the paint last suffered
+## Where another car last ran into it, and which way that pushed it: both as metres to its right and ahead.
+var touched := Vector2.ZERO
+var shoved := Vector2.ZERO
 
 
 static func facing(angle: float) -> Vector2:
@@ -129,6 +132,11 @@ static func collide(a: CarState, b: CarState) -> float:
 	b.velocity += blow / b.mass
 	a.yaw_rate -= arm_a.dot(blow) / a.inertia()
 	b.yaw_rate += arm_b.dot(blow) / b.inertia()
+
+	a.touched = a.inside(at)
+	b.touched = b.inside(at)
+	a.shoved = a.inside(a.pos - way)
+	b.shoved = b.inside(b.pos + way)
 
 	# Both sides feel the same force, so the lighter car is damaged more.
 	var plastic := closing / give

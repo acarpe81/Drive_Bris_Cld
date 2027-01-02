@@ -225,7 +225,7 @@ func update(dt: float) -> void:
 		car.handling.yaw_rate = 0
 	match stage:
 		Stage.STOPPING:
-			var stopped := car.handling.velocity.length() < 0.25 and absf(chase.suspect.speed) < 0.1
+			var stopped := car.handling.velocity.length() < 0.25 and chase.suspect.velocity.length() < 0.1
 			still = still + dt if stopped else 0.0
 			if still > HELD_FOR or clock > STOP_WITHIN:
 				_set_the_scene()

@@ -40,6 +40,7 @@ var distance := 0.0
 var visible := false
 var last_seen := Vector2.ZERO
 var rams := 0
+var pits := 0 # times that the player has spun it round
 
 
 func _init(network: RoadNetwork, view: Callable) -> void:
@@ -86,6 +87,7 @@ func start(player: CarState) -> void:
 func run_for_it(player: CarState) -> void:
 	roads.find_shut(clear_view)
 	suspect.set_off(player.pos)
+	suspect.take_heart()
 	tailed = true
 	_begin(player)
 
@@ -108,6 +110,7 @@ func _begin(player: CarState) -> void:
 	arrest = 0
 	escape = 0
 	rams = 0
+	pits = 0
 	_measure(player)
 
 
@@ -124,13 +127,18 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 		return
 	if phase == Phase.CAUGHT:
 		# The suspect gives up, pulls up and stays there, still solid.
-		suspect.speed = move_toward(suspect.speed, 0, Suspect.BRAKING * dt)
-		suspect.velocity = CarState.facing(suspect.heading) * suspect.speed
-		suspect.turning = 0
+		if suspect.spinning:
+			suspect.dazed_for = 1
+			suspect.think(dt, player.pos)
+		else:
+			suspect.speed = move_toward(suspect.speed, 0, Suspect.BRAKING * dt)
+			suspect.velocity = CarState.facing(suspect.heading) * suspect.speed
+			suspect.turning = 0
 		suspect.braking = true
 		move.call(dt)
 		var hit := CarState.collide(player, suspect)
-		suspect.yaw_rate = 0
+		if not suspect.spinning:
+			suspect.yaw_rate = 0
 		suspect.read_velocity()
 		bumped.emit(hit, (player.pos + suspect.pos) / 2)
 		return
@@ -138,17 +146,20 @@ func update(dt: float, player: CarState, move: Callable) -> void:
 	suspect.think(dt, player.pos)
 	move.call(dt)
 	var closing := CarState.collide(player, suspect)
-	if closing > 0:
+	var pitted := closing > 0 and suspect.pitted_by(player)
+	if pitted:
+		pits += 1
+	elif closing > 0:
 		suspect.take_hit()
 	else:
 		suspect.read_velocity()
 	bumped.emit(closing, (player.pos + suspect.pos) / 2)
-	if closing > RAM_SPEED:
+	if closing > RAM_SPEED or pitted:
 		rams += 1
 
 	_measure(player)
 	if distance < CATCH_DISTANCE:
-		arrest += dt / (CATCH_SECONDS if absf(suspect.speed) < STOPPED_SPEED else TAIL_SECONDS)
+		arrest += dt / (CATCH_SECONDS if suspect.velocity.length() < STOPPED_SPEED else TAIL_SECONDS)
 	else:
 		arrest -= dt * ARREST_DRAIN
 	arrest = clampf(arrest, 0, 1)
