@@ -53,9 +53,9 @@ func throw_shadow() -> void:
 func _equip() -> void:
 	super()
 	# Against the police car: more power for far more weight, and tyres that let go sooner.
-	handling.carry(0.62, 0.46, 0.70, axle, 2.6)
+	handling.carry(0.56, 0.42, 0.70, axle, 2.2)
 	handling.most_steer = 0.66
-	handling.brakes = 0.8
+	handling.brakes = 1.15
 	handling.fastest = 30.0
 
 

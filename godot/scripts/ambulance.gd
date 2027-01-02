@@ -49,7 +49,7 @@ func _ready() -> void:
 ## A van pulls away more slowly than the police car, and leans on its tyres sooner in bends.
 func _equip() -> void:
 	super()
-	handling.carry(0.92, 0.88, 0.86, axle, 1.9)
+	handling.carry(0.80, 0.82, 0.86, axle, 1.6)
 
 
 func throw_shadow() -> void:
