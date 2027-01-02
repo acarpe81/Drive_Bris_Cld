@@ -347,7 +347,7 @@ func _skid(dt: float) -> void:
 		settle()
 
 
-## Round and round after a PIT, tyres smoking, until it stands still and the driver has come to.
+## Round and round after a PIT, until it stands still and the driver has come to.
 func _spin(dt: float) -> void:
 	adrift += dt
 	braking = true
