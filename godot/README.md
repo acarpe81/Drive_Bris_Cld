@@ -180,7 +180,7 @@ with it and puts the fire out before the place is lost.
   a governor.
 
 The tank holds 1,800 litres and the jet uses 15 a second; after 35 seconds the crew has joined a hydrant. The time to
-beat is the length of the way at 9.8 m/s, and 12 seconds more. These numbers are at the top of `fire_game.gd` and
+beat is the length of the way at 10.6 m/s, and 12 seconds more. These numbers are at the top of `fire_game.gd` and
 `blaze.gd`.
 
 The engine is Avon Fire & Rescue Service's own type: a Volvo FL with a body by Emergency One, in service since 2021 and with
@@ -245,6 +245,25 @@ and handcuffs them. Enter skips it.
   places that nothing blocks.
 - `scripts/car_door.gd` cuts the door out of the finished model when the game loads, along an outline given in
   `suspect_car.gd` and `police_car.gd`. After a change to the shape of either car, look at those outlines again.
+
+## Driving
+
+`scripts/handling.gd` drives every vehicle that the player can have, and the police cars that chase the getaway driver. The
+numbers are at its top. They are for the police car; `carry` gives a heavier vehicle its share of them, in `ambulance.gd` and
+`fire_engine.gd`.
+
+| | 0 to 60 mph | 50 mph to a stop | Most pull in a bend at 30 mph |
+| --- | --- | --- | --- |
+| Police and getaway cars | 4.0 s | 11 m | 1.4 g |
+| Ambulance | 4.9 s | 12 m | 1.2 g |
+| Fire engine | 9.0 s | 26 m | 1.0 g |
+
+- This is livelier than real, on purpose. The brakes stop the car harder than its tyres could (`BRAKE_BITE`), and use only part
+  of their grip (`BRAKE_SHARE`), so that it still turns under full braking.
+- The weight moves onto the front wheels under braking and onto the back ones when pulling away (`LEAN`), and with it the grip.
+- `CarLook.pose` rocks the body on its springs. That is only for the eye.
+- A suspect who drives himself has his own numbers, in `suspect.gd`, and so do the officers in `pursuer.gd`. Change them along
+  with the police car's, or chases become too easy or too hard. The same goes for `PACE` in `ambulance_game.gd` and `fire_game.gd`.
 
 ## Crashes
 

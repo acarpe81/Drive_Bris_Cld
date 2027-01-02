@@ -203,7 +203,7 @@ func show_state(dt: float) -> void:
 	var accel := (suspect.speed - last_speed) / dt
 	last_speed = suspect.speed
 	var bend := atan(2.54 * suspect.turning / maxf(absf(suspect.speed), 3)) if suspect.speed else 0.0
-	look.pose(suspect.turning * suspect.speed, clampf(accel, -13, 7), clampf(bend, -0.6, 0.6), suspect.speed, dt)
+	look.pose(suspect.turning * suspect.speed, clampf(accel, -18, 9), clampf(bend, -0.6, 0.6), suspect.speed, dt)
 	look.lamps.brake.set_shader_parameter("glow", 10.0 if suspect.braking else 2.5)
 	var spray: GPUParticles3D = look.model.get_node("Spray")
 	spray.amount_ratio = CarLook.spray_strength(absf(suspect.speed))

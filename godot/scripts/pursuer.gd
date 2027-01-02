@@ -4,8 +4,8 @@ extends RefCounted
 ## PoliceCar like a player would, so the car slides, bumps and gets stuck like the player's.
 
 const TOP_SPEED := 36.0 # m/s, about 80 mph
-const CORNER_GRIP := 7.5 # sideways m/s² it dares in a bend, less than its tyres could hold
-const BRAKING := 8.0
+const CORNER_GRIP := 8.7 # sideways m/s² it dares in a bend, less than its tyres could hold
+const BRAKING := 11.0
 const DIRECT := 38.0 # metres: this near, with nothing between, it steers at the car and not along the street
 const PLAN_EVERY := 0.4 # seconds
 const RAM_BY := 3.5 # m/s faster than the car in front

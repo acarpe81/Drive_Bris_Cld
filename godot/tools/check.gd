@@ -130,7 +130,7 @@ func check_driving() -> void:
 	var from: Vector2 = car.handling.pos
 	drive(4, 1)
 	var speed := car.handling.forward_speed()
-	expect("speed after 4 s of throttle, m/s", speed > 14 and speed < 26, speed)
+	expect("speed after 4 s of throttle, m/s", speed > 24 and speed < 32, speed)
 	expect("distance covered, m", car.handling.pos.distance_to(from) > 25, car.handling.pos.distance_to(from))
 	# From 50 mph, as the suspect flees.
 	car.handling.velocity = CarState.facing(car.handling.heading) * 22.35
@@ -139,7 +139,7 @@ func check_driving() -> void:
 	while car.handling.forward_speed() > 0.3 and braked < 5:
 		drive(STEP * 1.5, 0, 1)
 		braked += STEP
-	expect("stops from 50 mph in, seconds and m", braked < 1.6 and car.handling.pos.distance_to(from) < 18, [braked, car.handling.pos.distance_to(from)])
+	expect("stops from 50 mph in, seconds and m", braked < 1.2 and car.handling.pos.distance_to(from) < 13, [braked, car.handling.pos.distance_to(from)])
 	drive(3, 0, 1)
 	expect("speed after braking then reversing, m/s", car.handling.forward_speed() < 0.5, car.handling.forward_speed())
 	main.put_player(480, -73, -PI / 2)
@@ -150,6 +150,48 @@ func check_driving() -> void:
 	car.handling.velocity = CarState.facing(car.handling.heading) * 18
 	drive(0.8, 0, 1, -0.3)
 	expect("it still steers while braking hard, degrees", rad_to_deg(car.handling.heading) < -96 and rad_to_deg(car.handling.heading) > -170, rad_to_deg(car.handling.heading))
+	check_feel()
+
+
+## What each vehicle can do, on a flat and empty plain.
+func check_feel() -> void:
+	# The most seconds to 30 mph, metres to stop from 30 mph, and seconds to turn by 90 degrees at 30 mph.
+	var most := {"police_car": [2.1, 4.5, 1.8], "ambulance": [2.6, 5.5, 2.1], "fire_engine": [5.0, 11.0, 2.6]}
+	for name: String in most:
+		var it: DrivenCar = load("res://scripts/%s.gd" % name).new()
+		it.shape = CollisionShape3D.new()
+		it.shape.shape = BoxShape3D.new()
+		var fresh := func(speed: float) -> Handling:
+			it.handling = Handling.new()
+			it._equip()
+			it.handling.velocity = Vector2(0, -speed)
+			return it.handling
+		var h: Handling = fresh.call(0.0)
+		var found := [0.0, 0.0, 0.0]
+		while h.forward_speed() < 13.4 and found[0] < 20:
+			h.step(1, 0, 0, false, STEP)
+			found[0] += STEP
+		h = fresh.call(13.4)
+		while h.forward_speed() > 0.2 and found[1] < 100:
+			h.step(0, 1, 0, false, STEP)
+			found[1] += h.forward_speed() * STEP
+		h = fresh.call(13.4)
+		while h.heading < PI / 2 and found[2] < 20:
+			h.step(1.0 if h.velocity.length() < 13.4 else 0.0, 0, 1, false, STEP)
+			found[2] += STEP
+		expect("%s: s to 30 mph, m to stop from there, s to turn 90 degrees" % name, range(3).all(func(i: int) -> bool: return found[i] < most[name][i]), found)
+		# Full lock one way and then the other, and let go: it must straighten up and not spin.
+		h = fresh.call(22.35)
+		for steering: float in [1, -1, 0]:
+			for i in int(0.7 / STEP):
+				h.step(0.3, 0, steering, false, STEP)
+		expect("  flicked about at 50 mph it straightens up, m/s sideways", absf(h.yaw_rate) < 0.05 and absf(h.left_speed()) < 0.3, h.left_speed())
+		h = fresh.call(18.0)
+		for i in int(0.6 / STEP):
+			h.step(0, 1, 1, false, STEP)
+		expect("  and turns under full braking, degrees", h.heading > deg_to_rad(12) and h.heading < PI / 2, rad_to_deg(h.heading))
+		it.shape.free()
+		it.free()
 
 
 ## The points along the longest road of a name.
@@ -2102,12 +2144,12 @@ func check_fire() -> void:
 	while h.forward_speed() < 13.4 and seconds < 60:
 		h.step(1, 0, 0, false, STEP)
 		seconds += STEP
-	expect("30 mph takes a lorry's time, s", seconds > 4 and seconds < 12, seconds)
+	expect("30 mph takes a lorry's time, s", seconds > 3.5 and seconds < 6, seconds)
 	var far := 0.0
 	while h.forward_speed() > 0.2:
 		h.step(0, 1, 0, false, STEP)
 		far += h.forward_speed() * STEP
-	expect("and stops from there in, m", far > 9 and far < 22, far)
+	expect("and stops from there in, m", far > 7 and far < 13, far)
 
 	# At the fire. A minute's burning makes it spread.
 	for i in 900:

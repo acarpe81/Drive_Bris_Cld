@@ -1,28 +1,33 @@
 class_name Handling
 extends CarState
-## The browser game's car handling (src/vehicle/physics.js), so that both versions drive the same.
+## The browser game's car handling (src/vehicle/physics.js), grown a good deal livelier.
 ## A "bicycle" model: one front and one rear tyre, each with limited grip. Distances are in metres,
-## heading 0 faces -Z and positive turns left. The brakes are stronger here than in the browser game.
+## heading 0 faces -Z and positive turns left. Everything here is quicker than in the browser game: the engine, the
+## brakes, the tyres' hold in bends and the steering. The weight also moves, onto the front wheels under braking and
+## onto the back ones when pulling away, and the tyres hold as well as they are loaded.
 
 const MASS := 1700.0
 const YAW_INERTIA := 2200.0
 const AXLE_DISTANCE := 1.35
-const ENGINE_POWER := 160_000.0
-const MAX_DRIVE_FORCE := 9000.0
-const REVERSE_FORCE := 5000.0
+const ENGINE_POWER := 230_000.0
+const MAX_DRIVE_FORCE := 12_500.0
+const REVERSE_FORCE := 7500.0
 const MAX_REVERSE_SPEED := 11.0
-const FRONT_GRIP := 1.3
-const REAR_GRIP := 1.43
-const TYRE_STIFFNESS := 11.0
-const BRAKE_SHARE := 0.85 # of the tyres' grip, which leaves some for steering
-const BRAKE_BITE := 1.4 # how much harder the brakes pull than such tyres really could
+const FRONT_GRIP := 1.5
+const REAR_GRIP := 1.65
+const TYRE_STIFFNESS := 13.0
+const BRAKE_SHARE := 0.68 # of the tyres' grip. The rest is for steering, so that the car still turns while it brakes hard
+const BRAKE_BITE := 2.0 # how much harder the brakes pull than such tyres really could
 const BRAKE_CURVE := 0.6 # below 1, a light press on a gamepad's trigger already brakes well
-const STABILITY := 5.0
+const STABILITY := 7.0
 const HANDBRAKE_SIDE_GRIP := 0.45
 const DRAG := 0.6
-const COAST_FORCE := 900.0
+const COAST_FORCE := 1700.0 # the engine holding the car back with no foot on the pedals
 const MAX_STEER := 0.6
-const STEER_RATE := 5.5
+const STEER_RATE := 7.5 # of the full turn of the wheel, each second
+const UNWIND := 1.5 # how much quicker the wheel goes back to the middle than away from it
+const LEAN := 0.13 # share of the weight that moves to the other axle for each 10 m/s² of braking or pulling away
+const MOST_LEAN := 0.2
 const GRAVITY := 9.81
 const HILL := 0.75 # share of a hill's real pull, to keep the driving light
 const MAX_STEP := 1.0 / 240.0
@@ -42,6 +47,7 @@ var wheel_angle := 0.0
 var forward_accel := 0.0
 var left_accel := 0.0
 var braking := false
+var lean := 0.0 # the share of the weight that is now on the front axle beyond its half, or off it if negative
 ## How steeply the road rises ahead: metres up for each metre along.
 var climb := 0.0
 ## What crashes have done to it: the share of the engine's power that is left, how far it pulls to the left, in
@@ -90,7 +96,8 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 	var left := left_speed()
 	var speed := velocity.length()
 
-	steer = move_toward(steer, clampf(steering, -1, 1), STEER_RATE * dt)
+	var turned := clampf(steering, -1, 1)
+	steer = move_toward(steer, turned, STEER_RATE * (UNWIND if turned * steer < 0 or absf(turned) < absf(steer) else 1.0) * dt)
 	wheel_angle = steer * _steer_limit(forward, left) + pull
 
 	var drive := 0.0
@@ -107,13 +114,16 @@ func _step(throttle: float, brake: float, steering: float, handbrake: bool, dt: 
 			drive = throttle * minf(thrust, power * health / maxf(forward, 1)) * clampf(fastest - forward, 0, 1)
 	braking = brake_share > 0
 
+	lean += (clampf(-forward_accel * LEAN / 10, -MOST_LEAN, MOST_LEAN) - lean) * minf(10 * dt, 1)
 	var axle_load := MASS * GRAVITY / 2 * hold * grip
+	var front_grip := FRONT_GRIP * axle_load * (1 + lean)
+	var rear_grip := REAR_GRIP * axle_load * (1 - lean)
 	var bite := brakes if braking else 1.0
 	var coast := COAST_FORCE if drive == 0 else 0.0
-	var front := _tyre(forward, left + axles * yaw_rate, wheel_angle, FRONT_GRIP * axle_load, 1.0,
-		drive / 2, brake_share * BRAKE_SHARE * FRONT_GRIP * axle_load + coast / 2, bite, dt)
-	var rear := _tyre(forward, left - axles * yaw_rate, 0.0, REAR_GRIP * axle_load, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
-		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * REAR_GRIP * axle_load + coast / 2, 1.0 if handbrake else bite, dt)
+	var front := _tyre(forward, left + axles * yaw_rate, wheel_angle, front_grip, 1.0,
+		drive / 2, brake_share * BRAKE_SHARE * front_grip + coast / 2, bite, dt)
+	var rear := _tyre(forward, left - axles * yaw_rate, 0.0, rear_grip, HANDBRAKE_SIDE_GRIP if handbrake else 1.0,
+		0.0 if handbrake else drive / 2, (0.75 if handbrake else brake_share * BRAKE_SHARE) * rear_grip + coast / 2, 1.0 if handbrake else bite, dt)
 
 	forward_accel = (front.x + rear.x - DRAG * speed * forward) / MASS
 	left_accel = (front.y + rear.y - DRAG * speed * left) / MASS
@@ -143,7 +153,8 @@ func _steer_limit(forward: float, left: float) -> float:
 
 
 ## Force from one axle in the car's frame: x forwards, y to the left. `bite` makes its brakes stronger without
-## using up more of its grip.
+## using up more of its grip. Turned front wheels that brake would also push the nose out of the bend, which is left
+## out, or hard braking would leave next to no steering.
 func _tyre(along: float, across: float, angle: float, grip: float, side_grip: float, drive: float, resist: float, bite: float, dt: float) -> Vector2:
 	var rolling := along * cos(angle) + across * sin(angle)
 	var sliding := -along * sin(angle) + across * cos(angle)
@@ -152,4 +163,4 @@ func _tyre(along: float, across: float, angle: float, grip: float, side_grip: fl
 	var spare := sqrt(grip * grip - lengthways * lengthways) * side_grip
 	var slip := atan2(sliding, maxf(absf(rolling), 3))
 	var sideways := -spare * sin(1.4 * atan(TYRE_STIFFNESS * slip))
-	return Vector2(lengthways * bite * cos(angle) - sideways * sin(angle), lengthways * sin(angle) + sideways * cos(angle))
+	return Vector2(lengthways * bite * cos(angle) - sideways * sin(angle), maxf(lengthways, 0) * sin(angle) + sideways * cos(angle))

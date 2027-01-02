@@ -4,10 +4,10 @@ extends CarState
 ## (src/chase/suspect.js). Moving the car, and what it hits, is up to whoever calls this.
 
 const TOP_SPEED := 23.0 # m/s, about 51 mph
-const ACCELERATION := 7.0
-const BRAKING := 13.0
-const CORNER_GRIP := 9.0 # sideways m/s² it will accept in a bend
-const MAX_TURN_RATE := 1.9
+const ACCELERATION := 9.0
+const BRAKING := 17.0
+const CORNER_GRIP := 10.5 # sideways m/s² it will accept in a bend
+const MAX_TURN_RATE := 2.1
 const SKID_GRIP := 8.0 # m/s² with which a sideways skid slows
 const LONGEST_SKID := 2.5 # seconds
 ## How it may be driven for a while: the share of the top speed and of the grip in bends that is used, and for how

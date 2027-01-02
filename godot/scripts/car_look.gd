@@ -11,6 +11,9 @@ const INSIDE := ["inside", "cloth", "screen", "uniform", "vest", "skin", "dark"]
 ## Lamps that the game turns on and off. Names may end in the side they are on.
 const SWITCHED := ["lamp", "strobe", "red", "head", "brake", "covert", "visor", "rear", "cluster", "main", "sign"]
 
+const SPRING := 10.5 # how fast the body rocks, in radians a second
+const DAMPING := 0.5 # 1 would stop it without any rocking
+
 var model: Node3D
 var body: Node3D
 var hubs: Array[Node3D] = []
@@ -19,6 +22,8 @@ var lamps := {} # name to material
 var wheel := 0.0
 var roll := 0.0
 var pitch := 0.0
+var roll_speed := 0.0
+var pitch_speed := 0.0
 var crumple: Crumple
 var fixed: Array[Array] = [] # parts that move whole when the car is dented: the part, the place on the car it goes along with, and how far it has moved
 var steam: GPUParticles3D
@@ -247,14 +252,22 @@ static func ground_shade(half_size: Vector2, track: float, axle: float, ahead :=
 
 ## Leans out of bends, dips under braking, steers the front wheels and rolls them all.
 func pose(left_accel: float, forward_accel: float, wheel_angle: float, speed: float, dt: float) -> void:
-	var ease_by := 1 - exp(-8 * dt)
-	roll += (-left_accel * 0.005 - roll) * ease_by
-	pitch += (forward_accel * 0.0045 - pitch) * ease_by
+	# The body leans on its springs, and rocks a little past where it settles.
+	var moment := minf(dt, 0.03)
+	roll_speed += ((_leaning(-left_accel) - roll) * SPRING * SPRING - 2 * DAMPING * SPRING * roll_speed) * moment
+	pitch_speed += ((_leaning(forward_accel) - pitch) * SPRING * SPRING - 2 * DAMPING * SPRING * pitch_speed) * moment
+	roll += roll_speed * moment
+	pitch += pitch_speed * moment
 	body.rotation = Vector3(pitch, 0, roll)
 	for i in 4:
 		if i < 2:
 			hubs[i].rotation.y = wheel_angle
 		tyres[i].rotation.x = fposmod(tyres[i].rotation.x - speed * dt / wheel, TAU)
+
+
+## How far the body leans for a pull in m/s², in radians: less and less for each m/s² more.
+static func _leaning(pull: float) -> float:
+	return 0.0055 * pull / (1 + absf(pull) / 30)
 
 
 static func spray_strength(speed: float) -> float:
