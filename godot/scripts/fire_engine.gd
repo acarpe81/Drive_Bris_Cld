@@ -21,7 +21,7 @@ func _init() -> void:
 	name = "FireEngine"
 	size_up(4.0, 1.25, 13500, (FRONT_AXLE + REAR_AXLE) / 2, 1.03, Crumple.new(4.0, 1.25, 3.0, Vector2(0.55, 0.5)))
 	crumple.paint = Color(0.5, 0.02, 0.015)
-	engine_pitch = 0.56
+	engine = "lorry"
 	sirens = [["fire_wail", "Wail"], ["fire_yelp", "Yelp"], ["fire_twotone", "Two-tone"]]
 	horn = "air_horn"
 	view_back = 5.0
