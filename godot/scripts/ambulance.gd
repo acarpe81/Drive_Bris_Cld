@@ -26,7 +26,7 @@ var inner: OmniLight3D # over the patient, seen when the doors are open
 func _init() -> void:
 	size_up(LONG, WIDE, WEIGHT, (FRONT_AXLE + REAR_AXLE) / 2, TRACK, Crumple.new(LONG, WIDE, HIGH, Vector2(0.95, 0.5)))
 	crumple.paint = YELLOW
-	engine_pitch = 0.78
+	engine = "van"
 	sirens = [["ambulance_wail", "Wail"], ["ambulance_yelp", "Yelp"], ["siren_twotone", "Two-tone"]]
 	horn = "bullhorn"
 	view_back = 2.8

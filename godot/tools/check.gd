@@ -867,6 +867,22 @@ func check_sound() -> void:
 		highest = maxf(highest, sounds.rpm)
 		gears[sounds.gear] = true
 	expect("the engine works up through the gears", gears.size() >= 4 and highest < 4400 and highest > 3000, [gears.keys(), roundi(highest)])
+	var engines := []
+	for vehicle: Script in [PoliceCar, Ambulance, FireEngine]:
+		var it: DrivenCar = vehicle.new()
+		sounds.fit(it)
+		engines.append(sounds.engine_kind)
+		it.free()
+	sounds.fit(main.suspect_car)
+	engines.append(sounds.engine_kind)
+	expect("every vehicle has an engine of its own", engines == ["police", "van", "lorry", "hatchback"], engines)
+	var lengths := {}
+	for kind: String in Sounds.ENGINES:
+		for loop in 6:
+			var wav: AudioStreamWAV = load("res://assets/built/engine_%s_%d_%s.res" % [kind, loop / 2, "pull" if loop % 2 else "roll"])
+			lengths["%s %d" % [kind, wav.loop_end]] = true
+	expect("the loops of each engine are equally long, so that they stay in step", lengths.size() == Sounds.ENGINES.size(), lengths.keys())
+	sounds.fit(car)
 	var skid := Sounds.slip(car)
 	car.handling.velocity = CarState.facing(car.handling.heading + 0.5) * 15
 	expect("tyres are quiet when gripping and loud when sliding", skid < 0.05 and Sounds.slip(car) > 0.8, [skid, Sounds.slip(car)])

@@ -24,7 +24,7 @@ var player_drives := true
 var held := false
 ## Whether it is rubbing along something solid.
 var scraping := false
-var engine_pitch := 1.0 # beside the police car's
+var engine := "police" # which of Sounds.ENGINES it has
 ## The sirens to choose from, each a sound and its name, and the sound of the horn button.
 var sirens: Array = Sounds.SIRENS
 var horn := "horn"

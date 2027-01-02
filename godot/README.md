@@ -57,7 +57,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/pad.gd` | All gamepads read as one, and the names of their buttons |
 | `scripts/hud.gd`, `lawn.gd` | The display with its small map, and grass that grows near the player |
 | `scripts/helicopter.gd`, `helicopter_model.gd` | The police helicopter, which joins a chase after about a minute: its flying, searchlight and sound, and its shape |
-| `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard |
+| `scripts/sounds.gd` | Engines, tyres, road, crashes, sirens and horn, and when each is heard. `ENGINES` has the gears and speeds of each vehicle's engine; `tools/build_sounds.gd` makes its six loops, which play in step |
 | `police_car/` | The police car and the picture of its markings, made by `tools/police_car` |
 | `scripts/radio.gd`, `radio/` | The police radio: who says what, and when; and the voices, made by `tools/radio` |
 | `scripts/music.gd`, `music/` | Which tune plays when, and the tunes, made by `tools/music` |
