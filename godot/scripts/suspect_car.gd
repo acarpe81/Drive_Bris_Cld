@@ -177,6 +177,9 @@ func move(dt: float) -> void:
 		Terrain.settle(suspect)
 		return
 	var left := Vector2(velocity.x, velocity.z)
+	for i in get_slide_collision_count(): # Godot stops a car that meets a wall squarely, but lets it keep its speed
+		var out := Vector2(get_slide_collision(i).get_normal().x, get_slide_collision(i).get_normal().z).normalized()
+		left -= out * minf(0, left.dot(out))
 	var lost := suspect.velocity - left
 	bumped.emit(lost.length(), suspect.pos)
 	suspect.pos = Vector2(position.x, position.z)

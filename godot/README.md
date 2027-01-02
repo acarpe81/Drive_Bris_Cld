@@ -42,6 +42,7 @@ at a time, so they are moved by changing the map and not by hand in `street.tscn
 | `scripts/crumple.gd`, `debris.gd` | The dents in a car and what they do to it; glass, bits and sparks that fly off |
 | `scripts/police_car.gd`, `suspect_car.gd`, `car_look.gd` | The two detailed cars and their lights |
 | `scripts/chase.gd`, `suspect.gd`, `road_network.gd` | The rules of the chase and the fleeing driver |
+| `scripts/traffic_stop.gd`, `guide.gd` | The ANPR stop: finding a wanted car, tailing it and pulling it over; and the way shown through the streets, which the ambulance and the fire engine use too |
 | `scripts/pursuit.gd`, `pursuer.gd`, `routes.gd` | A game as the getaway driver: its rules, the police cars that drive themselves, and how they find their way |
 | `scripts/fire_game.gd`, `fire_place.gd`, `blaze.gd`, `jet.gd`, `hose.gd`, `firefighter.gd`, `fire_engine.gd`, `fire_station.gd` | The fire engine game; see below |
 | `fire_engine/` | The fire engine, made by `tools/fire_engine` |
@@ -82,9 +83,31 @@ These parts are guesses, because the map does not say:
 
 For pictures by eye, see the notes at the top of `tools/shot.gd`. `walk` in a shot looks from the pavement.
 
+## The ANPR stop
+
+The third choice on the start screen puts the player in the unmarked car. A camera has read the plate of a wanted car a
+few streets away, and the player is shown the way to it with lights and siren off.
+
+- The wanted car drives about as one of `traffic.cars`, so it keeps to its lane and stops at the lights. It stays out of
+  streets that go through a house by an arch the game does not have, and does not go round a roundabout twice.
+- Following it for about 12 seconds checks the plate. Driving on its bumper, the horn, or lights and siren too early wear
+  on the driver's nerves, and a driver who has had enough runs.
+- Only when the blue lights go on right behind the car does `TrafficStop` draw what the driver does, so nothing gives it
+  away: stop at once or after a while, run at once or after a while, stop and then drive off as the officer gets out, or
+  drive off while the officer walks up. A little under half give up. Lights before the plate is checked make more of them run.
+- A driver who runs becomes the `Suspect` of an ordinary `Chase`, and one who stays gets a calm arrest.
+
+The numbers are at the top of `scripts/traffic_stop.gd`. `police_car/stop.jpg` was made from a picture of both cars.
+
+## How a fleeing driver drives
+
+Every suspect has a manner, drawn from `MANNERS` in `scripts/suspect.gd`: hothead, jumpy, sly or stubborn. It decides how
+they mix the `SPELLS`: flat out, brisk, easing off when they think they have got away, and dabs of the brakes. Police close
+behind make them push harder.
+
 ## The getaway driver
 
-The third choice on the start screen puts the player in the red hatchback, with the police after it at once. It has the
+The fourth choice on the start screen puts the player in the red hatchback, with the police after it at once. It has the
 police car's handling, but is lighter, so a ram moves it further.
 
 - One police car starts close behind, an unmarked one joins after 25 seconds, a third after 55, and then the helicopter.
@@ -294,6 +317,7 @@ change to `tools/radio` or to the names of the streets. It needs `assets/` from 
 ```sh
 pip install kokoro-onnx scipy # and ffmpeg with libspeex and libvorbis
 python3 godot/tools/radio/build.py path/to/models              # everything, about ten minutes the first time
+python3 godot/tools/radio/build.py path/to/models --new         # only lines that have no clip yet
 python3 godot/tools/radio/build.py path/to/models "Park Street" # only try out the lines with these words
 ```
 

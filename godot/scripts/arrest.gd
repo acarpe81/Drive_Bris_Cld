@@ -2,13 +2,20 @@ class_name Arrest
 extends Node3D
 ## What happens once the suspect is caught. Both cars stop, and then a short film plays: an officer gets out of the
 ## police car, runs over, breaks the driver's window, opens the door from the inside, drags the driver out and
-## handcuffs them. Enter skips it. The movements are made by tools/people/arrest.py, in the measure of the car.
+## handcuffs them. A driver who stopped of their own accord is treated more kindly: the officer walks up and knocks,
+## and they get out and are handcuffed standing. Now and then one drives off while the officer walks. Enter skips it. The movements are made by tools/people/arrest.py, in the measure of the car.
 
-enum Stage { IDLE, STOPPING, GETTING_OUT, RUNNING, ARRESTING, LEAVING, DONE }
+## The driver has made off in the middle of the film.
+signal fled
+
+enum Stage { IDLE, STOPPING, GETTING_OUT, RUNNING, ARRESTING, FLED, LEAVING, DONE }
 
 const HELD_FOR := 0.35 # seconds that both cars stand still before the film starts
 const STOP_WITHIN := 8.0 # seconds, or it starts anyway
 const RUN_SPEED := 4.5 # m/s
+const WALK_SPEED := 1.55
+const LONGEST_WALK := 8.0 # metres, likewise
+const LEFT_STANDING := 2.0 # seconds that the film stays with the officer after the driver has made off
 const LONGEST_RUN := 13.0 # metres: from further off, the film cuts to the last part
 const WIDE_OPEN := 1.05 # radians
 const FADE := 0.4 # seconds
@@ -26,6 +33,11 @@ const SHOTS := [
 	[3.35, [Vector3(0.85, -4.5, 1.5), Vector3(1.2, -4.0, 1.7), Vector3(4.6, -1.9, 1.45), Vector3(0.6, -2.9, 2.6)], Vector3(1.3, -0.5, 0.62), 40.0],
 	[6.6, [Vector3(2.1, -3.7, 0.55), Vector3(3.6, -1.9, 0.6), Vector3(1.0, -3.4, 0.9), Vector3(0.4, -2.6, 2.5)], Vector3(1.15, -0.75, 0.45), 38.0],
 	[10.0, [Vector3(4.1, -3.5, 1.5), Vector3(2.2, -4.4, 1.5), Vector3(4.4, -1.0, 1.6), Vector3(0.6, -3.6, 2.4)], Vector3(1.3, -0.85, 1.1), 38.0],
+]
+const CALM_SHOTS := [
+	[0.0, [Vector3(3.4, 2.5, 1.6), Vector3(2.6, 3.0, 1.6), Vector3(3.6, -2.0, 1.7), Vector3(-1.8, 2.9, 2.1)], Vector3(0.95, 0.15, 1.15), 36.0],
+	[2.6, [Vector3(3.9, 1.5, 1.5), Vector3(1.2, -4.0, 1.7), Vector3(4.4, -2.6, 1.5), Vector3(0.6, -3.4, 2.6)], Vector3(1.3, -0.3, 0.95), 42.0],
+	[7.0, [Vector3(3.5, -3.2, 1.5), Vector3(1.5, -4.2, 1.5), Vector3(4.2, -0.6, 1.6), Vector3(0.6, -3.8, 2.4)], Vector3(1.5, -1.0, 1.1), 34.0],
 ]
 
 
@@ -88,6 +100,8 @@ var next_voice := 0
 
 # How this arrest is laid out.
 var side := 1.0 # 1 for the driver's door, or -1 for the other one, where there is no room
+var flees_at := INF # how far along the officer's way the driver makes off, as a share; above 1, after the knock
+var calm := false # whether the driver stopped of their own accord
 var steps_out := true # whether there is room to get out of the police car
 var set_place := Transform3D() # of the suspect's car
 var police_place := Transform3D()
@@ -176,7 +190,7 @@ func filming() -> bool:
 
 
 func skip() -> void:
-	if filming() and stage != Stage.LEAVING:
+	if filming() and stage < Stage.FLED:
 		_go(Stage.LEAVING)
 
 
@@ -188,12 +202,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Call before the cars move.
 func update(dt: float) -> void:
+	if stage == Stage.FLED and chase.phase == Chase.Phase.CHASING:
+		_watch_it_go(dt)
+		return
 	if chase.phase != Chase.Phase.CAUGHT:
 		if stage != Stage.IDLE:
 			_clear()
 		return
 	if stage == Stage.IDLE:
 		still = 0
+		calm = chase.calm
 		chase.arresting = true
 		car.held = true
 		_go(Stage.STOPPING)
@@ -221,8 +239,11 @@ func update(dt: float) -> void:
 		Stage.RUNNING:
 			_run(dt)
 		Stage.ARRESTING:
-			_arrest(before)
-			if clock >= book.arrest.length - END_BEFORE:
+			if calm:
+				_detain(before)
+			else:
+				_arrest(before)
+			if stage == Stage.ARRESTING and clock >= _plan().length - END_BEFORE:
 				_go(Stage.LEAVING)
 		Stage.LEAVING:
 			if before < FADE and clock >= FADE:
@@ -247,23 +268,58 @@ func _go(to: Stage) -> void:
 			officer.player.seek(0, true)
 		Stage.RUNNING:
 			officer.node.show()
-			officer.hold(true)
+			officer.hold(not calm)
 			look.set_shader_parameter("mirrored", side < 0)
-			pace = 1.0 if steps_out and run == 0 else RUN_SPEED
+			pace = 1.0 if steps_out and run == 0 else WALK_SPEED if calm else RUN_SPEED
 			facing = _heading_at(run)
 			car.seat_officer(false)
 			car.door.swing(WIDE_OPEN)
 		Stage.ARRESTING:
 			officer.node.show()
-			officer.hold(true)
+			officer.hold(not calm)
 			look.set_shader_parameter("mirrored", side < 0)
-			officer.act("arrest", 0.22)
-			suspect.act("arrest")
+			officer.act("detain" if calm else "arrest", 0.22)
+			suspect.act("detain" if calm else "arrest")
 			suspect.player.seek(0, true)
 			car.seat_officer(false)
 			car.door.swing(WIDE_OPEN if steps_out else 0.0)
 		Stage.DONE:
 			cover.hide()
+
+
+## The measurements of the film that is playing.
+func _plan() -> Dictionary:
+	return book.arrest.calm if calm else book.arrest
+
+
+## The driver was only waiting for the officer to get out.
+func _flee() -> void:
+	flees_at = INF
+	chase.arresting = false
+	traffic.closed = Vector2.INF
+	people.spectacle = Vector2.INF
+	suspect.node.hide()
+	suspect_car.doors[0].swing(0)
+	suspect_car.doors[1].swing(0)
+	_go(Stage.FLED)
+	officer.act("idle", 0.3)
+	fled.emit()
+
+
+## The officer looks after the car for a moment, and is then back at the wheel.
+func _watch_it_go(dt: float) -> void:
+	clock += dt
+	car.handling.pos = parked
+	car.handling.velocity = Vector2.ZERO
+	car.handling.yaw_rate = 0
+	if clock >= LEFT_STANDING and officer.node.visible:
+		officer.node.hide()
+		car.seat_officer(true)
+		car.door.swing(0)
+		car.held = false
+	if clock >= LEFT_STANDING + FADE:
+		cover.hide()
+		stage = Stage.IDLE
 
 
 ## Everything as it was before the arrest.
@@ -287,7 +343,8 @@ func _put_away() -> void:
 	if filming():
 		# However much of the film was seen, this is how it ended.
 		var door := _door()
-		door.smash()
+		if not calm:
+			door.smash()
 		door.swing(WIDE_OPEN)
 		suspect_car.lamp.light_energy = 0.6
 
@@ -421,13 +478,13 @@ func _plan_run() -> void:
 		_find_way(margin)
 		if long > 0:
 			break
-	run = maxf(0, long - LONGEST_RUN)
+	run = maxf(0, long - (LONGEST_WALK if calm else LONGEST_RUN))
 
 
 func _find_way(room: float) -> void:
 	var police: CarState = car.handling
 	var theirs := chase.suspect
-	var stance: Array = book.arrest.stance
+	var stance: Array = _plan().stance
 	var goal := _spot(theirs, stance[0][0] * side, stance[0][1])
 	var margin := Vector2.ONE * room
 	var solid: Array[PackedVector2Array] = [_box(police, -HALF_POLICE - margin, HALF_POLICE + margin), _box(theirs, -HALF_SUSPECT - margin, HALF_SUSPECT + margin)]
@@ -521,15 +578,19 @@ func _heading_at(along: float) -> float:
 
 ## Which way the officer faces to break the window.
 func _end_heading() -> float:
-	return chase.suspect.heading + deg_to_rad(book.arrest.stance[1]) * side
+	return chase.suspect.heading + deg_to_rad(_plan().stance[1]) * side
 
 
 func _run(dt: float) -> void:
 	var left := long - run
-	pace = move_toward(pace, minf(RUN_SPEED, sqrt(2 * 5.0 * maxf(0, left)) + 0.6), 11 * dt)
-	var foot := floori(run / stride)
+	pace = move_toward(pace, minf(WALK_SPEED if calm else RUN_SPEED, sqrt(2 * 5.0 * maxf(0, left)) + 0.6), 11 * dt)
+	var step := stride * (0.45 if calm else 1.0)
+	var foot := floori(run / step)
 	run += pace * dt
-	if floori(run / stride) != foot:
+	if run > long * flees_at:
+		_flee()
+		return
+	if floori(run / step) != foot:
 		var at := _place_at(run)
 		_sound("step_%d" % (foot % 3), Terrain.at(at, set_place.origin.y), 0.5)
 	# Around the corners, and at the end towards the car.
@@ -537,6 +598,30 @@ func _run(dt: float) -> void:
 	facing += clampf(angle_difference(facing, wanted), -9 * dt, 9 * dt)
 	if run >= long:
 		_go(Stage.ARRESTING)
+
+
+## The same for a driver who has given up.
+func _detain(before: float) -> void:
+	var events: Dictionary = book.arrest.calm.events
+	var now := func(event: String) -> bool: return before < events[event] and clock >= events[event]
+	var out := Vector3(0.95 * side, 0, 0)
+	for knock in ["knock_1", "knock_2", "knock_3"]:
+		if now.call(knock):
+			_sound("baton", set_place * (out + Vector3.UP * 1.2), 0.3)
+	if flees_at < INF and clock > events.knock_3 + 0.25:
+		_flee()
+		return
+	if now.call("unlock"):
+		_sound("car_door", set_place * (out + Vector3.UP * 0.8), 0.7)
+	if now.call("cuff_1"):
+		_sound("cuffs", set_place * Vector3(1.5 * side, 1.0, 1.0), 0.7)
+	if now.call("cuff_2"):
+		_sound("cuffs", set_place * Vector3(1.5 * side, 1.0, 1.0), 0.7)
+		suspect.hold(true)
+		chase.arresting = false
+	var open := smoothstep(events.unlock, events.door_open, clock)
+	_door().swing(WIDE_OPEN * open)
+	suspect_car.lamp.light_energy = open
 
 
 func _arrest(before: float) -> void:
@@ -594,25 +679,33 @@ func film(camera: Camera3D, dt: float, ahead: float) -> void:
 			# The street may slope, and the arrest goes by the car.
 			var near := smoothstep(1.2, 0.0, long - run)
 			officer.node.transform = _mirror(stood.interpolate_with(_stand(), near) if near > 0 else stood)
-			officer.act("run" if pace > 1.6 else "walk", 0.15)
+			officer.act("run" if pace > 1.6 and not calm else "walk", 0.15)
 			var speeds: Dictionary = book.scene[0].speeds
 			officer.player.advance(passed * clampf(pace / speeds[officer.clip], 0.6, 1.3))
 			suspect.player.advance(passed)
 			_shoot_run(camera, officer.node.position)
+		Stage.FLED:
+			officer.player.advance(passed)
+			_watch(camera, dt)
 		Stage.ARRESTING, Stage.LEAVING:
-			if officer.node.visible and officer.clip == "arrest":
+			if officer.node.visible and officer.clip in ["arrest", "detain"]:
 				officer.node.transform = _mirror(_stand())
 				officer.player.advance(passed)
 				suspect.player.advance(passed)
 				if stage == Stage.ARRESTING:
+					var shots := CALM_SHOTS if calm else SHOTS
 					var which := 0
-					for i in SHOTS.size():
-						if now >= SHOTS[i][0]:
+					for i in shots.size():
+						if now >= shots[i][0]:
 							which = i
-					_shoot(camera, which, SHOTS[which][1], SHOTS[which][2], SHOTS[which][3], set_place, side, now - SHOTS[which][0])
-	black.color.a = 0.0 if stage != Stage.LEAVING else 1 - absf(clampf(now / FADE, 0, 2) - 1)
+					_shoot(camera, which, shots[which][1], shots[which][2], shots[which][3], set_place, side, now - shots[which][0])
+	black.color.a = 0.0
+	if stage == Stage.LEAVING:
+		black.color.a = 1 - absf(clampf(now / FADE, 0, 2) - 1)
+	elif stage == Stage.FLED:
+		black.color.a = 1 - minf(1, absf(now - LEFT_STANDING) / FADE)
 	hint.text = Pad.name_of("Enter", "A") + ": skip"
-	hint.visible = stage != Stage.LEAVING
+	hint.visible = stage < Stage.FLED
 
 
 func _mirror(place: Transform3D) -> Transform3D:
@@ -621,7 +714,7 @@ func _mirror(place: Transform3D) -> Transform3D:
 
 ## Where the officer stands for the arrest.
 func _stand() -> Transform3D:
-	var stance: Array = book.arrest.stance
+	var stance: Array = _plan().stance
 	return set_place * Transform3D(Basis(Vector3.UP, deg_to_rad(stance[1]) * side), Vector3(stance[0][0] * side, 0, -stance[0][1]))
 
 
@@ -692,6 +785,18 @@ func _shoot_run(camera: Camera3D, at: Vector3) -> void:
 		from = _choose(RUN_SHOTS, targets, set_place, side)
 	var what := at + Vector3.UP * 1.0
 	_point(camera, from, what, clampf(rad_to_deg(2 * atan(1.7 / from.distance_to(what))), 24, 50))
+
+
+## From where the camera is, after the car that is getting away, with the officer at the edge of the picture if they
+## are near it. The camera may be between the two, so it turns by angles and not to a point between them.
+func _watch(camera: Camera3D, dt: float) -> void:
+	var to_car := (suspect_car.get_global_transform_interpolated().origin + Vector3.UP * 0.9 - camera.position).normalized()
+	var to_officer := (officer.node.position + Vector3.UP * 1.1 - camera.position).normalized()
+	var apart := to_car.angle_to(to_officer)
+	var way := to_car.slerp(to_officer, minf(0.3, 0.2 / maxf(apart, 0.01))) if apart < 2.5 else to_car
+	var looking := -camera.basis.z
+	way = looking.slerp(way, 1 - exp(-14 * dt)) if looking.angle_to(way) < 2.5 else way
+	_point(camera, camera.position, camera.position + way * 6, lerpf(camera.fov, 52, 1 - exp(-6 * dt)))
 
 
 func _point(camera: Camera3D, eye: Vector3, what: Vector3, wide: float) -> void:

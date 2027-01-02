@@ -39,6 +39,8 @@ var time := 0.0
 var chance := RandomNumberGenerator.new()
 var clear_view: Callable
 var turn := 0
+## The car that the police are quietly following, which is drawn by SuspectCar and is never forgotten.
+var wanted: TrafficCar
 ## Nobody drives any nearer to this place than CLOSED metres.
 var closed := Vector2.INF
 
@@ -116,6 +118,17 @@ func _add_lane(road: Dictionary, from: int, to: int, line: PackedVector2Array, l
 	})
 
 
+## Marks the lanes that go through a house, by an arch or a passage that the game does not have. Nobody minds if an
+## everyday car does that, but one that the player follows had better not.
+func find_shut() -> void:
+	if lanes and lanes[0].has("shut"):
+		return
+	for lane in lanes:
+		lane.shut = false
+		for i in range(1, lane.points.size()):
+			lane.shut = lane.shut or not clear_view.call(lane.points[i - 1], lane.points[i])
+
+
 static func _trim(points: PackedVector2Array, cut: float) -> PackedVector2Array:
 	while points.size() > 2 and points[0].distance_to(points[1]) <= cut:
 		cut -= points[0].distance_to(points[1])
@@ -161,29 +174,35 @@ func _spawn(player: CarState, anywhere: bool) -> TrafficCar:
 				break
 		if kind.big and (not lane.big or lane.width < 6):
 			kind = KINDS[0]
-		var car := TrafficCar.new()
-		car.kind = kind
-		car.half = kind.half
-		car.wide = kind.wide
-		car.mass = kind.mass
-		car.lane = lane
-		car.path = points.slice(start)
-		car.stops = lane.stops.slice(start)
-		car.lengths = PackedFloat32Array([0])
-		for i in range(1, car.path.size()):
-			car.lengths.append(car.path[i].distance_to(car.path[i - 1]))
-		car.speed = lane.speed * 0.6
-		car.heading = CarState.heading_to(car.path[0], car.path[1])
-		car.id = chance.randi() % 1000000
-		car.manner = chance.randf_range(0.85, 1.15)
-		_extend(car)
-		car.follow_path()
-		# On a bridge, start on it and not on the ground below.
-		var rise: Vector2 = lane.rise
-		car.y = lerpf(rise.x, rise.y, 0.5) if rise.is_finite() else Terrain.ground(car.pos)
-		Terrain.settle(car)
-		return car
+		return make(kind, lane, start)
 	return null
+
+
+## A car on its way along a lane, from one of its points.
+func make(kind: Dictionary, lane: Dictionary, start: int, fussy := false) -> TrafficCar:
+	var car := TrafficCar.new()
+	car.fussy = fussy
+	car.kind = kind
+	car.half = kind.half
+	car.wide = kind.wide
+	car.mass = kind.mass
+	car.lane = lane
+	car.path = lane.points.slice(start)
+	car.stops = lane.stops.slice(start)
+	car.lengths = PackedFloat32Array([0])
+	for i in range(1, car.path.size()):
+		car.lengths.append(car.path[i].distance_to(car.path[i - 1]))
+	car.speed = lane.speed * 0.6
+	car.heading = CarState.heading_to(car.path[0], car.path[1])
+	car.id = chance.randi() % 1000000
+	car.manner = chance.randf_range(0.85, 1.15)
+	_extend(car)
+	car.follow_path()
+	# On a bridge, start on it and not on the ground below.
+	var rise: Vector2 = lane.rise
+	car.y = lerpf(rise.x, rise.y, 0.5) if rise.is_finite() else Terrain.ground(car.pos)
+	Terrain.settle(car)
+	return car
 
 
 ## Adds roads to the end of a car's path until it can see far enough ahead.
@@ -194,18 +213,22 @@ func _extend(car: TrafficCar) -> void:
 	while ahead < 60:
 		var arriving := CarState.heading_to(car.path[-2], car.path[-1])
 		var all: Array = leaving.get(car.lane.to, [])
+		if car.fussy:
+			all = all.filter(func(next: Dictionary) -> bool: return not next.get("shut", false))
 		var options := all.filter(func(next: Dictionary) -> bool: return next.to != car.lane.from and (next.big or not car.kind.big))
 		var best := {}
 		var best_score := -INF
 		for next: Dictionary in options if options else all:
 			var bend := absf(angle_difference(arriving, CarState.heading_to(next.points[0], next.points[1])))
-			var score := chance.randf() * 1.6 - bend - (9.0 if next.to == car.lane.from else 0.0) + (0.5 if next.big else 0.0)
+			var score: float = chance.randf() * 1.6 - bend - (9.0 if next.to == car.lane.from else 0.0) + (0.5 if next.big else 0.0) - 2.5 * car.seen.get(next.to, 0)
 			if score > best_score:
 				best_score = score
 				best = next
 		if best.is_empty():
 			break
 		car.lane = best
+		if car.fussy:
+			car.seen[best.to] = car.seen.get(best.to, 0) + 1
 		for i in best.points.size():
 			var length: float = best.points[i].distance_to(car.path[-1])
 			car.path.append(best.points[i])
@@ -265,7 +288,7 @@ func _limit(car: TrafficCar, others: Array[CarState], give_way: bool) -> float:
 			continue
 		var theirs := maxf(0, other.velocity.dot(forward))
 		var traffic := other as TrafficCar
-		var wreck := traffic == null or traffic.loose != 0
+		var wreck := traffic == null or traffic.loose != 0 or traffic.to_halt < 1
 		# A stopped police car or a wreck needs more room, to be able to pull out round it.
 		var obstacle := wreck and pace < 0.5
 		if obstacle and car.passing > 0:
@@ -279,6 +302,8 @@ func _limit(car: TrafficCar, others: Array[CarState], give_way: bool) -> float:
 			car.held = true
 			blocked = blocked or obstacle
 		limit = minf(limit, 0.0 if room < 0 else _brake_to(theirs, room))
+	if car.to_halt < INF:
+		limit = minf(limit, _brake_to(0, car.to_halt))
 	# Pull out once nothing is coming the other way.
 	if blocked and car.waited > PATIENCE * 0.5 and not oncoming:
 		car.passing = 6.5
@@ -328,9 +353,11 @@ func update(dt: float, player: CarState, suspect: Suspect, siren: bool, collide:
 
 
 func _come_and_go(player: CarState) -> void:
-	var first := cars.is_empty()
+	var first := cars.is_empty() or cars == ([wanted] as Array[TrafficCar])
 	cars = cars.filter(func(c: TrafficCar) -> bool:
 		var distance := c.pos.distance_to(player.pos)
+		if c == wanted:
+			return true
 		if distance > FORGET:
 			return false
 		# A wreck is towed away once nobody is looking.
@@ -342,6 +369,7 @@ func _come_and_go(player: CarState) -> void:
 
 
 func _drive(car: TrafficCar, dt: float, others: Array[CarState], give_way: bool) -> void:
+	give_way = give_way and not car.deaf
 	var limit := _limit(car, others, give_way)
 	car.waited = car.waited + dt if car.held and car.speed < 0.4 else 0.0
 	if car.waited > PATIENCE:
@@ -359,6 +387,9 @@ func _drive(car: TrafficCar, dt: float, others: Array[CarState], give_way: bool)
 		kerb = -2.9
 	elif give_way:
 		kerb = maxf(0, car.lane.width / 2 - car.lane.off - 0.75)
+	if car.to_halt < INF:
+		kerb = car.halt_kerb
+		car.to_halt = maxf(0, car.to_halt - car.speed * dt)
 	car.shift = move_toward(car.shift, kerb, minf(1.5, car.speed * 0.5) * dt)
 	car.done += car.speed * dt
 	_extend(car)

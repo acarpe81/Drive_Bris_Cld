@@ -14,6 +14,9 @@ var oneway: Array[bool] = [] # only from starts[i] to ends[i]
 var yards: Array[bool] = [] # drives and yards that cars may use, but that no route goes through
 ## Whether a node can always be driven through, because it is not on a dead end.
 var on_loop: Array[bool] = []
+## Straights that go through a house, by an arch or a passage that the game does not have, as [node, node] both ways.
+var shut: Dictionary[Vector2i, bool] = {}
+var _looked := false
 
 
 func _init(street: Dictionary) -> void:
@@ -113,3 +116,27 @@ func distance_off(at: Vector2) -> float:
 	for i in starts.size():
 		best = minf(best, Geometry2D.get_closest_point_to_segment(at, nodes[starts[i]], nodes[ends[i]]).distance_to(at) - widths[i] / 2)
 	return best
+
+
+## Finds out which straights are shut, once. `clear_view` says whether no house stands between two places.
+func find_shut(clear_view: Callable) -> void:
+	if _looked:
+		return
+	_looked = true
+	for i in starts.size():
+		if for_route[i] and not clear_view.call(nodes[starts[i]], nodes[ends[i]]):
+			shut[Vector2i(starts[i], ends[i])] = true
+			shut[Vector2i(ends[i], starts[i])] = true
+
+
+## Whether the way from one node over the next is shut before its next junction.
+func leads_nowhere(from: int, to: int) -> bool:
+	for i in 40:
+		if shut.has(Vector2i(from, to)):
+			return true
+		if links[to].size() != 2:
+			return false
+		var next := links[to][0] if links[to][0] != from else links[to][1]
+		from = to
+		to = next
+	return false

@@ -25,6 +25,9 @@ var phase := Phase.WAITING
 var getaway := false
 ## Caught, but not in handcuffs yet (arrest.gd).
 var arresting := false
+## Whether it began with a quiet tail (traffic_stop.gd), and whether the driver stopped for the police and gave up.
+var tailed := false
+var calm := false
 var roads: RoadNetwork
 var suspect: Suspect
 var chance := RandomNumberGenerator.new()
@@ -47,12 +50,13 @@ func _init(network: RoadNetwork, view: Callable) -> void:
 
 ## Starts, or restarts, a chase with the suspect on a road near the player.
 func start(player: CarState) -> void:
+	roads.find_shut(clear_view)
 	var places: Array[Array] = [] # score, from, to
 	var top := INF
 	for i in roads.starts.size():
 		var a := roads.starts[i]
 		var b := roads.ends[i]
-		if not roads.for_route[i] or not roads.on_loop[a] or not roads.on_loop[b]:
+		if not roads.for_route[i] or not roads.on_loop[a] or not roads.on_loop[b] or roads.shut.has(Vector2i(a, b)):
 			continue
 		var middle := (roads.nodes[a] + roads.nodes[b]) / 2
 		var score := absf(middle.distance_to(player.pos) - START_DISTANCE)
@@ -74,8 +78,32 @@ func start(player: CarState) -> void:
 	var chosen: Array = places[chance.randi() % places.size()]
 	suspect.place(chosen[1], chosen[2], player.pos)
 	suspect.speed = START_SPEED
+	tailed = false
+	_begin(player)
+
+
+## Starts a chase of a driver who was being tailed, from where their car is now.
+func run_for_it(player: CarState) -> void:
+	roads.find_shut(clear_view)
+	suspect.set_off(player.pos)
+	tailed = true
+	_begin(player)
+
+
+## The driver has stopped and gives up without a chase, after so many seconds of being followed.
+func give_up(player: CarState, after: float) -> void:
+	_begin(player)
+	phase = Phase.CAUGHT
+	tailed = true
+	calm = true
+	elapsed = after
+	arrest = 1
+
+
+func _begin(player: CarState) -> void:
 	phase = Phase.CHASING
 	arresting = false
+	calm = false
 	elapsed = 0
 	arrest = 0
 	escape = 0

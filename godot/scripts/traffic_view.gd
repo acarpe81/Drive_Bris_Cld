@@ -69,6 +69,8 @@ func _ready() -> void:
 func show_cars(watcher: Vector2, time: float, ahead: float) -> void:
 	var counts := {}
 	for car in traffic.cars:
+		if car == traffic.wanted:
+			continue
 		var parts: Dictionary = sets[car.kind.name]
 		var i: int = counts.get(car.kind.name, 0)
 		counts[car.kind.name] = i + 1
@@ -105,7 +107,7 @@ func _place(car: TrafficCar, ahead: float) -> Transform3D:
 
 func _move_beams(watcher: Vector2, ahead: float) -> void:
 	var near: Array[TrafficCar] = traffic.cars.filter(func(car: TrafficCar) -> bool:
-		return car.loose == 0 and car.pos.distance_squared_to(watcher) < BEAM_REACH * BEAM_REACH)
+		return car.loose == 0 and car != traffic.wanted and car.pos.distance_squared_to(watcher) < BEAM_REACH * BEAM_REACH)
 	near.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool:
 		return a.pos.distance_squared_to(watcher) < b.pos.distance_squared_to(watcher))
 	near.resize(mini(near.size(), BEAMS))

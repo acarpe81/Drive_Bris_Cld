@@ -6,6 +6,8 @@ var car := PoliceCar.new()
 var chase: Chase
 var suspect_car := SuspectCar.new()
 var arrest: Arrest
+var stop: TrafficStop
+var stopping := false # whether each chase begins with a wanted car to tail (traffic_stop.gd)
 var pursuit: Pursuit # for a game as the getaway driver
 var mode: GameMode # what is played instead of the two police games, or null
 var modes: Dictionary[String, GameMode] = {} # those played so far, by their script
@@ -73,6 +75,7 @@ func _ready() -> void:
 	add_child(arrest)
 	pursuit = Pursuit.new(chase, suspect_car, car, arrest, traffic, open_way)
 	add_child(pursuit)
+	stop = TrafficStop.new(self)
 	add_child(sounds)
 	add_child(music)
 	add_child(radio) # after the music, which it quietens
@@ -87,7 +90,7 @@ func _ready() -> void:
 		source.bumped.connect(sounds.crash)
 	car.bumped.connect(radio.crash)
 	people.hit.connect(func(speed: float, at: Vector2) -> void: sounds.crash(speed * 0.35, at))
-	hud.set_up(street, chase, pursuit)
+	hud.set_up(street, chase, pursuit, stop)
 	pad.changed.connect(hud.show_keys)
 	reset()
 	automatic = Graphics.remembered() < 0
@@ -120,7 +123,7 @@ func ask_where(closable := true) -> void:
 func _choice() -> int:
 	if mode:
 		return StartMenu.CARS.find_custom(func(c: Dictionary) -> bool: return c.get("script", "") == modes.find_key(mode))
-	return StartMenu.GETAWAY if chase.getaway else int(car.unmarked)
+	return StartMenu.GETAWAY if chase.getaway else StartMenu.STOP if stopping else int(car.unmarked)
 
 
 func _go_on() -> void:
@@ -131,12 +134,15 @@ func _go_on() -> void:
 
 func _start_as_asked(which: int) -> void:
 	var script: String = StartMenu.CARS[menu.car].get("script", "")
+	stopping = menu.car == StartMenu.STOP
+	stop.clear()
 	if script:
 		take_on(script)
 	else:
 		play_as(menu.car == StartMenu.GETAWAY)
 		if not chase.getaway:
-			car.use_car(menu.car == 1)
+			car.use_car(menu.car != 0) # the unmarked one to follow somebody in
+		hud.show_keys()
 	start_in(which)
 
 
@@ -216,7 +222,7 @@ func start_in(which: int) -> void:
 	chase.phase = Chase.Phase.WAITING
 	_go_on()
 	reset()
-	if chase.getaway:
+	if chase.getaway or stopping:
 		new_chase()
 	settling = 4.0
 
@@ -248,11 +254,13 @@ func _look(from: Vector2, to: Vector2, layers := Walls.HOUSES) -> Dictionary:
 func reset() -> void:
 	my_car().mend()
 	debris.clear()
+	var tailing := stop.active()
+	stop.clear()
 	var spot := mode.spot(area) if mode else Areas.spot(street, area)
 	put_player(spot.at.x, spot.at.y, spot.heading)
 	if mode:
 		mode.begin()
-	if chase.phase != Chase.Phase.WAITING:
+	if chase.phase != Chase.Phase.WAITING or tailing:
 		new_chase()
 
 
@@ -261,6 +269,10 @@ func new_chase() -> void:
 		mode.again()
 	elif chase.getaway:
 		pursuit.start()
+	elif stopping:
+		car.lights_on = false
+		sounds.set_siren(false)
+		stop.start()
 	else:
 		chase.start(car.handling)
 
@@ -398,7 +410,8 @@ func _physics_process(dt: float) -> void:
 	traffic.update(dt, car.handling, suspect, alarm, slide, in_the_way)
 	people.update(dt, car.handling, chase.suspect if caught else suspect, traffic.cars, alarm)
 	car.show_state(dt)
-	if chasing or caught:
+	stop.update(dt)
+	if chase.phase == Chase.Phase.CHASING or chase.phase == Chase.Phase.CAUGHT or stop.active():
 		suspect_car.show_state(dt)
 	else:
 		suspect_car.hide()
